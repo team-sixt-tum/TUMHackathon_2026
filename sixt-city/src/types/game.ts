@@ -70,6 +70,13 @@ export interface VehicleConfig {
   cockpitEyeOffset: [number, number, number];
   /** Optional node name of the steering wheel inside the GLB for live steering rotation */
   steeringWheelMeshName?: string;
+  /** Optional 3D extraction zone (chassis local space) to split a merged GLB steering wheel automatically */
+  steeringWheelZone?: {
+    center: [number, number, number];
+    radius: number;
+    maxZ: number;
+    tiltX?: number;
+  };
   wheelMeshNames?: WheelMeshNames;
   /** Wheel attachment points relative to chassis center: FL, FR, RL, RR */
   wheelPositions: [

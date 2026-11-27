@@ -27,7 +27,13 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     scale: [1, 1, 1],
     rotation: [0, 0, 0],
     positionOffset: [0, 0, 0],
-    cockpitEyeOffset: [0.40, 0.30, -0.06],
+    cockpitEyeOffset: [0.39, 0.30, -0.18],
+    steeringWheelZone: {
+      center: [0.39, 0.09, 0.27],
+      radius: 0.24,
+      maxZ: 0.38,
+      tiltX: -0.34,
+    },
     chassisDimensions: [1.95, 0.78, 4.86],
     wheelPositions: [
       [-0.88, -0.14, 1.46],
@@ -82,7 +88,13 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     scale: [1, 1, 1],
     rotation: [0, 0, 0],
     positionOffset: [0, 0, 0],
-    cockpitEyeOffset: [0.40, 0.31, -0.04],
+    cockpitEyeOffset: [0.37, 0.31, -0.10],
+    steeringWheelZone: {
+      center: [0.37, 0.10, 0.35],
+      radius: 0.24,
+      maxZ: 0.46,
+      tiltX: -0.32,
+    },
     chassisDimensions: [1.94, 0.78, 4.79],
     wheelPositions: [
       [-0.88, -0.14, 1.44],
@@ -304,7 +316,13 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     scale: [1, 1, 1],
     rotation: [0, 0, 0],
     positionOffset: [0, 0, 0],
-    cockpitEyeOffset: [0.35, 0.36, -0.10],
+    cockpitEyeOffset: [0.34, 0.36, -0.16],
+    steeringWheelZone: {
+      center: [0.34, 0.16, 0.27],
+      radius: 0.23,
+      maxZ: 0.41,
+      tiltX: -0.38,
+    },
     chassisDimensions: [1.74, 0.82, 3.68],
     wheelPositions: [
       [-0.76, -0.14, 1.14],

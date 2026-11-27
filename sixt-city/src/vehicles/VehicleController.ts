@@ -380,9 +380,9 @@ export class VehicleController {
       }
     }
 
-    // Rotate real GLB steering wheel if exposed by the model
+    // Rotate real GLB steering wheel cleanly in-plane by a natural +/- 42 degrees
     if (this.visuals.steeringWheelNode) {
-      this.visuals.steeringWheelNode.rotation.z = -this.getSteerNormalized() * 1.95;
+      this.visuals.steeringWheelNode.rotation.z = -this.getSteerNormalized() * 0.74;
     }
   }
 
