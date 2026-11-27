@@ -1,0 +1,1158 @@
+:root {
+  --sixt-orange: #ff5f00;
+  --sixt-orange-bright: #ff7a29;
+  --sixt-black: #0f1116;
+  --panel-bg: rgba(13, 15, 20, 0.78);
+  --panel-border: rgba(255, 255, 255, 0.12);
+  --text-primary: #f7f8fa;
+  --text-muted: #a6adbc;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root,
+.app-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #14121d;
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+}
+
+.webgl-canvas-container {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.webgl-canvas-container:active {
+  cursor: grabbing;
+}
+
+/* ==================== HUD LAYOUT ==================== */
+
+.hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.hud-top-left {
+  position: absolute;
+  top: 20px;
+  left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sixt-brand-badge {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 8px 14px 8px 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.sixt-logo-box {
+  background: var(--sixt-orange);
+  color: #111216;
+  font-weight: 900;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.sixt-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.sixt-brand-title {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: 0.06em;
+}
+
+.sixt-brand-sub {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.mode-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(17, 19, 25, 0.72);
+  border: 1px solid rgba(255, 95, 0, 0.45);
+  color: #ff9c5e;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  backdrop-filter: blur(8px);
+}
+
+/* TOP RIGHT TOOLBAR */
+
+.hud-top-right {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hud-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quality-switcher {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+
+.toolbar-icon {
+  color: var(--text-muted);
+  margin: 0 5px 0 3px;
+}
+
+.quality-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.quality-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.quality-btn.active {
+  background: var(--sixt-orange);
+  color: #111216;
+}
+
+.icon-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.icon-pill-btn:hover {
+  border-color: rgba(255, 95, 0, 0.65);
+}
+
+.icon-pill-btn.active {
+  border-color: var(--sixt-orange);
+  color: var(--sixt-orange-bright);
+}
+
+.debug-panel {
+  display: flex;
+  gap: 14px;
+  background: rgba(10, 12, 16, 0.85);
+  border: 1px solid rgba(255, 95, 0, 0.35);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: var(--text-muted);
+}
+
+.debug-panel strong {
+  color: #fff;
+}
+
+/* BOTTOM LEFT: MINIMAP + CONTROLS */
+
+.hud-bottom-left {
+  position: absolute;
+  bottom: 22px;
+  left: 22px;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.minimap-shell {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 7px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.minimap-frame {
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.minimap-street-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 4px 2px;
+}
+
+.street-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sixt-orange);
+  box-shadow: 0 0 8px var(--sixt-orange);
+  flex-shrink: 0;
+}
+
+.street-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 165px;
+}
+
+.controls-guide {
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 10px 13px;
+  min-width: 185px;
+}
+
+.controls-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  color: var(--sixt-orange-bright);
+  margin-bottom: 7px;
+}
+
+.controls-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #d6dce8;
+}
+
+.controls-grid kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-right: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+}
+
+/* BOTTOM CENTER INTERACTION PROMPT */
+
+.interaction-prompt {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(13, 15, 20, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid var(--sixt-orange);
+  border-radius: 14px;
+  padding: 13px 22px;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(255, 95, 0, 0.28);
+  animation: promptFadeUp 180ms ease-out;
+}
+
+@keyframes promptFadeUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.prompt-category {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--sixt-orange-bright);
+}
+
+.prompt-title {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  margin: 2px 0 6px;
+}
+
+.prompt-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.prompt-price {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.prompt-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--sixt-orange);
+  color: #111216;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 11px;
+  border-radius: 7px;
+}
+
+.prompt-cta kbd {
+  background: #111216;
+  color: var(--sixt-orange);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.look-hint {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(14, 16, 22, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  backdrop-filter: blur(8px);
+}
+
+/* BOTTOM RIGHT: SPEEDOMETER & ACTIVE CAR + BOOKING CTA */
+
+.hud-bottom-right {
+  position: absolute;
+  bottom: 22px;
+  right: 22px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.active-car-card {
+  background: var(--panel-bg);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  min-width: 268px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.active-car-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.active-car-cat {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--sixt-orange-bright);
+}
+
+.active-car-name {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.active-car-price {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.price-amount {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.price-unit {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: -4px;
+}
+
+.active-car-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.book-now-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--sixt-orange);
+  color: #111216;
+  border: none;
+  border-radius: 9px;
+  padding: 9px 13px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 120ms ease, background 140ms ease;
+  box-shadow: 0 6px 20px rgba(255, 95, 0, 0.35);
+}
+
+.book-now-btn:hover {
+  background: var(--sixt-orange-bright);
+  transform: translateY(-1px);
+}
+
+.btn-kbd {
+  background: rgba(17, 18, 22, 0.22);
+  color: #111216;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.secondary-drive-btn {
+  width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.secondary-drive-btn:hover {
+  border-color: var(--sixt-orange);
+  color: var(--sixt-orange-bright);
+}
+
+.camera-mode-btn {
+  width: auto;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.speedometer-card {
+  position: relative;
+  width: 122px;
+  height: 122px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--panel-border);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.speedo-svg {
+  width: 112px;
+  height: 112px;
+}
+
+.speedo-readout {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: -8px;
+}
+
+.speedo-value {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 35px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.speedo-unit {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.speedo-footer {
+  position: absolute;
+  bottom: 13px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gear-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.drift-badge {
+  background: #ffb703;
+  color: #111216;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.brake-badge {
+  background: #e63946;
+  color: #fff;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 900;
+}
+
+/* ==================== SPLASH / LOADING OVERLAY ==================== */
+
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 95, 0, 0.18), rgba(11, 13, 19, 0.82) 65%);
+  backdrop-filter: blur(8px);
+  padding: 20px;
+}
+
+.splash-card {
+  width: 100%;
+  max-width: 500px;
+  background: rgba(15, 17, 23, 0.92);
+  border: 1px solid rgba(255, 95, 0, 0.45);
+  border-radius: 20px;
+  padding: 32px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.splash-badge-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sixt-logo-hero {
+  background: var(--sixt-orange);
+  color: #111216;
+  font-weight: 900;
+  font-size: 19px;
+  padding: 4px 12px;
+  border-radius: 7px;
+  letter-spacing: 0.05em;
+}
+
+.splash-tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.splash-title {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+.splash-subtitle {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #c2c8d6;
+  margin-bottom: 22px;
+}
+
+.splash-highlights {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 24px;
+  text-align: left;
+}
+
+.splash-highlight-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+.splash-highlight-item strong {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+
+.splash-highlight-item span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.splash-start-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--sixt-orange);
+  color: #111216;
+  border: none;
+  border-radius: 12px;
+  padding: 14px 20px;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: transform 140ms ease, background 140ms ease;
+  box-shadow: 0 10px 30px rgba(255, 95, 0, 0.36);
+}
+
+.splash-start-btn:hover:not(:disabled) {
+  background: var(--sixt-orange-bright);
+  transform: translateY(-1px);
+}
+
+.splash-start-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* ==================== BOOKING MODAL ==================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(8, 10, 14, 0.78);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.booking-modal {
+  width: 100%;
+  max-width: 920px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #13161e;
+  border: 1px solid rgba(255, 95, 0, 0.4);
+  border-radius: 20px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.72);
+  user-select: text;
+}
+
+.booking-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.booking-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.sixt-logo-mini {
+  background: var(--sixt-orange);
+  color: #111216;
+  font-weight: 900;
+  font-size: 16px;
+  padding: 6px 11px;
+  border-radius: 8px;
+}
+
+.booking-header h2 {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.booking-header p {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.modal-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.modal-close-btn:hover {
+  border-color: var(--sixt-orange);
+}
+
+.booking-form-layout {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 22px;
+  padding: 22px 24px 26px;
+}
+
+@media (max-width: 780px) {
+  .booking-form-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vehicle-summary-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 18px;
+}
+
+.vehicle-color-swatch {
+  width: 14px;
+  align-self: stretch;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.vehicle-summary-info {
+  flex: 1;
+}
+
+.vehicle-cat-pill {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--sixt-orange-bright);
+}
+
+.vehicle-summary-info h3 {
+  font-size: 18px;
+  font-weight: 800;
+  margin: 2px 0;
+}
+
+.vehicle-summary-info p {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.vehicle-specs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vehicle-specs-row span {
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.07);
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: #dce2ee;
+}
+
+.vehicle-rate-tag {
+  text-align: right;
+}
+
+.vehicle-rate-tag strong {
+  display: block;
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 26px;
+  color: var(--sixt-orange-bright);
+}
+
+.vehicle-rate-tag span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.form-section-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.form-field span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cdd4e3;
+}
+
+.form-field input,
+.form-field select {
+  background: #0d1016;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 9px 11px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.form-field input:focus,
+.form-field select:focus {
+  outline: none;
+  border-color: var(--sixt-orange);
+}
+
+.extras-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  margin-bottom: 9px;
+}
+
+.extras-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.extra-card {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 11px;
+  color: #fff;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.extra-card.selected {
+  background: rgba(255, 95, 0, 0.12);
+  border-color: var(--sixt-orange);
+}
+
+.extra-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.extra-price {
+  color: var(--sixt-orange-bright);
+  font-weight: 800;
+  font-size: 11px;
+}
+
+.extra-desc {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.price-summary-card {
+  background: #0d1016;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.price-summary-card h4 {
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.price-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  gap: 10px;
+}
+
+.price-row.muted {
+  color: var(--text-muted);
+}
+
+.price-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 4px 0;
+}
+
+.price-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.price-total-row strong {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 28px;
+  color: var(--sixt-orange-bright);
+}
+
+.mock-badge {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffb07c;
+  background: rgba(255, 95, 0, 0.12);
+  border: 1px dashed rgba(255, 95, 0, 0.4);
+  border-radius: 7px;
+  padding: 6px;
+  margin: 4px 0;
+}
+
+.booking-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  background: var(--sixt-orange);
+  color: #111216;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.booking-submit-btn:hover:not(:disabled) {
+  background: var(--sixt-orange-bright);
+}
+
+.booking-cancel-btn {
+  width: 100%;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.booking-cancel-btn:hover {
+  color: #fff;
+}
+
+/* CONFIRMED STATE */
+
+.booking-confirmed-body {
+  padding: 32px 28px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.confirmed-code {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--sixt-orange-bright);
+  background: rgba(255, 95, 0, 0.12);
+  border: 1px solid rgba(255, 95, 0, 0.35);
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+
+.confirmed-note {
+  max-width: 520px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.confirmed-summary-grid {
+  width: 100%;
+  max-width: 680px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  text-align: left;
+  background: #0d1016;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin: 8px 0 12px;
+}
+
+.confirmed-summary-grid .label {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.confirmed-summary-grid strong {
+  font-size: 13px;
+}
+
+.total-highlight {
+  color: var(--sixt-orange-bright);
+  font-size: 16px !important;
+}
+
+.error-banner {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: #9e1c24;
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-size: 13px;
+}

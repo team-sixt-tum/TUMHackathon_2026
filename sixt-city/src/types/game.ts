@@ -1,0 +1,166 @@
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export type ControlMode = 'character' | 'vehicle';
+
+export type CameraPerspective = 'chase' | 'cockpit' | 'hood';
+
+export type VehicleCategory = 'Sports' | 'Coupe' | 'Luxury SUV' | 'SUV' | 'Compact';
+
+export type ProceduralBodyStyle = 'roadster' | 'coupe' | 'boxySuv' | 'sleekSuv' | 'compact';
+
+export interface Vec3Tuple extends Array<number> {
+  0: number;
+  1: number;
+  2: number;
+  length: 3;
+}
+
+export interface WheelMeshNames {
+  frontLeft?: string;
+  frontRight?: string;
+  rearLeft?: string;
+  rearRight?: string;
+}
+
+export interface VehiclePhysicsParams {
+  mass: number;
+  engineForce: number;
+  reverseForce: number;
+  maxBrakeForce: number;
+  handbrakeForce: number;
+  maxSpeedKmh: number;
+  maxSteerAngle: number;
+  highSpeedSteerAngle: number;
+  steerSpeed: number;
+  suspensionStiffness: number;
+  suspensionDamping: number;
+  suspensionCompression: number;
+  suspensionRestLength: number;
+  maxSuspensionTravel: number;
+  wheelRadius: number;
+  wheelWidth: number;
+  frictionSlip: number;
+  driftFrictionSlip: number;
+  centerOfMassYOffset: number;
+  antiRollStrength: number;
+}
+
+export interface VehicleSpecs {
+  horsepower: number;
+  zeroToHundred: string;
+  seats: number;
+  transmission: string;
+  fuel: string;
+}
+
+export interface VehicleConfig {
+  id: string;
+  displayName: string;
+  brand: string;
+  category: VehicleCategory;
+  dailyPrice: number;
+  tagline: string;
+  specs: VehicleSpecs;
+  /** Optional path under public/, e.g. "/models/vehicles/porsche-911.glb" */
+  modelPath?: string;
+  scale: [number, number, number];
+  rotation: [number, number, number];
+  positionOffset: [number, number, number];
+  /** Driver eye position in chassis local coordinates for real GLB interior cockpit view */
+  cockpitEyeOffset: [number, number, number];
+  /** Optional node name of the steering wheel inside the GLB for live steering rotation */
+  steeringWheelMeshName?: string;
+  wheelMeshNames?: WheelMeshNames;
+  /** Wheel attachment points relative to chassis center: FL, FR, RL, RR */
+  wheelPositions: [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number]
+  ];
+  /** Physics collider full dimensions [width, height, length] */
+  chassisDimensions: [number, number, number];
+  /** Procedural fallback styling */
+  bodyStyle: ProceduralBodyStyle;
+  primaryColor: string;
+  accentColor: string;
+  interiorColor: string;
+  /** Spawn slot index in the SIXT lot or explicit world transform */
+  spawnPosition: [number, number, number];
+  spawnYaw: number;
+  physics: VehiclePhysicsParams;
+}
+
+export interface NearbyVehicleInfo {
+  id: string;
+  displayName: string;
+  category: VehicleCategory;
+  dailyPrice: number;
+  distance: number;
+}
+
+export interface MinimapVehicleMarker {
+  id: string;
+  x: number;
+  z: number;
+  yaw: number;
+  isActive: boolean;
+  color: string;
+}
+
+export interface HudSnapshot {
+  ready: boolean;
+  mode: ControlMode;
+  cameraPerspective: CameraPerspective;
+  speedKmh: number;
+  gearLabel: string;
+  isDrifting: boolean;
+  isHandbraking: boolean;
+  isSprinting: boolean;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  cameraYaw: number;
+  currentStreet: string;
+  activeVehicle: VehicleConfig | null;
+  nearbyVehicle: NearbyVehicleInfo | null;
+  vehicles: MinimapVehicleMarker[];
+  fps: number;
+  pointerLocked: boolean;
+  quality: GraphicsQuality;
+  debugMode: boolean;
+}
+
+export interface BookingExtra {
+  id: string;
+  name: string;
+  description: string;
+  dailyPrice: number;
+}
+
+export interface BookingRequest {
+  vehicle: VehicleConfig;
+  pickupDate: string;
+  returnDate: string;
+  pickupLocation: string;
+  returnLocation: string;
+  selectedExtraIds: string[];
+  driverName: string;
+  driverEmail: string;
+}
+
+export interface BookingConfirmation {
+  confirmationCode: string;
+  vehicle: VehicleConfig;
+  days: number;
+  baseTotal: number;
+  extrasTotal: number;
+  grandTotal: number;
+  pickupDate: string;
+  returnDate: string;
+  pickupLocation: string;
+  returnLocation: string;
+  extras: BookingExtra[];
+  driverName: string;
+  isMock: true;
+}

@@ -1,0 +1,165 @@
+export class InputManager {
+  private readonly keysDown = new Set<string>();
+  private readonly justPressed = new Set<string>();
+  private mouseDeltaX = 0;
+  private mouseDeltaY = 0;
+  private isPointerDragging = false;
+  private pointerLocked = false;
+  private uiBlocked = false;
+  private readonly targetElement: HTMLElement;
+
+  private readonly onKeyDown: (e: KeyboardEvent) => void;
+  private readonly onKeyUp: (e: KeyboardEvent) => void;
+  private readonly onMouseMove: (e: MouseEvent) => void;
+  private readonly onMouseDown: (e: MouseEvent) => void;
+  private readonly onMouseUp: () => void;
+  private readonly onPointerLockChange: () => void;
+  private readonly onBlur: () => void;
+
+  constructor(targetElement: HTMLElement) {
+    this.targetElement = targetElement;
+
+    this.onKeyDown = (e: KeyboardEvent) => {
+      if (this.uiBlocked) return;
+      const code = e.code;
+      if (
+        code === 'Space' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+      if (!this.keysDown.has(code)) {
+        this.justPressed.add(code);
+      }
+      this.keysDown.add(code);
+    };
+
+    this.onKeyUp = (e: KeyboardEvent) => {
+      this.keysDown.delete(e.code);
+    };
+
+    this.onMouseMove = (e: MouseEvent) => {
+      if (this.uiBlocked) return;
+      if (this.pointerLocked || this.isPointerDragging) {
+        // Clamp anomalous spikes from pointer lock transitions
+        const dx = Math.max(-120, Math.min(120, e.movementX));
+        const dy = Math.max(-120, Math.min(120, e.movementY));
+        this.mouseDeltaX += dx;
+        this.mouseDeltaY += dy;
+      }
+    };
+
+    this.onMouseDown = (e: MouseEvent) => {
+      if (this.uiBlocked) return;
+      if (e.button === 0 || e.button === 2) {
+        this.isPointerDragging = true;
+      }
+    };
+
+    this.onMouseUp = () => {
+      this.isPointerDragging = false;
+    };
+
+    this.onPointerLockChange = () => {
+      this.pointerLocked = document.pointerLockElement === this.targetElement;
+      if (!this.pointerLocked) {
+        this.isPointerDragging = false;
+      }
+    };
+
+    this.onBlur = () => {
+      this.keysDown.clear();
+      this.justPressed.clear();
+      this.isPointerDragging = false;
+    };
+
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    this.targetElement.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mouseup', this.onMouseUp);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    window.addEventListener('blur', this.onBlur);
+  }
+
+  public setUiBlocked(blocked: boolean): void {
+    this.uiBlocked = blocked;
+    if (blocked) {
+      this.keysDown.clear();
+      this.justPressed.clear();
+      this.mouseDeltaX = 0;
+      this.mouseDeltaY = 0;
+      this.isPointerDragging = false;
+      if (document.pointerLockElement === this.targetElement) {
+        document.exitPointerLock();
+      }
+    }
+  }
+
+  public requestPointerLock(): void {
+    if (this.uiBlocked) return;
+    if (document.pointerLockElement !== this.targetElement && this.targetElement.requestPointerLock) {
+      try {
+        const res = this.targetElement.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            // Pointer lock may be rejected in automated browsers; drag-to-orbit remains active.
+          });
+        }
+      } catch {
+        // Fallback to drag orbit silently
+      }
+    }
+  }
+
+  public isPointerLocked(): boolean {
+    return this.pointerLocked;
+  }
+
+  public isDown(code: string): boolean {
+    if (this.uiBlocked) return false;
+    return this.keysDown.has(code);
+  }
+
+  public isAnyDown(codes: string[]): boolean {
+    if (this.uiBlocked) return false;
+    for (const c of codes) {
+      if (this.keysDown.has(c)) return true;
+    }
+    return false;
+  }
+
+  public consumePress(code: string): boolean {
+    if (this.uiBlocked) return false;
+    if (this.justPressed.has(code)) {
+      this.justPressed.delete(code);
+      return true;
+    }
+    return false;
+  }
+
+  public consumeMouseDelta(): { x: number; y: number } {
+    const x = this.mouseDeltaX;
+    const y = this.mouseDeltaY;
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    return { x, y };
+  }
+
+  public endFrame(): void {
+    this.justPressed.clear();
+  }
+
+  public dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    this.targetElement.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    window.removeEventListener('blur', this.onBlur);
+  }
+}

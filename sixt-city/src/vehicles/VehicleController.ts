@@ -1,0 +1,470 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { InputManager } from '../engine/InputManager';
+import {
+  COLLISION_GROUP_PLAYER,
+  COLLISION_GROUP_PROP,
+  COLLISION_GROUP_VEHICLE,
+  COLLISION_GROUP_WORLD,
+  makeCollisionGroups,
+  PhysicsWorld,
+} from '../engine/PhysicsWorld';
+import { VehicleConfig } from '../types/game';
+import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
+
+export interface VehicleTelemetry {
+  speedKmh: number;
+  forwardSpeedMs: number;
+  gearLabel: string;
+  isDrifting: boolean;
+  isHandbraking: boolean;
+}
+
+/**
+ * Physics-driven arcade vehicle controller powered by Rapier's DynamicRayCastVehicleController.
+ * Supports smooth acceleration, progressive braking, reverse, speed-sensitive steering,
+ * suspension, handbrake drifting, anti-roll stabilization, wheel animations, and safe reset.
+ */
+export class VehicleController {
+  public readonly config: VehicleConfig;
+  public readonly visuals: BuiltVehicleVisuals;
+  public readonly chassisBody: RAPIER.RigidBody;
+  public readonly chassisCollider: RAPIER.Collider;
+  public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
+
+  private readonly physics: PhysicsWorld;
+  private isDriven = false;
+  private currentSteer = 0;
+  private currentThrottle = 0;
+  private isBrakingVisual = false;
+  private isReversingVisual = false;
+  private isDrifting = false;
+  private isHandbraking = false;
+  private speedKmh = 0;
+  private forwardSpeedMs = 0;
+
+  // Render interpolation buffers
+  private readonly prevPos = new THREE.Vector3();
+  private readonly currPos = new THREE.Vector3();
+  private readonly prevQuat = new THREE.Quaternion();
+  private readonly currQuat = new THREE.Quaternion();
+  private readonly interpPos = new THREE.Vector3();
+  private readonly interpQuat = new THREE.Quaternion();
+
+  // Reusable math scratch vectors (zero per-frame heap allocations)
+  private readonly tempForward = new THREE.Vector3();
+  private readonly tempRight = new THREE.Vector3();
+  private readonly tempUp = new THREE.Vector3();
+  private readonly tempVel = new THREE.Vector3();
+  private readonly tempEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+  private readonly wheelRayFilterGroups = makeCollisionGroups(
+    COLLISION_GROUP_VEHICLE,
+    COLLISION_GROUP_WORLD | COLLISION_GROUP_PROP
+  );
+
+  constructor(config: VehicleConfig, visuals: BuiltVehicleVisuals, physics: PhysicsWorld) {
+    this.config = config;
+    this.visuals = visuals;
+    this.physics = physics;
+
+    const [sx, sy, sz] = config.spawnPosition;
+    const halfYaw = config.spawnYaw * 0.5;
+    const rbDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(sx, sy, sz)
+      .setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) })
+      .setLinearDamping(0.08)
+      .setAngularDamping(0.55)
+      .setCcdEnabled(true);
+
+    this.chassisBody = physics.world.createRigidBody(rbDesc);
+
+    const [cw, ch, cl] = config.chassisDimensions;
+    // Lower center of mass slightly for rock-solid arcade cornering stability
+    const colliderDesc = RAPIER.ColliderDesc.cuboid(cw * 0.5, ch * 0.5, cl * 0.5)
+      .setMass(config.physics.mass)
+      .setFriction(0.45)
+      .setRestitution(0.08)
+      .setTranslation(0, config.physics.centerOfMassYOffset, 0)
+      .setCollisionGroups(
+        makeCollisionGroups(
+          COLLISION_GROUP_VEHICLE,
+          COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PLAYER | COLLISION_GROUP_PROP
+        )
+      );
+    this.chassisCollider = physics.world.createCollider(colliderDesc, this.chassisBody);
+
+    // Create Rapier raycast vehicle controller (+Y up, +Z forward)
+    this.vehicleController = physics.world.createVehicleController(this.chassisBody);
+    this.vehicleController.indexUpAxis = 1;
+    this.vehicleController.setIndexForwardAxis = 2;
+
+    const p = config.physics;
+    const wheelDirection = { x: 0, y: -1, z: 0 };
+    const wheelAxle = { x: -1, y: 0, z: 0 };
+
+    for (let i = 0; i < 4; i++) {
+      const wp = config.wheelPositions[i];
+      this.vehicleController.addWheel(
+        { x: wp[0], y: wp[1], z: wp[2] },
+        wheelDirection,
+        wheelAxle,
+        p.suspensionRestLength,
+        p.wheelRadius
+      );
+      this.vehicleController.setWheelSuspensionStiffness(i, p.suspensionStiffness);
+      this.vehicleController.setWheelSuspensionCompression(i, p.suspensionCompression);
+      this.vehicleController.setWheelSuspensionRelaxation(i, p.suspensionDamping);
+      this.vehicleController.setWheelMaxSuspensionTravel(i, p.maxSuspensionTravel);
+      this.vehicleController.setWheelMaxSuspensionForce(i, p.mass * 24);
+      this.vehicleController.setWheelFrictionSlip(i, p.frictionSlip);
+      this.vehicleController.setWheelSideFrictionStiffness(i, 1.25);
+    }
+
+    // Initialize visual transform
+    this.syncFromBodyImmediate();
+  }
+
+  public setDriven(driven: boolean): void {
+    this.isDriven = driven;
+    if (driven) {
+      this.chassisBody.wakeUp();
+    } else {
+      this.currentThrottle = 0;
+      this.isHandbraking = false;
+      this.isDrifting = false;
+      this.isBrakingVisual = false;
+      this.isReversingVisual = false;
+    }
+  }
+
+  public getIsDriven(): boolean {
+    return this.isDriven;
+  }
+
+  public getSteerNormalized(): number {
+    const maxSteer = Math.max(0.05, this.config.physics.maxSteerAngle);
+    return THREE.MathUtils.clamp(this.currentSteer / maxSteer, -1, 1);
+  }
+
+  public getCockpitEyeWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    const [ex, ey, ez] = this.config.cockpitEyeOffset;
+    return out.set(ex, ey, ez).applyQuaternion(this.interpQuat).add(this.interpPos);
+  }
+
+  public capturePreStep(): void {
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
+  }
+
+  public stepPhysics(dt: number, input: InputManager | null): void {
+    const p = this.config.physics;
+    const bodyRot = this.chassisBody.rotation();
+    this.tempQuatFromRapier(bodyRot, this.currQuat);
+
+    this.tempForward.set(0, 0, 1).applyQuaternion(this.currQuat);
+    this.tempRight.set(1, 0, 0).applyQuaternion(this.currQuat);
+    this.tempUp.set(0, 1, 0).applyQuaternion(this.currQuat);
+
+    const linvel = this.chassisBody.linvel();
+    this.tempVel.set(linvel.x, linvel.y, linvel.z);
+
+    this.forwardSpeedMs = this.tempVel.dot(this.tempForward);
+    const lateralSpeedMs = this.tempVel.dot(this.tempRight);
+    const totalSpeedMs = Math.hypot(linvel.x, linvel.z);
+    this.speedKmh = totalSpeedMs * 3.6;
+
+    let engineForce = 0;
+    let frontBrake = 0;
+    let rearBrake = 0;
+    let handbrake = false;
+
+    if (this.isDriven && input) {
+      const accelInput = input.isAnyDown(['KeyW', 'ArrowUp']) ? 1 : 0;
+      const brakeInput = input.isAnyDown(['KeyS', 'ArrowDown']) ? 1 : 0;
+      const steerLeft = input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0;
+      const steerRight = input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
+      handbrake = input.isDown('Space');
+
+      if (input.consumePress('KeyR')) {
+        this.resetUpright();
+      }
+
+      // Speed-sensitive steering (nimble at low speed, rock-steady on Ocean Drive at high speed)
+      const speedNorm = Math.min(1, this.speedKmh / 110);
+      const dynamicMaxSteer = THREE.MathUtils.lerp(
+        p.maxSteerAngle,
+        p.highSpeedSteerAngle,
+        speedNorm * speedNorm
+      );
+      const rawSteer = steerLeft - steerRight; // +left, -right
+      const targetSteer = rawSteer * dynamicMaxSteer;
+      const steerRate = rawSteer === 0 ? p.steerSpeed * 1.45 : p.steerSpeed;
+      this.currentSteer = THREE.MathUtils.lerp(
+        this.currentSteer,
+        targetSteer,
+        Math.min(1, steerRate * dt)
+      );
+
+      // Smooth throttle & intelligent brake/reverse transition
+      const maxSpeedMs = p.maxSpeedKmh / 3.6;
+      const maxReverseMs = 11.5;
+
+      this.isBrakingVisual = false;
+      this.isReversingVisual = false;
+
+      if (accelInput > 0) {
+        if (this.forwardSpeedMs < -1.0) {
+          // Braking out of reverse
+          frontBrake = p.maxBrakeForce;
+          rearBrake = p.maxBrakeForce;
+          this.isBrakingVisual = true;
+        } else {
+          this.currentThrottle = THREE.MathUtils.lerp(this.currentThrottle, 1, Math.min(1, 6.5 * dt));
+          // Taper force gently near top speed for smooth arcade feel
+          const topSpeedFactor =
+            this.forwardSpeedMs < maxSpeedMs
+              ? Math.max(0.12, 1 - Math.pow(Math.max(0, this.forwardSpeedMs) / maxSpeedMs, 2.2))
+              : 0;
+          engineForce = this.currentThrottle * p.engineForce * topSpeedFactor;
+        }
+      } else if (brakeInput > 0) {
+        this.currentThrottle = 0;
+        if (this.forwardSpeedMs > 1.2) {
+          // Progressive service braking
+          frontBrake = p.maxBrakeForce;
+          rearBrake = p.maxBrakeForce * 0.85;
+          this.isBrakingVisual = true;
+        } else if (this.forwardSpeedMs > -maxReverseMs) {
+          // Smooth reverse
+          engineForce = -p.reverseForce;
+          this.isReversingVisual = true;
+        }
+      } else {
+        this.currentThrottle = THREE.MathUtils.lerp(this.currentThrottle, 0, Math.min(1, 8 * dt));
+        // Subtle natural engine braking / rolling resistance so car coasts nicely and stops smoothly
+        if (totalSpeedMs < 0.8) {
+          frontBrake = 18;
+          rearBrake = 18;
+        } else {
+          frontBrake = 4.5;
+          rearBrake = 4.5;
+        }
+      }
+
+      // Handbrake & controlled Miami drift
+      if (handbrake) {
+        rearBrake = Math.max(rearBrake, p.handbrakeForce);
+        frontBrake = Math.max(frontBrake, 12);
+        this.isBrakingVisual = true;
+      }
+
+      // Apply AWD/RWD split (35% front / 65% rear feels sporty, balanced, and driftable)
+      this.vehicleController.setWheelEngineForce(0, engineForce * 0.35);
+      this.vehicleController.setWheelEngineForce(1, engineForce * 0.35);
+      this.vehicleController.setWheelEngineForce(2, engineForce * 0.65);
+      this.vehicleController.setWheelEngineForce(3, engineForce * 0.65);
+
+      // Front steering
+      this.vehicleController.setWheelSteering(0, this.currentSteer);
+      this.vehicleController.setWheelSteering(1, this.currentSteer);
+
+      // Brakes
+      this.vehicleController.setWheelBrake(0, frontBrake);
+      this.vehicleController.setWheelBrake(1, frontBrake);
+      this.vehicleController.setWheelBrake(2, rearBrake);
+      this.vehicleController.setWheelBrake(3, rearBrake);
+
+      // Tire lateral grip — drop rear slip smoothly during handbrake for fun controlled drifts!
+      const rearGrip = handbrake ? p.driftFrictionSlip : p.frictionSlip;
+      const frontGrip = handbrake ? p.frictionSlip * 0.92 : p.frictionSlip;
+      this.vehicleController.setWheelFrictionSlip(0, frontGrip);
+      this.vehicleController.setWheelFrictionSlip(1, frontGrip);
+      this.vehicleController.setWheelFrictionSlip(2, rearGrip);
+      this.vehicleController.setWheelFrictionSlip(3, rearGrip);
+
+      this.isHandbraking = handbrake;
+      this.isDrifting =
+        this.speedKmh > 24 && (Math.abs(lateralSpeedMs) > 3.6 || (handbrake && Math.abs(this.currentSteer) > 0.1));
+    } else {
+      // Parked fleet car: engage parking brake firmly and keep wheels straight
+      this.currentSteer = THREE.MathUtils.lerp(this.currentSteer, 0, Math.min(1, 5 * dt));
+      for (let i = 0; i < 4; i++) {
+        this.vehicleController.setWheelEngineForce(i, 0);
+        this.vehicleController.setWheelBrake(i, 65);
+        this.vehicleController.setWheelFrictionSlip(i, p.frictionSlip);
+      }
+      this.vehicleController.setWheelSteering(0, this.currentSteer);
+      this.vehicleController.setWheelSteering(1, this.currentSteer);
+    }
+
+    // Step Rapier raycast vehicle physics
+    this.vehicleController.updateVehicle(dt, undefined, this.wheelRayFilterGroups);
+
+    // Anti-roll & upright stability assist (prevents flipping while preserving lively corner body roll)
+    this.applyStabilityAssist(p.antiRollStrength);
+  }
+
+  private applyStabilityAssist(strength: number): void {
+    // Keep vehicle from excessive roll or pitch; also add slight speed-based aerodynamic downforce
+    const upY = this.tempUp.y;
+    if (upY < 0.995) {
+      // Cross product of current up with world up (0, 1, 0) gives stabilizing torque axis
+      const tx = -this.tempUp.z * strength * (1.2 - upY);
+      const tz = this.tempUp.x * strength * (1.2 - upY);
+      const angVel = this.chassisBody.angvel();
+      this.chassisBody.applyTorqueImpulse(
+        {
+          x: (tx - angVel.x * strength * 0.25) * this.physics.fixedTimestep,
+          y: 0,
+          z: (tz - angVel.z * strength * 0.25) * this.physics.fixedTimestep,
+        },
+        true
+      );
+    }
+
+    // Subtle aerodynamic downforce at highway speeds for planted handling
+    if (this.speedKmh > 40) {
+      const downforce = -Math.min(this.config.physics.mass * 2.5, this.speedKmh * 16);
+      this.chassisBody.applyImpulse({ x: 0, y: downforce * this.physics.fixedTimestep, z: 0 }, true);
+    }
+  }
+
+  public capturePostStep(): void {
+    const t = this.chassisBody.translation();
+    const r = this.chassisBody.rotation();
+    this.currPos.set(t.x, t.y, t.z);
+    this.currQuat.set(r.x, r.y, r.z, r.w);
+  }
+
+  public updateVisuals(alpha: number): void {
+    // Smooth fixed-timestep render interpolation
+    this.interpPos.lerpVectors(this.prevPos, this.currPos, alpha);
+    this.interpQuat.slerpQuaternions(this.prevQuat, this.currQuat, alpha);
+
+    this.visuals.root.position.copy(this.interpPos);
+    this.visuals.root.quaternion.copy(this.interpQuat);
+
+    // Sync wheels: suspension compression, front steering, and spin rotation
+    if (!this.visuals.isExternalModel) {
+      for (let i = 0; i < 4; i++) {
+        const wheelPivot = this.visuals.wheelNodes[i];
+        const wp = this.config.wheelPositions[i];
+        const suspLen =
+          this.vehicleController.wheelSuspensionLength(i) ?? this.config.physics.suspensionRestLength;
+        const steerAngle = this.vehicleController.wheelSteering(i) ?? 0;
+        const spinAngle = this.vehicleController.wheelRotation(i) ?? 0;
+
+        wheelPivot.position.set(wp[0], wp[1] - suspLen, wp[2]);
+        wheelPivot.rotation.set(0, steerAngle, 0);
+
+        const spinChild = wheelPivot.getObjectByName(`WheelSpin_${i}`);
+        if (spinChild) {
+          spinChild.rotation.x = spinAngle;
+        }
+      }
+
+      // Dynamic brake & reverse light illumination
+      this.visuals.brakeLightMat.emissiveIntensity = this.isBrakingVisual ? 2.8 : this.isDriven ? 0.7 : 0.25;
+      this.visuals.reverseLightMat.emissiveIntensity = this.isReversingVisual ? 2.2 : 0.05;
+    } else {
+      // External GLB wheel animations when wheelMeshNames were bound
+      for (let i = 0; i < 4; i++) {
+        const node = this.visuals.wheelNodes[i];
+        if (!node || node.name.startsWith('VirtualWheel_')) continue;
+        const steerAngle = this.vehicleController.wheelSteering(i) ?? 0;
+        const spinAngle = this.vehicleController.wheelRotation(i) ?? 0;
+        node.rotation.order = 'YXZ';
+        node.rotation.y = i < 2 ? steerAngle : 0;
+        node.rotation.x = spinAngle;
+      }
+    }
+
+    // Rotate real GLB steering wheel if exposed by the model
+    if (this.visuals.steeringWheelNode) {
+      this.visuals.steeringWheelNode.rotation.z = -this.getSteerNormalized() * 1.95;
+    }
+  }
+
+  public resetUpright(): void {
+    const pos = this.chassisBody.translation();
+    const yaw = this.getYaw();
+    const half = yaw * 0.5;
+    this.chassisBody.setTranslation({ x: pos.x, y: Math.max(pos.y + 0.9, 1.0), z: pos.z }, true);
+    this.chassisBody.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+    this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.currentSteer = 0;
+    this.syncFromBodyImmediate();
+  }
+
+  private syncFromBodyImmediate(): void {
+    const t = this.chassisBody.translation();
+    const r = this.chassisBody.rotation();
+    this.prevPos.set(t.x, t.y, t.z);
+    this.currPos.set(t.x, t.y, t.z);
+    this.prevQuat.set(r.x, r.y, r.z, r.w);
+    this.currQuat.set(r.x, r.y, r.z, r.w);
+    this.visuals.root.position.copy(this.currPos);
+    this.visuals.root.quaternion.copy(this.currQuat);
+  }
+
+  private tempQuatFromRapier(r: RAPIER.Rotation, out: THREE.Quaternion): void {
+    out.set(r.x, r.y, r.z, r.w);
+  }
+
+  public getPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.copy(this.interpPos);
+  }
+
+  public getQuaternion(out = new THREE.Quaternion()): THREE.Quaternion {
+    return out.copy(this.interpQuat);
+  }
+
+  public getForwardDirection(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.set(0, 0, 1).applyQuaternion(this.interpQuat).normalize();
+  }
+
+  public getYaw(): number {
+    this.tempEuler.setFromQuaternion(this.currQuat, 'YXZ');
+    return this.tempEuler.y;
+  }
+
+  public getTelemetry(): VehicleTelemetry {
+    let gearLabel = 'N';
+    if (this.isReversingVisual || this.forwardSpeedMs < -0.8) {
+      gearLabel = 'R';
+    } else if (this.speedKmh < 2 && !this.isDriven) {
+      gearLabel = 'P';
+    } else if (this.speedKmh < 28) {
+      gearLabel = '1';
+    } else if (this.speedKmh < 58) {
+      gearLabel = '2';
+    } else if (this.speedKmh < 92) {
+      gearLabel = '3';
+    } else if (this.speedKmh < 128) {
+      gearLabel = '4';
+    } else {
+      gearLabel = '5';
+    }
+
+    return {
+      speedKmh: Math.round(this.speedKmh),
+      forwardSpeedMs: this.forwardSpeedMs,
+      gearLabel,
+      isDrifting: this.isDrifting,
+      isHandbraking: this.isHandbraking,
+    };
+  }
+
+  public dispose(): void {
+    this.vehicleController.free();
+    this.visuals.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m.dispose();
+      }
+    });
+  }
+}

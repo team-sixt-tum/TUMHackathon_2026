@@ -1,0 +1,119 @@
+# SIXT City — Interactive Open-World Car Rental Experience
+
+A playable, GTA Vice City / Miami Beach-inspired open-world 3D web game built for the SIXT hackathon using **Three.js**, **TypeScript**, **Rapier (`@dimforge/rapier3d-compat`)**, **React**, and **Vite**.
+
+Explore a sunlit golden-hour coastal city on foot, walk up to any vehicle in the SIXT Flagship rental lot, test-drive it across interconnected Miami Beach streets with real physics, and complete a mock SIXT booking directly from the driver's seat.
+
+---
+
+## Quick Start
+
+```bash
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (default `http://localhost:5173`).
+
+### Production Build
+
+```bash
+npm run build
+npm run preview
+```
+
+---
+
+## Controls
+
+### On Foot
+| Key | Action |
+| --- | --- |
+| `W` `A` `S` `D` / Arrow Keys | Walk (camera-relative) |
+| `Shift` | Sprint |
+| `Space` | Jump |
+| `Mouse` | Orbit camera (click canvas to lock pointer, or click-drag) |
+| `E` | Enter nearby rental vehicle |
+
+### Driving
+| Key | Action |
+| --- | --- |
+| `W` / `Up` | Accelerate |
+| `S` / `Down` | Brake / Reverse |
+| `A` `D` / `Left` `Right` | Steer (speed-sensitive) |
+| `Space` | Handbrake & controlled drifting |
+| `C` | Switch camera perspective (Chase / Hood) |
+| `R` | Reset vehicle upright |
+| `E` | Exit vehicle safely |
+| `B` | Open "Book this car" overlay |
+
+### Global / Debug
+| Key | Action |
+| --- | --- |
+| `F3` | Toggle FPS counter & debug telemetry |
+| `Esc` | Release pointer lock / close booking overlay |
+
+---
+
+## Architecture
+
+The codebase separates 3D simulation, physics, procedural world generation, fleet configuration, React HUD, and mock booking logic into clean, focused modules:
+
+```text
+src/
+├── types/game.ts                 # Shared domain types & HUD snapshot contracts
+├── config/
+│   ├── worldLayout.ts            # Single source of truth for streets, blocks, bays & minimap
+│   ├── vehicleRegistry.ts        # Configurable SIXT fleet + GLB/glTF & physics profiles
+│   └── graphicsPresets.ts        # Low / Medium / High render presets
+├── engine/
+│   ├── GameEngine.ts             # Fixed-timestep (60Hz) physics + interpolated render loop
+│   ├── RendererManager.ts        # Sunset sky shader, PMREM reflections, shadows & bloom
+│   ├── PhysicsWorld.ts           # Rapier3D-compat world, collision groups & raycasting
+│   ├── ProceduralTextures.ts     # Cached canvas textures (asphalt, stucco, sand, SIXT signs)
+│   └── InputManager.ts           # Keyboard & pointer-lock / drag mouse input
+├── world/
+│   ├── WorldBuilder.ts           # Deterministic city orchestrator & animation updates
+│   ├── RoadNetwork.ts            # 3x3 continuous street loop, lane lines, crosswalks & curbs
+│   ├── Buildings.ts              # Art Deco & Miami Modern hotels + outer skyline
+│   ├── SixtStation.ts            # SIXT Flagship showroom, canopy, pylon, lot & dynamic cones
+│   ├── BeachAndOcean.ts          # Boardwalk, sandy beach, lifeguard tower & GLSL ocean shader
+│   └── VegetationAndProps.ts     # Instanced wind-swaying palms, streetlights, benches & signs
+├── vehicles/
+│   ├── VehicleAssetLoader.ts     # GLB/glTF loader with automatic procedural fallback
+│   ├── ProceduralVehicleBuilder.ts # Clearcoat multi-part procedural cars (5 body styles)
+│   ├── VehicleController.ts      # Rapier DynamicRayCastVehicleController + drift & stability
+│   └── VehicleManager.ts         # Fleet spawning, interaction proximity & safe exit raycasts
+├── character/
+│   └── CharacterController.ts    # Rapier KinematicCharacterController + animated resort avatar
+├── camera/
+│   └── CameraController.ts       # Orbit, chase, hood views, speed FOV & collision avoidance
+├── booking/
+│   └── bookingService.ts         # Isolated mock SIXT booking calculator (ready for real API)
+└── ui/
+    ├── Hud.tsx                   # SIXT-branded HUD, radial speedometer & interaction prompts
+    ├── Minimap.tsx               # Live HTML5 Canvas minimap synced to worldLayout.ts
+    ├── BookingModal.tsx          # Mock reservation flow with extras & confirmation code
+    └── LoadingScreen.tsx         # Splash / launch screen
+```
+
+---
+
+## Adding External 3D Vehicle Models (GLB / glTF)
+
+1. Drop `.glb` or `.gltf` vehicle models into `public/models/vehicles/`.
+2. Update the matching vehicle entry in `src/config/vehicleRegistry.ts`:
+   - `modelPath`: Path relative to `public/` (e.g. `"/models/vehicles/porsche-911.glb"`).
+   - `scale`, `rotation`, `positionOffset`: Adjust model orientation and alignment so the vehicle faces `+Z` and aligns with the chassis collider.
+   - `wheelMeshNames`: Optional child mesh names (`frontLeft`, `frontRight`, `rearLeft`, `rearRight`) to enable steering and rolling wheel animations.
+   - `wheelPositions`, `chassisDimensions`, `physics`: Tune wheel attachment points, collider size, and driving feel.
+
+Missing or unplaced models never break startup — the loader checks availability cleanly and renders the built-in procedural clearcoat vehicle automatically.
+
+---
+
+## Known Limitations & Hackathon Notes
+
+- **Mock Booking Flow**: All reservations, pricing, and confirmation codes in `src/booking/bookingService.ts` are clearly labeled mock data. Replace `submitMockBooking()` with the real SIXT booking API when moving beyond hackathon demo scope.
+- **Procedural Assets**: All environment geometry, textures, ocean water, character, and fallback vehicles are generated procedurally in code so the project runs immediately out of the box with zero external binary dependencies.
+- **Audio & Traffic**: Ambient traffic AI and WebAudio engine synthesis are intentionally omitted to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.
