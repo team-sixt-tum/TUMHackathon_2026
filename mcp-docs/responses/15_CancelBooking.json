@@ -1,0 +1,23 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"reservation_id\":\"9701427908\",\"can_cancel\":true,\"message\":\"The reservation is cancelled.\",\"cancellation_cost\":{\"amount\":0,\"currency\":\"EUR\"},\"cancelled\":true,\"next_step\":\"\"}"
+      }
+    ],
+    "structuredContent": {
+      "reservation_id": "9701427908",
+      "can_cancel": true,
+      "message": "The reservation is cancelled.",
+      "cancellation_cost": {
+        "amount": 0,
+        "currency": "EUR"
+      },
+      "cancelled": true,
+      "next_step": ""
+    }
+  }
+}

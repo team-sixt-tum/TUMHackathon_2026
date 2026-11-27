@@ -1,0 +1,488 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"next_step\":\"SelectLocation\",\"suggestions\":[{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:8\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"00:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"23:30:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"23:30:00\",\"start\":\"06:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Brandenb AP (fr.2018)\",\"type\":\"airport\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:310\",\"opening_hours\":{\"is_24_h_branch\":true,\"summaries\":[{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"00:00:00\",\"start\":\"00:00:00\"}],\"start_day\":1},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"00:00:00\",\"start\":\"00:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Ku-Damm/Zoo 24h\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:64\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"20:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"14:00:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"20:00:00\",\"start\":\"06:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Lichtenberg\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:391\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"20:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"14:00:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"20:00:00\",\"start\":\"06:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Mitte/Potsdamer Platz\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:6985\",\"opening_hours\":{\"summaries\":[{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"21:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"21:00:00\",\"start\":\"06:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Central Train Station\",\"type\":\"train_station\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:46219\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"20:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"16:00:00\",\"start\":\"07:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"16:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"16:00:00\",\"start\":\"08:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Nord Truck Center\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:46550\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"20:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"14:00:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Eastside Truck Center\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:40724\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"19:00:00\",\"start\":\"06:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"14:00:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"19:00:00\",\"start\":\"06:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Tempelhof\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:6556\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"16:30:00\",\"start\":\"08:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"14:00:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"16:30:00\",\"start\":\"08:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Adlershof\",\"type\":\"car_rental\"}},{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:490\",\"opening_hours\":{\"summaries\":[{\"end_day\":5,\"opening_hours_segments\":[{\"end\":\"18:00:00\",\"start\":\"08:00:00\"}],\"start_day\":1},{\"end_day\":6,\"opening_hours_segments\":[{\"end\":\"14:00:00\",\"start\":\"06:00:00\"}],\"start_day\":6},{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"12:00:00\",\"start\":\"08:00:00\"}],\"start_day\":7},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"18:00:00\",\"start\":\"08:00:00\"}],\"start_day\":8}]},\"title\":\"Berlin Spandau\",\"type\":\"car_rental\"}}]}"
+      }
+    ],
+    "structuredContent": {
+      "next_step": "SelectLocation",
+      "suggestions": [
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:8",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "00:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "23:30:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "23:30:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Brandenb AP (fr.2018)",
+            "type": "airport"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:310",
+            "opening_hours": {
+              "is_24_h_branch": true,
+              "summaries": [
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "00:00:00",
+                      "start": "00:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "00:00:00",
+                      "start": "00:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Ku-Damm/Zoo 24h",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:64",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "20:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "14:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "20:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Lichtenberg",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:391",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "20:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "14:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "20:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Mitte/Potsdamer Platz",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:6985",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "21:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "21:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Central Train Station",
+            "type": "train_station"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:46219",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "20:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "16:00:00",
+                      "start": "07:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "16:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "16:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Nord Truck Center",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:46550",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "20:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "14:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Eastside Truck Center",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:40724",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "19:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "14:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "19:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Tempelhof",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:6556",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "16:30:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "14:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "16:30:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Adlershof",
+            "type": "car_rental"
+          }
+        },
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:490",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 5,
+                  "opening_hours_segments": [
+                    {
+                      "end": "18:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 6,
+                  "opening_hours_segments": [
+                    {
+                      "end": "14:00:00",
+                      "start": "06:00:00"
+                    }
+                  ],
+                  "start_day": 6
+                },
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "12:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 7
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "18:00:00",
+                      "start": "08:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Berlin Spandau",
+            "type": "car_rental"
+          }
+        }
+      ]
+    }
+  }
+}

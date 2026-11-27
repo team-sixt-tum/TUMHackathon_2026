@@ -1,0 +1,355 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"offers\":[{\"offer_id\":\"WFAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"BMW X5\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-x5-suv-black-2025-US.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-x5-suv-black-2025-US.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-x5-suv-black-2025-US.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":6,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":269.94},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":89.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"LFDR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"VW Touareg\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-touareg-suv-black-2024.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-touareg-suv-black-2024.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-touareg-suv-black-2024.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":6,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":277},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":92.33},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"WFDR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"BMW X5 xDrive\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-x5-suv-4d-grey-2023-JV.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-x5-suv-4d-grey-2023-JV.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-x5-suv-4d-grey-2023-JV.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":6,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":282.97},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":94.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"WFAV-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Volvo XC90\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/volvo-xc90-5d-weiss-2020.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/volvo-xc90-5d-weiss-2020.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/volvo-xc90-5d-weiss-2020.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":7,\"bags_count\":3,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":282.97},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":94.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"WFDH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Audi Q7\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-q7-suv-4d-white-2023-JV.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-q7-suv-4d-white-2023-JV.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-q7-suv-4d-white-2023-JV.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":293.94},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":97.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true},{\"offer_id\":\"WFDV-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Audi Q7\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-q7-suv-4d-white-2023-JV.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-q7-suv-4d-white-2023-JV.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-q7-suv-4d-white-2023-JV.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":7,\"bags_count\":3,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":296.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":98.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"JFSR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"MINI JCW\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/mini-cooper-works-beige-2019.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/mini-cooper-works-beige-2019.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/mini-cooper-works-beige-2019.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":3,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":515.97},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":171.99},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"UFSR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"BMW X3 M50\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-x3-m50-suv-black-2025.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-x3-m50-suv-black-2025.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-x3-m50-suv-black-2025.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":606.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":202.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false}],\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"pickup_location\":\"Munich Airport\",\"return_location\":\"Munich Airport\",\"pickup_date_time\":\"2026-12-10 10:00\",\"return_date_time\":\"2026-12-13 10:00\",\"total_offers\":116,\"page\":14,\"page_size\":8,\"total_pages\":15,\"has_more\":true,\"next_step\":\"CreateBooking\"}"
+      }
+    ],
+    "structuredContent": {
+      "offers": [
+        {
+          "offer_id": "WFAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "BMW X5",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-x5-suv-black-2025-US.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-x5-suv-black-2025-US.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-x5-suv-black-2025-US.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 6,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 269.94
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 89.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "LFDR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "VW Touareg",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-touareg-suv-black-2024.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-touareg-suv-black-2024.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-touareg-suv-black-2024.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 6,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 277
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 92.33
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "WFDR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "BMW X5 xDrive",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-x5-suv-4d-grey-2023-JV.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-x5-suv-4d-grey-2023-JV.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-x5-suv-4d-grey-2023-JV.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 6,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 282.97
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 94.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "WFAV-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Volvo XC90",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/volvo-xc90-5d-weiss-2020.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/volvo-xc90-5d-weiss-2020.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/volvo-xc90-5d-weiss-2020.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 7,
+          "bags_count": 3,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 282.97
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 94.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "WFDH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Audi Q7",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-q7-suv-4d-white-2023-JV.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-q7-suv-4d-white-2023-JV.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-q7-suv-4d-white-2023-JV.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 293.94
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 97.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        },
+        {
+          "offer_id": "WFDV-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Audi Q7",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-q7-suv-4d-white-2023-JV.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-q7-suv-4d-white-2023-JV.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-q7-suv-4d-white-2023-JV.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 7,
+          "bags_count": 3,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 296.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 98.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "JFSR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "MINI JCW",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/mini-cooper-works-beige-2019.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/mini-cooper-works-beige-2019.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/mini-cooper-works-beige-2019.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 3,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 515.97
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 171.99
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "UFSR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "BMW X3 M50",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-x3-m50-suv-black-2025.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-x3-m50-suv-black-2025.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-x3-m50-suv-black-2025.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 606.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 202.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        }
+      ],
+      "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+      "pickup_location": "Munich Airport",
+      "return_location": "Munich Airport",
+      "pickup_date_time": "2026-12-10 10:00",
+      "return_date_time": "2026-12-13 10:00",
+      "total_offers": 116,
+      "page": 14,
+      "page_size": 8,
+      "total_pages": 15,
+      "has_more": true,
+      "next_step": "CreateBooking"
+    }
+  }
+}

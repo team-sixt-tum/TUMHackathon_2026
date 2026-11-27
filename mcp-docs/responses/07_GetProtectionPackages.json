@@ -1,0 +1,76 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"booking_id\":\"01a99cce-677d-4f21-ac9b-0217a5bdbca5\",\"total_price\":\"66.99 EUR\",\"currency\":\"EUR\",\"packages\":[{\"id\":\"999999\",\"name\":\"No extra protection\",\"price\":0,\"price_label\":\"0.00 EUR / day\",\"deductible_text\":\"Deductible: up to full vehicle value\",\"is_selected\":false,\"icon_id\":\"NoProtection\",\"icon_url\":\"https://cdn.sixt.io/rent/protection_none.png\"},{\"id\":\"1001616\",\"name\":\"Basic Protection\",\"features\":[\"Collision damages, scratches, bumps \\u0026 theft\"],\"price\":6.889999866485596,\"price_label\":\"6.89 EUR / day\",\"deductible_text\":\"Deductible: up to €1,100.00\",\"is_selected\":false,\"stars\":1,\"icon_id\":\"LightProtection\",\"icon_url\":\"https://cdn.sixt.io/rent/protection_basic.png\"},{\"id\":\"1005200\",\"name\":\"Smart Protection\",\"features\":[\"Collision damages, scratches, bumps \\u0026 theft\",\"Tire, windshield \\u0026 windows\"],\"price\":13.180000305175781,\"price_label\":\"13.18 EUR / day\",\"deductible_text\":\"No deductible\",\"is_selected\":false,\"stars\":2,\"icon_id\":\"MediumProtection\",\"icon_url\":\"https://cdn.sixt.io/rent/protection_standard.png\"},{\"id\":\"1004532\",\"name\":\"All Inclusive Protection\",\"features\":[\"Collision damages, scratches, bumps \\u0026 theft\",\"Tire, windshield \\u0026 windows\",\"Interior damage (e.g. spills)\",\"Roadside help for common mobility issues (e.g. loss of keys)\"],\"price\":21.729999542236328,\"price_label\":\"21.73 EUR / day\",\"deductible_text\":\"No deductible\",\"is_selected\":false,\"stars\":3,\"icon_id\":\"FullProtection\",\"icon_url\":\"https://cdn.sixt.io/rent/protection_full.png\"}],\"next_step\":\"ConfigureAddOns\"}"
+      }
+    ],
+    "structuredContent": {
+      "booking_id": "01a99cce-677d-4f21-ac9b-0217a5bdbca5",
+      "total_price": "66.99 EUR",
+      "currency": "EUR",
+      "packages": [
+        {
+          "id": "999999",
+          "name": "No extra protection",
+          "price": 0,
+          "price_label": "0.00 EUR / day",
+          "deductible_text": "Deductible: up to full vehicle value",
+          "is_selected": false,
+          "icon_id": "NoProtection",
+          "icon_url": "https://cdn.sixt.io/rent/protection_none.png"
+        },
+        {
+          "id": "1001616",
+          "name": "Basic Protection",
+          "features": [
+            "Collision damages, scratches, bumps & theft"
+          ],
+          "price": 6.889999866485596,
+          "price_label": "6.89 EUR / day",
+          "deductible_text": "Deductible: up to €1,100.00",
+          "is_selected": false,
+          "stars": 1,
+          "icon_id": "LightProtection",
+          "icon_url": "https://cdn.sixt.io/rent/protection_basic.png"
+        },
+        {
+          "id": "1005200",
+          "name": "Smart Protection",
+          "features": [
+            "Collision damages, scratches, bumps & theft",
+            "Tire, windshield & windows"
+          ],
+          "price": 13.180000305175781,
+          "price_label": "13.18 EUR / day",
+          "deductible_text": "No deductible",
+          "is_selected": false,
+          "stars": 2,
+          "icon_id": "MediumProtection",
+          "icon_url": "https://cdn.sixt.io/rent/protection_standard.png"
+        },
+        {
+          "id": "1004532",
+          "name": "All Inclusive Protection",
+          "features": [
+            "Collision damages, scratches, bumps & theft",
+            "Tire, windshield & windows",
+            "Interior damage (e.g. spills)",
+            "Roadside help for common mobility issues (e.g. loss of keys)"
+          ],
+          "price": 21.729999542236328,
+          "price_label": "21.73 EUR / day",
+          "deductible_text": "No deductible",
+          "is_selected": false,
+          "stars": 3,
+          "icon_id": "FullProtection",
+          "icon_url": "https://cdn.sixt.io/rent/protection_full.png"
+        }
+      ],
+      "next_step": "ConfigureAddOns"
+    }
+  }
+}

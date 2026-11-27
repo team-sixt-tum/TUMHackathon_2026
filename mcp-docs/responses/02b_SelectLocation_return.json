@@ -1,0 +1,25 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"formatted_address\":\"Terminalstr. Mitte/MWZ temp, München, 85356, DE\",\"is_branch\":true,\"is_serviceable\":true,\"location_selection_id\":\"f35ec1ce-dac5-4ed5-9716-3c3914fef0c6\",\"location_type\":1,\"next_step\":\"GetOffers\",\"position\":{\"latitude\":48.353919982910156,\"longitude\":11.7872896194458},\"title\":\"Munich Airport\"}"
+      }
+    ],
+    "structuredContent": {
+      "formatted_address": "Terminalstr. Mitte/MWZ temp, München, 85356, DE",
+      "is_branch": true,
+      "is_serviceable": true,
+      "location_selection_id": "f35ec1ce-dac5-4ed5-9716-3c3914fef0c6",
+      "location_type": 1,
+      "next_step": "GetOffers",
+      "position": {
+        "latitude": 48.353919982910156,
+        "longitude": 11.7872896194458
+      },
+      "title": "Munich Airport"
+    }
+  }
+}

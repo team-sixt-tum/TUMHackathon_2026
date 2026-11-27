@@ -1,0 +1,158 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"booking_id\":\"01a99cce-677d-4f21-ac9b-0217a5bdbca5\",\"total_price\":\"116.75 EUR\",\"currency\":\"EUR\",\"addons\":[{\"charge_code\":\"SR\",\"title\":\"Ski rack\",\"description\":\"Carry skis and snowboards safely outside the vehicle to free up passenger space. This protects your equipment and makes winter travel more comfortable and hassle-free.\",\"price_label\":\"22.66 EUR / day\",\"icon_id\":\"SnowChains\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/car_ski.png\",\"is_selected\":false,\"max_quantity\":3},{\"charge_code\":\"SC\",\"title\":\"Snow chains\",\"description\":\"Snow chains provide the traction needed to stay in control on icy or snowy roads. They are required in some regions, helping you avoid fines while driving more safely and confidently in winter conditions.\",\"price_label\":\"10.65 EUR / day\",\"icon_id\":\"SnowChains\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/extras/2x/ico_snowchains.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"UF\",\"title\":\"Cross-border driving\",\"description\":\"Drive with authorization and selected protection in approved countries such as Austria, France, Italy, the Netherlands, and Switzerland. This ensures continuous protection and prevents rental violations so you can explore internationally with confidence and peace of mind. For a complete list of approved countries, please refer to the rental information.\",\"price_label\":\"28.27 EUR / one-time\",\"icon_id\":\"ForeignUse\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/uk-ireland-recovery.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"BS\",\"title\":\"Baby seat\",\"description\":\"Designed for infants and toddlers up to 4 years old (24-41 in / 61-105 cm tall), this rear-facing seat delivers essential early-stage protection. It ensures proper positioning so your baby rides safer and you travel with greater peace of mind.\",\"price_label\":\"7.50 EUR / day\",\"icon_id\":\"InfantSeat\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/infant-seat.png\",\"is_selected\":false,\"max_quantity\":3},{\"charge_code\":\"NG\",\"title\":\"GPS and Android Auto / Apple CarPlay\",\"description\":\"Navigate like a local wherever your journey takes you: Enjoy a guaranteed GPS navigation system for stress-free routes, or connect your smartphone via Apple CarPlay or Android Auto to access maps, music, messages, and more. With hands-free control, you can enjoy all these features safely.\",\"price_label\":\"13.84 EUR / day\",\"icon_id\":\"GPSGuaranteed\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/extras/2x/ico_satnav.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"C2\",\"title\":\"Terminal Drop-Off Service\",\"description\":\"More time to catch your flight stress-free: Skip the rental lot and drop off your vehicle directly at your departure terminal. We'll contact you to coordinate a smooth handover - just a quick call an hour before you arrive keeps everything seamless.\",\"price_label\":\"112.05 EUR / one-time\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/default.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"M1\",\"title\":\"Priority Service\",\"description\":\"Collect your keys and vehicle through dedicated priority counters and parking instead of waiting in standard pickup lines. This speeds up your arrival and lets you start your trip with less hassle.\",\"price_label\":\"44.04 EUR / one-time\",\"icon_id\":\"DiamondCheckout\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/extras/2x/ico_diamond.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"CS\",\"title\":\"Child seat\",\"description\":\"Built for children approximately 15 months to 12 years old (30-59 in / 76-150 cm tall), this seat provides size-appropriate restraint and support. It improves safety and comfort as your child grows, making every trip more secure and worry-free.\",\"price_label\":\"16.99 EUR / day\",\"icon_id\":\"ToddlerSeat\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/toddler_seat.png\",\"is_selected\":false,\"max_quantity\":3},{\"charge_code\":\"FF\",\"title\":\"Refueling service\",\"description\":\"Save time at the end of your trip: return your car with any amount of fuel and go straight to the return lane. We'll take care of the refill. You'll pay only the one-time service fee and the cost of the fuel we add, priced at the local per-gallon rate as of your rental start date.\",\"price_label\":\"35.24 EUR / one-time\",\"icon_id\":\"FlexiFuel\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/refueling-charging-service.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"BC\",\"title\":\"Roadside help for common mobility issues (e.g. loss of keys)\",\"description\":\"Be protected against the cost of accidental and self-inflicted situations: real-life mishaps that stop your trip, like lost keys, a dead battery, or an empty tank. SIXT guarantees you stay mobile 24/7 on the road.\",\"price_label\":\"10.06 EUR / day\",\"icon_id\":\"RoadsideAssistance\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/roadside-assistance.png\",\"is_selected\":false,\"max_quantity\":1,\"is_protection\":true},{\"charge_code\":\"BO\",\"title\":\"Booster seat\",\"description\":\"Ideal for children 8-12 years old (53-59 in / 135-150 cm tall), this booster positions the seatbelt correctly across the body. It enhances protection and comfort so older kids ride safer on every journey.\",\"price_label\":\"15.73 EUR / day\",\"icon_id\":\"BoosterSeat\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/booster_backless_seat.png\",\"is_selected\":false,\"max_quantity\":3},{\"charge_code\":\"AD\",\"title\":\"Additional driver\",\"description\":\"Enjoy a more comfortable and flexible journey - especially on longer trips. With extra drivers, you can take turns behind the wheel and share the fun. Simply make sure every driver brings their valid driver's ID, and you're all set for a smooth experience.\",\"price_label\":\"13.84 EUR / day \\u0026 driver\",\"icon_id\":\"AdditionalDriver\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/foreign-use.png\",\"is_selected\":false,\"max_quantity\":2},{\"charge_code\":\"VB\",\"title\":\"Pet Travel Pass\",\"price_label\":\"18.87 EUR / one-time\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/default.png\",\"is_selected\":false,\"max_quantity\":1},{\"charge_code\":\"BQ\",\"title\":\"Interior damage (e.g. spills)\",\"description\":\"Relax throughout your trip: Interior protection lets you travel worry-free - no stress about spills, or scratches, whether from kids or everyday use during your rental.\",\"price_label\":\"6.28 EUR / day\",\"icon_url\":\"https://www.sixt.com/shared/icons/rent/interior-protection.png\",\"is_selected\":false,\"max_quantity\":1,\"is_protection\":true}],\"next_step\":\"ConfigureAddOns\"}"
+      }
+    ],
+    "structuredContent": {
+      "booking_id": "01a99cce-677d-4f21-ac9b-0217a5bdbca5",
+      "total_price": "116.75 EUR",
+      "currency": "EUR",
+      "addons": [
+        {
+          "charge_code": "SR",
+          "title": "Ski rack",
+          "description": "Carry skis and snowboards safely outside the vehicle to free up passenger space. This protects your equipment and makes winter travel more comfortable and hassle-free.",
+          "price_label": "22.66 EUR / day",
+          "icon_id": "SnowChains",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/car_ski.png",
+          "is_selected": false,
+          "max_quantity": 3
+        },
+        {
+          "charge_code": "SC",
+          "title": "Snow chains",
+          "description": "Snow chains provide the traction needed to stay in control on icy or snowy roads. They are required in some regions, helping you avoid fines while driving more safely and confidently in winter conditions.",
+          "price_label": "10.65 EUR / day",
+          "icon_id": "SnowChains",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/extras/2x/ico_snowchains.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "UF",
+          "title": "Cross-border driving",
+          "description": "Drive with authorization and selected protection in approved countries such as Austria, France, Italy, the Netherlands, and Switzerland. This ensures continuous protection and prevents rental violations so you can explore internationally with confidence and peace of mind. For a complete list of approved countries, please refer to the rental information.",
+          "price_label": "28.27 EUR / one-time",
+          "icon_id": "ForeignUse",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/uk-ireland-recovery.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "BS",
+          "title": "Baby seat",
+          "description": "Designed for infants and toddlers up to 4 years old (24-41 in / 61-105 cm tall), this rear-facing seat delivers essential early-stage protection. It ensures proper positioning so your baby rides safer and you travel with greater peace of mind.",
+          "price_label": "7.50 EUR / day",
+          "icon_id": "InfantSeat",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/infant-seat.png",
+          "is_selected": false,
+          "max_quantity": 3
+        },
+        {
+          "charge_code": "NG",
+          "title": "GPS and Android Auto / Apple CarPlay",
+          "description": "Navigate like a local wherever your journey takes you: Enjoy a guaranteed GPS navigation system for stress-free routes, or connect your smartphone via Apple CarPlay or Android Auto to access maps, music, messages, and more. With hands-free control, you can enjoy all these features safely.",
+          "price_label": "13.84 EUR / day",
+          "icon_id": "GPSGuaranteed",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/extras/2x/ico_satnav.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "C2",
+          "title": "Terminal Drop-Off Service",
+          "description": "More time to catch your flight stress-free: Skip the rental lot and drop off your vehicle directly at your departure terminal. We'll contact you to coordinate a smooth handover - just a quick call an hour before you arrive keeps everything seamless.",
+          "price_label": "112.05 EUR / one-time",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/default.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "M1",
+          "title": "Priority Service",
+          "description": "Collect your keys and vehicle through dedicated priority counters and parking instead of waiting in standard pickup lines. This speeds up your arrival and lets you start your trip with less hassle.",
+          "price_label": "44.04 EUR / one-time",
+          "icon_id": "DiamondCheckout",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/extras/2x/ico_diamond.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "CS",
+          "title": "Child seat",
+          "description": "Built for children approximately 15 months to 12 years old (30-59 in / 76-150 cm tall), this seat provides size-appropriate restraint and support. It improves safety and comfort as your child grows, making every trip more secure and worry-free.",
+          "price_label": "16.99 EUR / day",
+          "icon_id": "ToddlerSeat",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/toddler_seat.png",
+          "is_selected": false,
+          "max_quantity": 3
+        },
+        {
+          "charge_code": "FF",
+          "title": "Refueling service",
+          "description": "Save time at the end of your trip: return your car with any amount of fuel and go straight to the return lane. We'll take care of the refill. You'll pay only the one-time service fee and the cost of the fuel we add, priced at the local per-gallon rate as of your rental start date.",
+          "price_label": "35.24 EUR / one-time",
+          "icon_id": "FlexiFuel",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/refueling-charging-service.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "BC",
+          "title": "Roadside help for common mobility issues (e.g. loss of keys)",
+          "description": "Be protected against the cost of accidental and self-inflicted situations: real-life mishaps that stop your trip, like lost keys, a dead battery, or an empty tank. SIXT guarantees you stay mobile 24/7 on the road.",
+          "price_label": "10.06 EUR / day",
+          "icon_id": "RoadsideAssistance",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/roadside-assistance.png",
+          "is_selected": false,
+          "max_quantity": 1,
+          "is_protection": true
+        },
+        {
+          "charge_code": "BO",
+          "title": "Booster seat",
+          "description": "Ideal for children 8-12 years old (53-59 in / 135-150 cm tall), this booster positions the seatbelt correctly across the body. It enhances protection and comfort so older kids ride safer on every journey.",
+          "price_label": "15.73 EUR / day",
+          "icon_id": "BoosterSeat",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/booster_backless_seat.png",
+          "is_selected": false,
+          "max_quantity": 3
+        },
+        {
+          "charge_code": "AD",
+          "title": "Additional driver",
+          "description": "Enjoy a more comfortable and flexible journey - especially on longer trips. With extra drivers, you can take turns behind the wheel and share the fun. Simply make sure every driver brings their valid driver's ID, and you're all set for a smooth experience.",
+          "price_label": "13.84 EUR / day & driver",
+          "icon_id": "AdditionalDriver",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/foreign-use.png",
+          "is_selected": false,
+          "max_quantity": 2
+        },
+        {
+          "charge_code": "VB",
+          "title": "Pet Travel Pass",
+          "price_label": "18.87 EUR / one-time",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/default.png",
+          "is_selected": false,
+          "max_quantity": 1
+        },
+        {
+          "charge_code": "BQ",
+          "title": "Interior damage (e.g. spills)",
+          "description": "Relax throughout your trip: Interior protection lets you travel worry-free - no stress about spills, or scratches, whether from kids or everyday use during your rental.",
+          "price_label": "6.28 EUR / day",
+          "icon_url": "https://www.sixt.com/shared/icons/rent/interior-protection.png",
+          "is_selected": false,
+          "max_quantity": 1,
+          "is_protection": true
+        }
+      ],
+      "next_step": "ConfigureAddOns"
+    }
+  }
+}

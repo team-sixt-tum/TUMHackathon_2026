@@ -1,0 +1,49 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"next_step\":\"SelectLocation\",\"suggestions\":[{\"location\":{\"is_sixt_branch\":true,\"location_id\":\"BRANCH:11\",\"opening_hours\":{\"summaries\":[{\"end_day\":7,\"opening_hours_segments\":[{\"end\":\"00:00:00\",\"start\":\"05:00:00\"}],\"start_day\":1},{\"end_day\":8,\"opening_hours_segments\":[{\"end\":\"00:00:00\",\"start\":\"05:00:00\"}],\"start_day\":8}]},\"title\":\"Munich Airport\",\"type\":\"airport\"}}]}"
+      }
+    ],
+    "structuredContent": {
+      "next_step": "SelectLocation",
+      "suggestions": [
+        {
+          "location": {
+            "is_sixt_branch": true,
+            "location_id": "BRANCH:11",
+            "opening_hours": {
+              "summaries": [
+                {
+                  "end_day": 7,
+                  "opening_hours_segments": [
+                    {
+                      "end": "00:00:00",
+                      "start": "05:00:00"
+                    }
+                  ],
+                  "start_day": 1
+                },
+                {
+                  "end_day": 8,
+                  "opening_hours_segments": [
+                    {
+                      "end": "00:00:00",
+                      "start": "05:00:00"
+                    }
+                  ],
+                  "start_day": 8
+                }
+              ]
+            },
+            "title": "Munich Airport",
+            "type": "airport"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,354 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"offers\":[{\"offer_id\":\"WFAH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Volvo XC90\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/volvo-xc90-5d-weiss-2020.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/volvo-xc90-5d-weiss-2020.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/volvo-xc90-5d-weiss-2020.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":137.98},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":45.99},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true},{\"offer_id\":\"CFAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"VW Taigo\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-taigo-suv-white-2022.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-taigo-suv-white-2022.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-taigo-suv-white-2022.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":137.98},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":45.99},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"XFAE-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"BMW iX\",\"subtitle\":\"SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-ix-suv-4d-white-2023-JV.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-ix-suv-4d-white-2023-JV.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-ix-suv-4d-white-2023-JV.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":6,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":138.97},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":46.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":true,\"is_hybrid\":false},{\"offer_id\":\"IFMR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"VW T-Roc\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-t-roc-suv-black-2026.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-t-roc-suv-black-2026.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-t-roc-suv-black-2026.png\"}]}],\"transmission_type\":\"manual\",\"transmission_display\":\"Manual\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":142.97},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":47.66},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"IDAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"Peugeot 408\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/peugeot-408-4d-white-2022.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/peugeot-408-4d-white-2022.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/peugeot-408-4d-white-2022.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":143.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":47.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"DDAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"BMW 1 Series\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-1-hatch-4d-black-2025.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-1-hatch-4d-black-2025.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-1-hatch-4d-black-2025.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":3,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":148.94},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":49.65},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"PFAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Skoda Kodiaq\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/skoda-kodiaq-suv-white-2021.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/skoda-kodiaq-suv-white-2021.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/skoda-kodiaq-suv-white-2021.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":5,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":149.98},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":49.99},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"IDAH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"Peugeot 408\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/peugeot-408-4d-white-2022.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/peugeot-408-4d-white-2022.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/peugeot-408-4d-white-2022.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":150.96},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":50.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true}],\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"pickup_location\":\"Munich Airport\",\"return_location\":\"Munich Airport\",\"pickup_date_time\":\"2026-12-10 10:00\",\"return_date_time\":\"2026-12-13 10:00\",\"total_offers\":116,\"page\":7,\"page_size\":8,\"total_pages\":15,\"has_more\":true,\"next_step\":\"CreateBooking\"}"
+      }
+    ],
+    "structuredContent": {
+      "offers": [
+        {
+          "offer_id": "WFAH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Volvo XC90",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/volvo-xc90-5d-weiss-2020.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/volvo-xc90-5d-weiss-2020.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/volvo-xc90-5d-weiss-2020.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 137.98
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 45.99
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        },
+        {
+          "offer_id": "CFAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "VW Taigo",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-taigo-suv-white-2022.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-taigo-suv-white-2022.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-taigo-suv-white-2022.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 137.98
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 45.99
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "XFAE-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "BMW iX",
+          "subtitle": "SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-ix-suv-4d-white-2023-JV.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-ix-suv-4d-white-2023-JV.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-ix-suv-4d-white-2023-JV.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 6,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 138.97
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 46.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": true,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "IFMR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "VW T-Roc",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-t-roc-suv-black-2026.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-t-roc-suv-black-2026.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-t-roc-suv-black-2026.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "manual",
+          "transmission_display": "Manual",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 142.97
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 47.66
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "IDAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "Peugeot 408",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/peugeot-408-4d-white-2022.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/peugeot-408-4d-white-2022.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/peugeot-408-4d-white-2022.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 143.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 47.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "DDAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "BMW 1 Series",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-1-hatch-4d-black-2025.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-1-hatch-4d-black-2025.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-1-hatch-4d-black-2025.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 3,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 148.94
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 49.65
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "PFAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Skoda Kodiaq",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/skoda-kodiaq-suv-white-2021.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/skoda-kodiaq-suv-white-2021.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/skoda-kodiaq-suv-white-2021.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 5,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 149.98
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 49.99
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "IDAH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "Peugeot 408",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/peugeot-408-4d-white-2022.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/peugeot-408-4d-white-2022.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/peugeot-408-4d-white-2022.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 150.96
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 50.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        }
+      ],
+      "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+      "pickup_location": "Munich Airport",
+      "return_location": "Munich Airport",
+      "pickup_date_time": "2026-12-10 10:00",
+      "return_date_time": "2026-12-13 10:00",
+      "total_offers": 116,
+      "page": 7,
+      "page_size": 8,
+      "total_pages": 15,
+      "has_more": true,
+      "next_step": "CreateBooking"
+    }
+  }
+}

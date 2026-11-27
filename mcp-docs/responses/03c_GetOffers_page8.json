@@ -1,0 +1,355 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"offers\":[{\"offer_id\":\"SFMR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"VW Tiguan\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-tiguan-suv-black-2024.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-tiguan-suv-black-2024.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-tiguan-suv-black-2024.png\"}]}],\"transmission_type\":\"manual\",\"transmission_display\":\"Manual\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":150.96},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":50.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"IFAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"VW T-Roc\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-t-roc-suv-black-2026.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-t-roc-suv-black-2026.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-t-roc-suv-black-2026.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":152},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":50.67},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"DDAH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"Audi A3 Sportback\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a3-sportback-black-2021.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a3-sportback-black-2021.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a3-sportback-black-2021.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":3,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":152.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":50.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true},{\"offer_id\":\"PFAH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"VW Tayron\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-tayron-suv-grey-2025.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-tayron-suv-grey-2025.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-tayron-suv-grey-2025.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":153.99},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":51.33},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true},{\"offer_id\":\"XDAC-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"Lucid Air Touring\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/lucid-air-4d-blue-2024.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/lucid-air-4d-blue-2024.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/lucid-air-4d-blue-2024.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":154.97},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":51.66},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":true,\"is_hybrid\":false},{\"offer_id\":\"UWAE-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"STATION_WAGON\",\"title\":\"BMW i5 Touring\",\"subtitle\":\"or similar | Wagon\",\"body_style\":\"Wagon\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-i5-touring-stw-silver-2024.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-i5-touring-stw-silver-2024.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-i5-touring-stw-silver-2024.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":5,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":156.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":52.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":true,\"is_hybrid\":false},{\"offer_id\":\"WLAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"PREMIUM_COUPE\",\"title\":\"Audi A7 Sportback\",\"subtitle\":\"or similar | Gran Coupe\",\"body_style\":\"Gran Coupe\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a7-4d-grey-2021.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a7-4d-grey-2021.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a7-4d-grey-2021.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":4,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":156.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":52.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"XTAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"CONVERTIBLE\",\"title\":\"BMW 8 Series Convertible\",\"subtitle\":\"or similar | Convertible\",\"body_style\":\"Convertible\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-8-convertible-2d-black-2023-JV.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-8-convertible-2d-black-2023-JV.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-8-convertible-2d-black-2023-JV.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":4,\"bags_count\":3,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":156.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":52.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false}],\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"pickup_location\":\"Munich Airport\",\"return_location\":\"Munich Airport\",\"pickup_date_time\":\"2026-12-10 10:00\",\"return_date_time\":\"2026-12-13 10:00\",\"total_offers\":116,\"page\":8,\"page_size\":8,\"total_pages\":15,\"has_more\":true,\"next_step\":\"CreateBooking\"}"
+      }
+    ],
+    "structuredContent": {
+      "offers": [
+        {
+          "offer_id": "SFMR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "VW Tiguan",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-tiguan-suv-black-2024.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-tiguan-suv-black-2024.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-tiguan-suv-black-2024.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "manual",
+          "transmission_display": "Manual",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 150.96
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 50.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "IFAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "VW T-Roc",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-t-roc-suv-black-2026.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-t-roc-suv-black-2026.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-t-roc-suv-black-2026.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 152
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 50.67
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "DDAH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "Audi A3 Sportback",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a3-sportback-black-2021.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a3-sportback-black-2021.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a3-sportback-black-2021.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 3,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 152.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 50.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        },
+        {
+          "offer_id": "PFAH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "VW Tayron",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/vw-tayron-suv-grey-2025.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/vw-tayron-suv-grey-2025.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/vw-tayron-suv-grey-2025.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 153.99
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 51.33
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        },
+        {
+          "offer_id": "XDAC-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "Lucid Air Touring",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/lucid-air-4d-blue-2024.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/lucid-air-4d-blue-2024.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/lucid-air-4d-blue-2024.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 154.97
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 51.66
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": true,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "UWAE-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "STATION_WAGON",
+          "title": "BMW i5 Touring",
+          "subtitle": "or similar | Wagon",
+          "body_style": "Wagon",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-i5-touring-stw-silver-2024.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-i5-touring-stw-silver-2024.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-i5-touring-stw-silver-2024.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 5,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 156.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 52.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": true,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "WLAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "PREMIUM_COUPE",
+          "title": "Audi A7 Sportback",
+          "subtitle": "or similar | Gran Coupe",
+          "body_style": "Gran Coupe",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a7-4d-grey-2021.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a7-4d-grey-2021.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a7-4d-grey-2021.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 4,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 156.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 52.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "XTAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "CONVERTIBLE",
+          "title": "BMW 8 Series Convertible",
+          "subtitle": "or similar | Convertible",
+          "body_style": "Convertible",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-8-convertible-2d-black-2023-JV.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-8-convertible-2d-black-2023-JV.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-8-convertible-2d-black-2023-JV.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 4,
+          "bags_count": 3,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 156.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 52.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        }
+      ],
+      "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+      "pickup_location": "Munich Airport",
+      "return_location": "Munich Airport",
+      "pickup_date_time": "2026-12-10 10:00",
+      "return_date_time": "2026-12-13 10:00",
+      "total_offers": 116,
+      "page": 8,
+      "page_size": 8,
+      "total_pages": 15,
+      "has_more": true,
+      "next_step": "CreateBooking"
+    }
+  }
+}

@@ -1,0 +1,355 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"offers\":[{\"offer_id\":\"JFAH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Range Rover Evoque\",\"subtitle\":\"SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/land-rover-range-rover-evoque-suv-4d-silver-2022.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/land-rover-range-rover-evoque-suv-4d-silver-2022.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/land-rover-range-rover-evoque-suv-4d-silver-2022.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":175.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":58.65},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true},{\"offer_id\":\"UWAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"STATION_WAGON\",\"title\":\"Mercedes-Benz E-Class Estate\",\"subtitle\":\"or similar | Wagon\",\"body_style\":\"Wagon\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/mb-e-class-stw-silver-2024.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/mb-e-class-stw-silver-2024.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/mb-e-class-stw-silver-2024.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":5,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":176.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":58.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"UFAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SUV\",\"title\":\"Mercedes-Benz GLC\",\"subtitle\":\"or similar | SUV\",\"body_style\":\"SUV\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/mb-glc-suv-silver-2025.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/mb-glc-suv-silver-2025.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/mb-glc-suv-silver-2025.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":5,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":176.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":58.98},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"GDAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"BMW 3 Series\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-3-sedan-4d-white-2023-JV.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-3-sedan-4d-white-2023-JV.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-3-sedan-4d-white-2023-JV.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":176.99},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":59},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false},{\"offer_id\":\"UWAC-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"STATION_WAGON\",\"title\":\"Audi A6 Avant e-tron\",\"subtitle\":\"or similar | Wagon\",\"body_style\":\"Wagon\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a6-avant-etron-stw-white-2025.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a6-avant-etron-stw-white-2025.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a6-avant-etron-stw-white-2025.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":5,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":180.95},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":60.32},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":true,\"is_hybrid\":false},{\"offer_id\":\"UDAC-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"Lucid Air GT/ Touring\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/lucid-air-4d-white-2024.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/lucid-air-4d-white-2024.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/lucid-air-4d-white-2024.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":180.99},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":60.33},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":true,\"is_hybrid\":false},{\"offer_id\":\"GDAH-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"SEDAN\",\"title\":\"Audi A5\",\"subtitle\":\"or similar | Sedan\",\"body_style\":\"Sedan\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a5-coupe-black-2025.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a5-coupe-black-2025.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a5-coupe-black-2025.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":181.99},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":60.66},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":true},{\"offer_id\":\"GWAR-11-11\",\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"group_type\":\"STATION_WAGON\",\"title\":\"BMW 3 Series Touring\",\"subtitle\":\"or similar | Wagon\",\"body_style\":\"Wagon\",\"vehicle_images_v2\":[{\"key\":\"sideview\",\"images\":[{\"small_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-3-stw-black-2023.png\",\"medium_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-3-stw-black-2023.png\",\"large_url\":\"https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-3-stw-black-2023.png\"}]}],\"transmission_type\":\"automatic\",\"transmission_display\":\"Automatic\",\"passengers_count\":5,\"bags_count\":4,\"price_total\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":181.99},\"display_suffix\":\"total\"},\"price_per_day\":{\"display_amount\":{\"currency_code\":\"EUR\",\"value\":60.66},\"display_suffix\":\"/ day\"},\"booking_url\":\"\",\"is_electric\":false,\"is_hybrid\":false}],\"offer_matrix_id\":\"4b281a9f-edf6-40b8-9728-7fede3f4f504\",\"pickup_location\":\"Munich Airport\",\"return_location\":\"Munich Airport\",\"pickup_date_time\":\"2026-12-10 10:00\",\"return_date_time\":\"2026-12-13 10:00\",\"total_offers\":116,\"page\":11,\"page_size\":8,\"total_pages\":15,\"has_more\":true,\"next_step\":\"CreateBooking\"}"
+      }
+    ],
+    "structuredContent": {
+      "offers": [
+        {
+          "offer_id": "JFAH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Range Rover Evoque",
+          "subtitle": "SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/land-rover-range-rover-evoque-suv-4d-silver-2022.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/land-rover-range-rover-evoque-suv-4d-silver-2022.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/land-rover-range-rover-evoque-suv-4d-silver-2022.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 175.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 58.65
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        },
+        {
+          "offer_id": "UWAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "STATION_WAGON",
+          "title": "Mercedes-Benz E-Class Estate",
+          "subtitle": "or similar | Wagon",
+          "body_style": "Wagon",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/mb-e-class-stw-silver-2024.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/mb-e-class-stw-silver-2024.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/mb-e-class-stw-silver-2024.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 5,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 176.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 58.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "UFAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SUV",
+          "title": "Mercedes-Benz GLC",
+          "subtitle": "or similar | SUV",
+          "body_style": "SUV",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/mb-glc-suv-silver-2025.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/mb-glc-suv-silver-2025.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/mb-glc-suv-silver-2025.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 5,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 176.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 58.98
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "GDAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "BMW 3 Series",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-3-sedan-4d-white-2023-JV.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-3-sedan-4d-white-2023-JV.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-3-sedan-4d-white-2023-JV.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 176.99
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 59
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "UWAC-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "STATION_WAGON",
+          "title": "Audi A6 Avant e-tron",
+          "subtitle": "or similar | Wagon",
+          "body_style": "Wagon",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a6-avant-etron-stw-white-2025.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a6-avant-etron-stw-white-2025.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a6-avant-etron-stw-white-2025.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 5,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 180.95
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 60.32
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": true,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "UDAC-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "Lucid Air GT/ Touring",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/lucid-air-4d-white-2024.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/lucid-air-4d-white-2024.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/lucid-air-4d-white-2024.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 180.99
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 60.33
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": true,
+          "is_hybrid": false
+        },
+        {
+          "offer_id": "GDAH-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "SEDAN",
+          "title": "Audi A5",
+          "subtitle": "or similar | Sedan",
+          "body_style": "Sedan",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/audi-a5-coupe-black-2025.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/audi-a5-coupe-black-2025.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/audi-a5-coupe-black-2025.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 181.99
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 60.66
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": true
+        },
+        {
+          "offer_id": "GWAR-11-11",
+          "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+          "group_type": "STATION_WAGON",
+          "title": "BMW 3 Series Touring",
+          "subtitle": "or similar | Wagon",
+          "body_style": "Wagon",
+          "vehicle_images_v2": [
+            {
+              "key": "sideview",
+              "images": [
+                {
+                  "small_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/350x200/bmw-3-stw-black-2023.png",
+                  "medium_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/752x500/bmw-3-stw-black-2023.png",
+                  "large_url": "https://www.sixt.com/fileadmin2/files/global/sideview/user_upload/fleet/png/1050x600/bmw-3-stw-black-2023.png"
+                }
+              ]
+            }
+          ],
+          "transmission_type": "automatic",
+          "transmission_display": "Automatic",
+          "passengers_count": 5,
+          "bags_count": 4,
+          "price_total": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 181.99
+            },
+            "display_suffix": "total"
+          },
+          "price_per_day": {
+            "display_amount": {
+              "currency_code": "EUR",
+              "value": 60.66
+            },
+            "display_suffix": "/ day"
+          },
+          "booking_url": "",
+          "is_electric": false,
+          "is_hybrid": false
+        }
+      ],
+      "offer_matrix_id": "4b281a9f-edf6-40b8-9728-7fede3f4f504",
+      "pickup_location": "Munich Airport",
+      "return_location": "Munich Airport",
+      "pickup_date_time": "2026-12-10 10:00",
+      "return_date_time": "2026-12-13 10:00",
+      "total_offers": 116,
+      "page": 11,
+      "page_size": 8,
+      "total_pages": 15,
+      "has_more": true,
+      "next_step": "CreateBooking"
+    }
+  }
+}

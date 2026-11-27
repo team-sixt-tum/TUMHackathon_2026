@@ -1,0 +1,677 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "tools": [
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "openWorldHint": true,
+          "title": "Cancel Booking"
+        },
+        "description": "Cancel one of the user's reservations. PREREQUISITE: GetBooking for this reservation_id in this conversation. First call with confirmed=false: returns whether the reservation can be cancelled and the cancellation cost; show both to the user. Call again with confirmed=true only after the user explicitly agrees to that cost; this is final and cannot be undone. Requires the reservation_id together with the driver's last_name and email exactly as on the reservation; ask the user for all three and never guess them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "reservation_id": {
+              "type": "string",
+              "description": "The reservation_id of a reservation returned by GetMyBookings."
+            },
+            "last_name": {
+              "type": "string",
+              "description": "Required when not logged in: the driver's last name on the reservation."
+            },
+            "email": {
+              "type": "string",
+              "description": "Required when not logged in: the driver's email on the reservation."
+            },
+            "confirmed": {
+              "type": "boolean",
+              "description": "false to see whether the reservation can be cancelled and what it costs. true to cancel, only after the user explicitly agreed to that cost. Cancelling is final."
+            },
+            "agreed_amount": {
+              "type": "number",
+              "description": "The cancellation_cost amount the user agreed to, as returned by the previous CancelBooking call; required together with confirmed=true."
+            },
+            "agreed_currency": {
+              "type": "string",
+              "description": "The cancellation_cost currency the user agreed to, as returned by the previous CancelBooking call; required together with confirmed=true."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for the names of the branches. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "reservation_id",
+            "confirmed"
+          ],
+          "additionalProperties": false
+        },
+        "name": "CancelBooking"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "title": "Configure Add-Ons"
+        },
+        "description": "Configures protection package and/or optional add-ons for a booking. To set protection, pass the package ID in packages. To add extras (GPS, child seat, etc.), pass charge_codes from GetAddOns as product_options with quantity > 0; these may include individual protection products (is_protection true). To remove a previously added extra, pass it in product_options with quantity 0. Previously selected extras not mentioned are preserved. Both fields are optional — omit either to leave unchanged. NEXT STEP: if configuring protection, call GetAddOns to show optional extras. If configuring extras, call GetBookingSummary; call ConfigureDriver first only if the user asked to change driver details.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "packages": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "Optional protection package IDs. Pass the package ID the user selected from GetProtectionPackages to set or change the protection. Omit to leave the current protection selection unchanged."
+            },
+            "product_options": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "charge_code": {
+                    "type": "string",
+                    "description": "required,The charge_code of the add-on (e.g. from booking addons list)."
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "description": "required,Number of units to book. Use 0 to remove a previously added extra.",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "charge_code",
+                  "quantity"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Optional individual add-ons. Each entry needs the charge_code from GetAddOns and a quantity."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "ConfigureAddOns"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "title": "Configure Driver"
+        },
+        "description": "Set or change the driver details of this booking. By default the driver is the logged-in customer and their profile data (name, email, phone, birthdate) is used automatically, so you normally do not need this tool. Call it only when GetBookingSummary lists missing_driver_fields, when the user wants a different phone, email or address for this trip, or when the user explicitly asks to book for another driver (then pass that person's first_name and last_name; the booking stays on the user's account and is paid by it). Fields you omit keep what the booking already holds (the profile values until a driver is set). To remove an address, tax id or company, pass clear_address, clear_tax_id or clear_company instead of an empty value. If a value is rejected, the result names the field to fix. The result carries the booking's total_price and currency after the change (a date of birth can change the price). NEXT STEP: GetBookingSummary, or ConfigureDriver again if the result lists missing_driver_fields.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "first_name": {
+              "type": "string",
+              "description": "First name of the driver. Pass it only to book for another driver."
+            },
+            "last_name": {
+              "type": "string",
+              "description": "Last name of the driver. Pass it only to book for another driver."
+            },
+            "email": {
+              "type": "string",
+              "description": "Email address of the driver."
+            },
+            "phone_number": {
+              "type": "string",
+              "description": "Phone number of the driver, which must include the country code (a number without one is rejected), e.g. +49 151 12345678."
+            },
+            "date_of_birth": {
+              "type": "string",
+              "description": "Date of birth of the driver as YYYY-MM-DD."
+            },
+            "street": {
+              "type": "string",
+              "description": "Street and house number of the driver's address."
+            },
+            "city": {
+              "type": "string",
+              "description": "City of the driver's address."
+            },
+            "zip_code": {
+              "type": "string",
+              "description": "Postal code of the driver's address."
+            },
+            "country_code": {
+              "type": "string",
+              "description": "ISO 3166-1 alpha-2 country code of the driver's address, e.g. DE."
+            },
+            "tax_id": {
+              "type": "string",
+              "description": "Tax code of the driver, e.g. the Italian codice fiscale. Pass it only when a result asks for tax_id."
+            },
+            "company": {
+              "type": "string",
+              "description": "Company name of the driver, when the user books as a company's driver."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            },
+            "clear_address": {
+              "type": "boolean",
+              "description": "Remove the address (street, city, zip_code, state, country_code) from this booking's driver; cannot be combined with address fields."
+            },
+            "clear_tax_id": {
+              "type": "boolean",
+              "description": "Remove the tax id from this booking's driver; cannot be combined with tax_id."
+            },
+            "clear_company": {
+              "type": "boolean",
+              "description": "Remove the company name from this booking's driver; cannot be combined with company."
+            }
+          },
+          "required": [
+            "booking_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "ConfigureDriver"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "title": "Configure Mileage Plan"
+        },
+        "description": "Configures the mileage plan for a booking. Call this after the user selects a plan from GetMileagePlans. Pass the selected plan_number. NEXT STEP: call GetProtectionPackages to show available protection options.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "plan_number": {
+              "type": "string",
+              "description": "required,The plan_number of the mileage plan the user selected from GetMileagePlans."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id",
+            "plan_number"
+          ],
+          "additionalProperties": false
+        },
+        "name": "ConfigureMileagePlan"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true,
+          "title": "Confirm Booking"
+        },
+        "description": "Confirm the booking and create the reservation on the user's Sixt account. This is final and cannot be undone from this conversation. PREREQUISITE: GetBookingSummary was shown to the user, and the user explicitly confirmed the booking and accepted the listed terms. Pass confirmed=true, the total_price of GetBookingSummary the user agreed to as agreed_total_price (the booking is confirmed only at that price), and the consent_ids of the accepted terms: every required term must be listed; of the two text-message terms (text_message_v2 for yes, no_text_message for no) pass at most the one the user chose, never both; terms with confirmation none are statements and need no id. Nothing is charged now; the customer pays at pickup (stations that require it use the payment method stored on the profile as a guarantee). Returns the reservation number. If the booking is not ready, the result names the step to complete. NEXT STEP: none; GetMyBookings shows the new reservation, which can take up to a minute to appear there and in GetBooking.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "confirmed": {
+              "type": "boolean",
+              "description": "Must be true, and only after the user explicitly confirmed the booking shown by GetBookingSummary. Confirming is final."
+            },
+            "agreed_total_price": {
+              "type": "string",
+              "description": "The total_price of GetBookingSummary the user agreed to, exactly as returned (e.g. 120.50 EUR); required together with confirmed=true. The booking is confirmed only at that price: if it changed, the result says so and the summary must be shown again."
+            },
+            "consent_ids": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "The consent_id of every term the user accepted, from the terms of GetBookingSummary. All required terms must be listed. Of the two text-message terms (type text_message_v2 for yes, no_text_message for no) pass only the user's answer, never both. Terms with confirmation none are statements and need no id."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id",
+            "confirmed"
+          ],
+          "additionalProperties": false
+        },
+        "name": "ConfirmBooking"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "title": "Create Booking"
+        },
+        "description": "Create a booking from the offer the user chose. Returns booking_id, vehicle, total_price and currency. The booking is a draft: nothing is reserved until ConfirmBooking. It and its offer expire about 60 minutes after GetOffers; if a later step reports an expired booking, start again from GetOffers. PREREQUISITE: GetOffers. NEXT STEP: call GetMileagePlans with the returned booking_id to show the user the available mileage options.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "offer_matrix_id": {
+              "type": "string",
+              "description": "required,The offer_matrix_id from the GetOffers response."
+            },
+            "offer_id": {
+              "type": "string",
+              "description": "required,The offer_id of the specific offer the user selected from GetOffers."
+            },
+            "currency": {
+              "type": "string",
+              "description": "Optional ISO 4217 currency code (e.g. EUR, USD). Pass the currency from the GetOffers response to keep prices consistent throughout the booking."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "offer_matrix_id",
+            "offer_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "CreateBooking"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": true,
+          "title": "Get Add-Ons"
+        },
+        "description": "Returns the available extras (e.g. GPS, additional driver, child seat) with pricing for a booking. Extras include individual protection products (is_protection true) that can be booked with or without a protection package. IMPORTANT: Present these options to the user and let them choose; the user may also choose none. NEXT STEP: call ConfigureAddOns with the selected charge_codes as product_options, or go straight to GetBookingSummary if the user wants no extras.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "GetAddOns"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": "Get Booking"
+        },
+        "description": "Full details of one of the user's reservations: vehicle, pickup and return, driver and status. Requires the reservation_id together with the driver's last_name and email exactly as on the reservation; ask the user for all three and never guess them. Reads only. NEXT STEP: CancelBooking if the user wants to cancel this reservation.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "reservation_id": {
+              "type": "string",
+              "description": "The reservation_id of a reservation returned by GetMyBookings."
+            },
+            "last_name": {
+              "type": "string",
+              "description": "Required when not logged in: the driver's last name on the reservation."
+            },
+            "email": {
+              "type": "string",
+              "description": "Required when not logged in: the driver's email on the reservation."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for the names of the branches. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "reservation_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "GetBooking"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": true,
+          "title": "Get Booking Summary"
+        },
+        "description": "Returns the full summary of the booking: vehicle, pickup and return, selected mileage, protection and extras, total price, payment plan, the driver as it will appear on the reservation, missing_driver_fields if any, and the terms the user must accept (each with its text and consent_id, its type and its confirmation). A term with confirmation none is a statement: show it, the user does not accept it. The terms of type text_message_v2 and no_text_message are one yes/no choice about rental updates by text message: ask the user which they want (sixt.com preselects yes, so an agent that cannot ask passes the text_message_v2 id). Payment is always on pickup; nothing is charged now. Some stations require a payment method stored on the customer's Sixt profile as a guarantee: then payment_required_at_booking is true, and if payment_method_on_profile is false, ask the user to add a payment method to their Sixt profile on sixt.com or in the Sixt app and call GetBookingSummary again. PREREQUISITE: the configuration steps (GetMileagePlans → ConfigureMileagePlan → GetProtectionPackages → ConfigureAddOns → GetAddOns → ConfigureAddOns); do NOT call this right after CreateBooking. ALWAYS show this summary, the price and the terms to the user before ConfirmBooking. NEXT STEP: ConfirmBooking once the user explicitly agrees, or ConfigureDriver if driver fields are missing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "GetBookingSummary"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "title": "Get Mileage Plans"
+        },
+        "description": "Returns the available mileage plan options for a booking. Each plan includes a title (e.g. 'Limited Mileage', 'Unlimited'), pricing, and extra mileage cost when applicable. IMPORTANT: Present these options to the user and let them choose. When the booking offers only one mileage plan, it is selected for the user already (auto_selected true) and next_step is GetProtectionPackages: do not ask the user to choose. NEXT STEP: call ConfigureMileagePlan with the selected plan_number.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "GetMileagePlans"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": "Get Offers"
+        },
+        "description": "Get Sixt car offers for the selected locations, pickup and return date and time, and vehicle type. Prices are personal: they use the logged-in customer's profile and rates. PREREQUISITE: SelectLocation for pickup and return. Present the offers and let the user choose one. Offers expire after a short time; if a later step reports an expired offer, call GetOffers again. NEXT STEP: CreateBooking with offer_matrix_id and the chosen offer_id.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pickup_location_selection_id": {
+              "type": "string",
+              "description": "required,The location selection id returned by SelectLocation for the pickup location. Pickup and return location ids can be the same if the location is the same."
+            },
+            "return_location_selection_id": {
+              "type": "string",
+              "description": "required,The location selection id returned by SelectLocation for the return location. Pickup and return location ids can be the same if the location is the same"
+            },
+            "pickup_date": {
+              "type": "string",
+              "description": "required,The pickup date in ISO format (e.g., 'YYYY-MM-DD')."
+            },
+            "return_date": {
+              "type": "string",
+              "description": "required,The return date in ISO format (e.g., 'YYYY-MM-DD')."
+            },
+            "pickup_time": {
+              "type": "string",
+              "description": "The pickup time in HH:MM format."
+            },
+            "return_time": {
+              "type": "string",
+              "description": "The return time in HH:MM format."
+            },
+            "show_cheapest_only": {
+              "type": "boolean",
+              "description": "If true, only the cheapest 8 offers will be returned."
+            },
+            "show_most_expensive": {
+              "type": "boolean",
+              "description": "If true, only the most expensive 8 offers will be returned (useful for premium/luxury car searches)."
+            },
+            "car_group_types": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "If specified, only offers matching one of the given car group types will be returned. Slice of strings with group types. Valid values are as follows: SMALL_SEDAN, SEDAN, SUV, SPECIAL_SEDAN, LUXURY_SEDAN, ELECTRIC_SEDAN, SPECIAL_HYBRID_SEDAN, SPECIAL_SUV, SPECIAL_COUPE, LUXURY_COUPE, MIDSIZE_SUV, LUXURY_SUV, CONVERTIBLE, SPECIAL_CONVERTIBLE, LUXURY_CONVERTIBLE, MINI_VAN, VAN, PICKUP_TRUCKS, PREMIUM_COUPE, FULL_SIZE_SUV, LARGE_LUXURY_SUV, LARGE_LUXURY_SEDAN, HATCHBACK, STATION_WAGON, ECONOMY_SEDAN, FULL_SIZE_SEDAN, ULTRA_LUXURY_SEDAN, FULL_SIZE_LUXURY_SEDAN, SPECIAL_LUXURY_SEDAN, ULTRA_LUXURY_SUV, LARGE_FULL_SIZE_SUV, FULL_SIZE_LUXURY_SUV, ULTRA_LUXURY_CONVERTIBLE, , // Some unclassified new types, MINI_SEDAN, SMALL_SEDAN_AUTOMATIC, MIDSIZE_SEDAN, MIDSIZE_ELECTRIC_CAR, MIDSIZE_ESTATE, SMALL_CONVERTIBLE, PREMIUM_SEDAN, FULL_SIZE_ESTATE, SMALL_PREMIUM_SEDAN, SMALL_SUV, PREMIUM_SUV, SMALL_ESTATE, PREMIUM_ESTATE, SMALL_SPORTS_CONVERTIBLE, PREMIUM_ELECTRIC_CAR, LUXURY_ESTATE, LUXURY_ELECTRIC_CAR, MIDSIZE_CONVERTIBLE, EXTRAORDINARY_ELECTRIC_CAR"
+            },
+            "show_electric_only": {
+              "type": "boolean",
+              "description": "If true, only offers for electric cars will be returned."
+            },
+            "min_bags_count": {
+              "type": "integer",
+              "description": "If specified, only offers for cars with at least this many bags (luggage) capacity will be returned.",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "min_passengers_count": {
+              "type": "integer",
+              "description": "If specified, only offers for cars that can fit at least this many passengers will be returned.",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "transmission_type": {
+              "type": "string",
+              "description": "Filter by transmission type. Valid values: 'automatic' or 'manual'."
+            },
+            "has_navigation": {
+              "type": "boolean",
+              "description": "If true, only offers for cars with built-in GPS/navigation will be returned."
+            },
+            "vehicle_type": {
+              "type": "integer",
+              "description": "Vehicle type. Enum values: 0=UNSPECIFIED (default, cars), 1=CAR, 2=TRUCK. Use 2 to get truck/utility vehicle offers.",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "offer_matrix_id": {
+              "type": "string",
+              "description": "Use the offer_matrix_id from a previous GetOffers response to fetch additional pages of the same search results. When provided, the same trip spec (dates, locations) must be used."
+            },
+            "page": {
+              "type": "integer",
+              "description": "Page number (1-indexed). Default is 1. Use with offer_matrix_id to paginate through results.",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag detected from the conversation (e.g. en, de, fr, es). Used for localised offer labels and pricing format. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            },
+            "driver_age": {
+              "type": "integer",
+              "description": "The age of the driver as integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "pickup_location_selection_id",
+            "return_location_selection_id",
+            "pickup_date",
+            "return_date"
+          ],
+          "additionalProperties": false
+        },
+        "name": "GetOffers"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": true,
+          "title": "Get Protection Packages"
+        },
+        "description": "Returns the available protection packages for a booking. Each package includes a name, pricing, deductible info, and a star rating. IMPORTANT: Present these options to the user and let them choose. A customer who wants no package can still add individual protection products (for example tyre and windshield cover) as extras: GetAddOns lists them with is_protection true. NEXT STEP: call ConfigureAddOns with the selected package ID in the packages field. After that, call GetAddOns to show optional extras.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "booking_id": {
+              "type": "string",
+              "description": "required,The booking_id returned by CreateBooking."
+            },
+            "currency": {
+              "type": "string",
+              "description": "ISO 4217 currency code. Pass the currency from the CreateBooking response to keep prices in the same currency."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g. en, de, fr). Used for localised labels. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "booking_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "GetProtectionPackages"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "title": "Select Location"
+        },
+        "description": "Select the location the user picked. Call it once for pickup and once for return; when both are the same place, use the same location_selection_id for both. If the location is a city or an address, the response lists nearby Sixt branches: present them and call SelectLocation again with the chosen branch. PREREQUISITE: SuggestLocations. NEXT STEP: GetOffers with the pickup and return location_selection_id, dates and times.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "location_id": {
+              "type": "string",
+              "description": "required,The id of the location that can be used to request more details later as well as selecting the location for the offer step. The correct location id for an existing branch is BRANCH:<branchId>."
+            },
+            "location_purpose": {
+              "type": "integer",
+              "description": "Is the selected location intended to be used for pickup or return? Enum values: 0=LOCATION_PURPOSE_UNSPECIFIED, 1=LOCATION_PURPOSE_PICKUP, 2=LOCATION_PURPOSE_RETURN",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "vehicle_type": {
+              "type": "integer",
+              "description": "Vehicle type that the customer wants to rent, passenger vehicles are marked as cars, while cargo vehicles are marked as trucks. Enum values: 0=UNSPECIFIED, 1=CAR, 2=TRUCK",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag detected from the conversation (e.g. en, de, fr, es). Used for localised results. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            }
+          },
+          "required": [
+            "location_id"
+          ],
+          "additionalProperties": false
+        },
+        "name": "SelectLocation"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": "Suggest Locations"
+        },
+        "description": "Search Sixt pickup or return locations (branches, airports, cities, addresses) by free-text query. START HERE for every new rental search. When several locations match, present them and let the user pick; never guess. When the customer or the locations card's context says the car comes back at a different location, ask where if the customer has not said, then call SuggestLocations with that place and location_purpose 2: the card then selects the return station. NEXT STEP: call SelectLocation with the chosen location_id.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "required,Search query for locations"
+            },
+            "vehicle_type": {
+              "type": "integer",
+              "description": "Vehicle type that the customer wants to rent, passenger vehicles are marked as cars, while cargo vehicles are marked as trucks. Enum values: 0=UNSPECIFIED, 1=CAR, 2=TRUCK",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag detected from the conversation (e.g. en, de, fr, es). Used for localised location names. The cards the host shows are rendered in it: always pass the language the customer writes in."
+            },
+            "location_purpose": {
+              "type": "integer",
+              "description": "What the customer is searching for. Pass 2 when the customer is choosing the return location (after the card said the customer returns the car elsewhere, or when the customer wants to change only the return). Pass 1 only when the customer has already said the return is a different place. Leave it out otherwise: the card then offers pickup and return in one. Enum values: 0=LOCATION_PURPOSE_UNSPECIFIED, 1=LOCATION_PURPOSE_PICKUP, 2=LOCATION_PURPOSE_RETURN",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "name": "SuggestLocations"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "the user must explicitly confirm; show GetBookingSummary and call again with confirmed=true"
+      }
+    ],
+    "isError": true
+  }
+}

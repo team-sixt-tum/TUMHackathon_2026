@@ -1,0 +1,38 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"reservation_id\":\"9701427908\",\"status\":\"CANCELLED\",\"state\":\"STATE_CANCELLED\",\"rental_agreement_number\":\"\",\"driver\":{\"first_name\":\"MAX\",\"last_name\":\"MUSTERMANN\",\"email\":\"max.mustermann@example.com\",\"phone_number\":\"+49-15112345678\"},\"pickup\":{\"branch_id\":\"11\",\"branch_name\":\"Munich Airport\",\"at\":\"2026-12-10T10:00:00+01:00\"},\"return\":{\"branch_id\":\"11\",\"branch_name\":\"Munich Airport\",\"at\":\"2026-12-13T10:00:00+01:00\"},\"vehicle_group\":\"MBMR\",\"is_prepaid\":false,\"cancellation_date\":\"2026-11-27T22:17:16Z\",\"next_step\":\"\"}"
+      }
+    ],
+    "structuredContent": {
+      "reservation_id": "9701427908",
+      "status": "CANCELLED",
+      "state": "STATE_CANCELLED",
+      "rental_agreement_number": "",
+      "driver": {
+        "first_name": "MAX",
+        "last_name": "MUSTERMANN",
+        "email": "max.mustermann@example.com",
+        "phone_number": "+49-15112345678"
+      },
+      "pickup": {
+        "branch_id": "11",
+        "branch_name": "Munich Airport",
+        "at": "2026-12-10T10:00:00+01:00"
+      },
+      "return": {
+        "branch_id": "11",
+        "branch_name": "Munich Airport",
+        "at": "2026-12-13T10:00:00+01:00"
+      },
+      "vehicle_group": "MBMR",
+      "is_prepaid": false,
+      "cancellation_date": "2026-11-27T22:17:16Z",
+      "next_step": ""
+    }
+  }
+}

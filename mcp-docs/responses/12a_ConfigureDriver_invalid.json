@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "phone_number must include the country code, e.g. +49 151 12345678"
+      }
+    ],
+    "isError": true
+  }
+}

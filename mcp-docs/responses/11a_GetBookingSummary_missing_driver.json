@@ -1,0 +1,150 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"booking_id\":\"01a99cce-677d-4f21-ac9b-0217a5bdbca5\",\"vehicle\":{\"title\":\"Fiat 500\",\"sub_title\":\"or similar | Sedan\",\"image\":\"https://www.sixt.com/fileadmin2/files/global/user_upload/fleet/png/1050x600/fiat-500-hatch-2d-white-2023-JV.png\",\"group_type\":\"SEDAN\",\"transmission\":\"manual\",\"passengers\":2},\"pickup_at\":\"2026-12-10 10:00:00\",\"return_at\":\"2026-12-13 10:00:00\",\"pickup_location\":\"Munich Airport\",\"return_location\":\"Munich Airport\",\"mileage_plan\":{\"plan_number\":\"2\",\"label\":\"Unlimited kilometers\",\"price_label\":\"2.00 EUR one-time\"},\"protection\":{\"id\":\"1005200\",\"name\":\"Smart Protection\",\"price_label\":\"13.18 EUR / day\"},\"add_ons\":[{\"charge_code\":\"NG\",\"name\":\"GPS and Android Auto / Apple CarPlay\",\"price_label\":\"11.00 EUR / day\",\"quantity\":1}],\"total_price\":\"158.28 EUR\",\"currency\":\"EUR\",\"payment_plan\":\"pay on pickup\",\"driver\":{},\"driver_source\":\"profile\",\"missing_driver_fields\":[\"first_name\",\"last_name\",\"email\",\"phone\",\"birthdate\"],\"terms\":[{\"consent_id\":\"TEXT_MESSAGE_V2\",\"text\":\"Yes, I want to receive automated WhatsApp messages about my rental.\",\"required\":false,\"type\":\"text_message_v2\",\"confirmation\":\"optional\"},{\"consent_id\":\"NO_SMS\",\"text\":\"No, I don't want to receive WhatsApp messages.\",\"required\":false,\"type\":\"no_text_message\",\"confirmation\":\"optional\"},{\"consent_id\":\"DISCLOSURE_CONSENT\",\"text\":\"I have read and accept the [Rental Information](https://www.sixt.global/rental-information/de/car/?rlocale=en-US), the [Terms and Conditions](/shared/t-c/sixt_DE_en.pdf), and the [Privacy Policy](/shared/data-protection/DSGVO_DE_en.pdf).\\n\\nAfter booking, we may send you information about our own similar services by email, text message, and WhatsApp. You can opt out any time free of charge by sending an email to sixtcard@sixt.com.\",\"required\":false,\"type\":\"disclosure\",\"confirmation\":\"none\"}],\"payment_required_at_booking\":false,\"payment_method_on_profile\":false,\"price_breakdown\":[{\"type\":\"RENTAL_CHARGES\",\"title\":\"Rental charges\",\"lines\":[{\"description\":\"3 Rental days x €13.34\",\"amount\":40.02,\"currency\":\"EUR\"},{\"description\":\"Mileage Package\",\"amount\":2,\"currency\":\"EUR\"},{\"description\":\"GPS and Android Auto / Apple CarPlay\",\"amount\":32.99,\"currency\":\"EUR\"},{\"description\":\"Smart Protection\",\"amount\":101.89,\"currency\":\"EUR\"}]},{\"type\":\"FEES_AND_TAXES\",\"title\":\"Taxes and fees\",\"lines\":[{\"description\":\"Registration Fee (WLTP)\",\"amount\":2.36,\"currency\":\"EUR\"},{\"description\":\"Premium Location Fee\",\"amount\":41.39,\"currency\":\"EUR\"}]},{\"type\":\"DISCOUNT\",\"title\":\"Discount\",\"lines\":[{\"description\":\"Protection discount\",\"amount\":-62.36,\"currency\":\"EUR\"}]},{\"type\":\"TOTAL\",\"title\":\"Applied voucher\",\"lines\":[{\"description\":\"Total (incl. tax)\",\"amount\":158.28,\"currency\":\"EUR\"}]}],\"expires_at\":\"2026-11-27T22:16:17.020539408Z\",\"next_step\":\"ConfigureDriver\"}"
+      }
+    ],
+    "structuredContent": {
+      "booking_id": "01a99cce-677d-4f21-ac9b-0217a5bdbca5",
+      "vehicle": {
+        "title": "Fiat 500",
+        "sub_title": "or similar | Sedan",
+        "image": "https://www.sixt.com/fileadmin2/files/global/user_upload/fleet/png/1050x600/fiat-500-hatch-2d-white-2023-JV.png",
+        "group_type": "SEDAN",
+        "transmission": "manual",
+        "passengers": 2
+      },
+      "pickup_at": "2026-12-10 10:00:00",
+      "return_at": "2026-12-13 10:00:00",
+      "pickup_location": "Munich Airport",
+      "return_location": "Munich Airport",
+      "mileage_plan": {
+        "plan_number": "2",
+        "label": "Unlimited kilometers",
+        "price_label": "2.00 EUR one-time"
+      },
+      "protection": {
+        "id": "1005200",
+        "name": "Smart Protection",
+        "price_label": "13.18 EUR / day"
+      },
+      "add_ons": [
+        {
+          "charge_code": "NG",
+          "name": "GPS and Android Auto / Apple CarPlay",
+          "price_label": "11.00 EUR / day",
+          "quantity": 1
+        }
+      ],
+      "total_price": "158.28 EUR",
+      "currency": "EUR",
+      "payment_plan": "pay on pickup",
+      "driver": {},
+      "driver_source": "profile",
+      "missing_driver_fields": [
+        "first_name",
+        "last_name",
+        "email",
+        "phone",
+        "birthdate"
+      ],
+      "terms": [
+        {
+          "consent_id": "TEXT_MESSAGE_V2",
+          "text": "Yes, I want to receive automated WhatsApp messages about my rental.",
+          "required": false,
+          "type": "text_message_v2",
+          "confirmation": "optional"
+        },
+        {
+          "consent_id": "NO_SMS",
+          "text": "No, I don't want to receive WhatsApp messages.",
+          "required": false,
+          "type": "no_text_message",
+          "confirmation": "optional"
+        },
+        {
+          "consent_id": "DISCLOSURE_CONSENT",
+          "text": "I have read and accept the [Rental Information](https://www.sixt.global/rental-information/de/car/?rlocale=en-US), the [Terms and Conditions](/shared/t-c/sixt_DE_en.pdf), and the [Privacy Policy](/shared/data-protection/DSGVO_DE_en.pdf).\n\nAfter booking, we may send you information about our own similar services by email, text message, and WhatsApp. You can opt out any time free of charge by sending an email to sixtcard@sixt.com.",
+          "required": false,
+          "type": "disclosure",
+          "confirmation": "none"
+        }
+      ],
+      "payment_required_at_booking": false,
+      "payment_method_on_profile": false,
+      "price_breakdown": [
+        {
+          "type": "RENTAL_CHARGES",
+          "title": "Rental charges",
+          "lines": [
+            {
+              "description": "3 Rental days x €13.34",
+              "amount": 40.02,
+              "currency": "EUR"
+            },
+            {
+              "description": "Mileage Package",
+              "amount": 2,
+              "currency": "EUR"
+            },
+            {
+              "description": "GPS and Android Auto / Apple CarPlay",
+              "amount": 32.99,
+              "currency": "EUR"
+            },
+            {
+              "description": "Smart Protection",
+              "amount": 101.89,
+              "currency": "EUR"
+            }
+          ]
+        },
+        {
+          "type": "FEES_AND_TAXES",
+          "title": "Taxes and fees",
+          "lines": [
+            {
+              "description": "Registration Fee (WLTP)",
+              "amount": 2.36,
+              "currency": "EUR"
+            },
+            {
+              "description": "Premium Location Fee",
+              "amount": 41.39,
+              "currency": "EUR"
+            }
+          ]
+        },
+        {
+          "type": "DISCOUNT",
+          "title": "Discount",
+          "lines": [
+            {
+              "description": "Protection discount",
+              "amount": -62.36,
+              "currency": "EUR"
+            }
+          ]
+        },
+        {
+          "type": "TOTAL",
+          "title": "Applied voucher",
+          "lines": [
+            {
+              "description": "Total (incl. tax)",
+              "amount": 158.28,
+              "currency": "EUR"
+            }
+          ]
+        }
+      ],
+      "expires_at": "2026-11-27T22:16:17.020539408Z",
+      "next_step": "ConfigureDriver"
+    }
+  }
+}

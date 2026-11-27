@@ -1,0 +1,25 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"driver\":{\"first_name\":\"Max\",\"last_name\":\"Mustermann\",\"email\":\"max.mustermann@example.com\",\"phone_number\":\"+49 15112345678\",\"date_of_birth\":\"1990-05-15\"},\"missing_driver_fields\":[],\"total_price\":\"158.28 EUR\",\"currency\":\"EUR\",\"next_step\":\"GetBookingSummary\"}"
+      }
+    ],
+    "structuredContent": {
+      "driver": {
+        "first_name": "Max",
+        "last_name": "Mustermann",
+        "email": "max.mustermann@example.com",
+        "phone_number": "+49 15112345678",
+        "date_of_birth": "1990-05-15"
+      },
+      "missing_driver_fields": [],
+      "total_price": "158.28 EUR",
+      "currency": "EUR",
+      "next_step": "GetBookingSummary"
+    }
+  }
+}

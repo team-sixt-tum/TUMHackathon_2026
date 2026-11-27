@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "no reservation 9701427908 for this customer; a reservation confirmed moments ago can take up to a minute to appear, call again then"
+      }
+    ],
+    "isError": true
+  }
+}

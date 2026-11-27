@@ -1,0 +1,23 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"reservation_id\":\"9701427908\",\"can_cancel\":true,\"message\":\"Show the user the cancellation cost and ask whether to cancel this reservation. Call CancelBooking again with confirmed=true, agreed_amount and agreed_currency (the amount and currency of cancellation_cost) only after the user explicitly agrees to that cost; cancelling is final.\",\"cancellation_cost\":{\"amount\":0,\"currency\":\"EUR\"},\"cancelled\":false,\"next_step\":\"CancelBooking\"}"
+      }
+    ],
+    "structuredContent": {
+      "reservation_id": "9701427908",
+      "can_cancel": true,
+      "message": "Show the user the cancellation cost and ask whether to cancel this reservation. Call CancelBooking again with confirmed=true, agreed_amount and agreed_currency (the amount and currency of cancellation_cost) only after the user explicitly agrees to that cost; cancelling is final.",
+      "cancellation_cost": {
+        "amount": 0,
+        "currency": "EUR"
+      },
+      "cancelled": false,
+      "next_step": "CancelBooking"
+    }
+  }
+}

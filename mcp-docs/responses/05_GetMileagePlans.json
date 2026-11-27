@@ -1,0 +1,34 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"booking_id\":\"01a99cce-677d-4f21-ac9b-0217a5bdbca5\",\"total_price\":\"64.99 EUR\",\"currency\":\"EUR\",\"mileage_plans\":[{\"plan_number\":\"1\",\"title\":\"900 km\",\"description\":\"+€0.35 for every additional km\",\"extra_mileage_cost\":\"0.35 EUR\",\"is_selected\":true},{\"plan_number\":\"2\",\"title\":\"Unlimited kilometers\",\"description\":\"All kilometers are included in the price\",\"price_label\":\"2.00 EUR one-time\",\"is_selected\":false}],\"next_step\":\"ConfigureMileagePlan\"}"
+      }
+    ],
+    "structuredContent": {
+      "booking_id": "01a99cce-677d-4f21-ac9b-0217a5bdbca5",
+      "total_price": "64.99 EUR",
+      "currency": "EUR",
+      "mileage_plans": [
+        {
+          "plan_number": "1",
+          "title": "900 km",
+          "description": "+€0.35 for every additional km",
+          "extra_mileage_cost": "0.35 EUR",
+          "is_selected": true
+        },
+        {
+          "plan_number": "2",
+          "title": "Unlimited kilometers",
+          "description": "All kilometers are included in the price",
+          "price_label": "2.00 EUR one-time",
+          "is_selected": false
+        }
+      ],
+      "next_step": "ConfigureMileagePlan"
+    }
+  }
+}

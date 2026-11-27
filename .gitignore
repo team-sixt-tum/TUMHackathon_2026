@@ -1,0 +1,4 @@
+.DS_Store
+models/.env
+models/*.glb
+__pycache__/

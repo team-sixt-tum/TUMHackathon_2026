@@ -1,0 +1,31 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"confirmed\":true,\"reservation_id\":\"9701427908\",\"rental_activity_id\":\"2022211794\",\"driver\":{\"first_name\":\"Max\",\"last_name\":\"Mustermann\",\"email\":\"max.mustermann@example.com\",\"phone_number\":\"+49 15112345678\",\"date_of_birth\":\"1990-05-15\"},\"pickup_at\":\"2026-12-10 10:00:00\",\"return_at\":\"2026-12-13 10:00:00\",\"pickup_location\":\"Munich Airport\",\"return_location\":\"Munich Airport\",\"total_price\":\"158.28 EUR\",\"currency\":\"EUR\",\"next_step\":\"\"}"
+      }
+    ],
+    "structuredContent": {
+      "confirmed": true,
+      "reservation_id": "9701427908",
+      "rental_activity_id": "2022211794",
+      "driver": {
+        "first_name": "Max",
+        "last_name": "Mustermann",
+        "email": "max.mustermann@example.com",
+        "phone_number": "+49 15112345678",
+        "date_of_birth": "1990-05-15"
+      },
+      "pickup_at": "2026-12-10 10:00:00",
+      "return_at": "2026-12-13 10:00:00",
+      "pickup_location": "Munich Airport",
+      "return_location": "Munich Airport",
+      "total_price": "158.28 EUR",
+      "currency": "EUR",
+      "next_step": ""
+    }
+  }
+}
