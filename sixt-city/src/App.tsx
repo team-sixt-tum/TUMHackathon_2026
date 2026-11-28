@@ -164,9 +164,11 @@ export const App: React.FC = () => {
   }, [finishSeq]);
   useEffect(() => () => finishTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  const handleKeepCruising = useCallback(() => {
+  // "Book another car": the booked car stays behind, the player starts over in a different
+  // fleet car somewhere else on the map
+  const handleBookAnother = useCallback(() => {
     setBookingSuccess(null);
-    engineRef.current?.stopDriveOffCutscene(true);
+    engineRef.current?.bookAnotherCar();
     engineRef.current?.requestPointerLock();
   }, []);
 
@@ -351,7 +353,7 @@ export const App: React.FC = () => {
         <BookingSuccessOutro
           payload={bookingSuccess}
           onReplay={handleReplayOutro}
-          onKeepCruising={handleKeepCruising}
+          onBookAnother={handleBookAnother}
         />
       )}
     </div>
