@@ -71,16 +71,6 @@ export const CITIES: CityConfig[] = [
     fallbackStations: [{ locationId: 'BRANCH:110', title: 'Frankfurt Airport', type: 'airport' }],
   },
   {
-    id: 'cologne',
-    name: 'Cologne',
-    signName: 'Köln',
-    aliases: ['köln', 'koeln', 'koln'],
-    mcpQueries: ['Cologne'],
-    km: 575,
-    mapId: null,
-    fallbackStations: [{ locationId: 'BRANCH:17', title: 'Cologne/Bonn Airport', type: 'airport' }],
-  },
-  {
     id: 'paris',
     name: 'Paris',
     signName: 'Paris',

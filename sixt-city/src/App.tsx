@@ -72,7 +72,7 @@ function takePendingTrip(): IntroTrip | null {
   try {
     const raw = window.sessionStorage.getItem(PENDING_TRIP_KEY);
     if (!raw) return null;
-    window.sessionStorage.removeItem(PENDING_TRIP_KEY);
+    // only peek: removing here would be lost to StrictMode's double render (removed in the effect)
     const trip = JSON.parse(raw) as IntroTrip;
     return trip.city?.mapId === getSelectedMapId() ? trip : null;
   } catch {
@@ -274,9 +274,19 @@ export const App: React.FC = () => {
     const trip = pendingTripRef.current;
     if (trip && hud.ready && !hasEnteredWorld && !introActive) {
       pendingTripRef.current = null;
+      try {
+        window.sessionStorage.removeItem(PENDING_TRIP_KEY);
+      } catch {
+        /* storage blocked */
+      }
       handleIntroComplete(trip);
     }
   }, [hud.ready, hasEnteredWorld, introActive, handleIntroComplete]);
+
+  // safety net: once the player is in the world the intro set must be gone
+  useEffect(() => {
+    if (hasEnteredWorld && !introActive) engineRef.current?.stopIntroCutscene();
+  }, [hasEnteredWorld, introActive, hud.ready]);
 
   const handleCanvasClick = useCallback(() => {
     if (hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
