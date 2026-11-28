@@ -62,7 +62,11 @@ function spaced(ctx: CanvasRenderingContext2D, px: number): void {
 
 /** The game's level-card glass: dark, soft corners, a hairline edge */
 function glass(ctx: CanvasRenderingContext2D, W: number, H: number, r: number): void {
-  ctx.fillStyle = 'rgba(13,16,15,0.88)';
+  // the same translucent glass as the card at the top of the screen
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, 'rgba(8,10,14,0.68)');
+  bg.addColorStop(1, 'rgba(8,10,14,0.5)');
+  ctx.fillStyle = bg;
   roundRect(ctx, 6, 6, W - 12, H - 12, r);
   ctx.fill();
   ctx.lineWidth = 2;
@@ -134,7 +138,7 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   text(ctx, req.hasRealDamage ? 'YOU WOULD PAY' : 'A CRASH COSTS YOU', pad, 484, GREY);
   spaced(ctx, 0);
   const val = euro(opt.yourCost);
-  fit(ctx, val, inner, 224, DISPLAY);
+  fit(ctx, val, inner, 176, DISPLAY);
   text(ctx, val, pad, 728, zero ? GREEN : '#f3f5f2');
   if (opt.savings > 0) {
     ctx.font = `600 52px ${BODY}`;
@@ -416,7 +420,7 @@ export class InsuranceGates {
       // the highlighted card steps towards the car so it is drawn over its neighbours
       gate.group.position.z = gate.baseZ + 1.0 * gate.hot;
       gate.group.rotation.y = gate.baseYaw * (1 - 0.85 * gate.hot);
-      gate.panelMat.opacity = alpha * (0.9 + 0.1 * gate.hot);
+      gate.panelMat.opacity = alpha * (0.94 + 0.06 * gate.hot);
       gate.glowMat.opacity = alpha * (0.12 + 0.55 * gate.hot);
       gate.confirmMat.opacity = alpha * gate.hot * (this.time > READ_TIME ? 1 : 0);
     });
