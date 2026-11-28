@@ -51,7 +51,7 @@ const SET_ORIGIN = new THREE.Vector3(0, 0, 5200);
 /** Where the car stands across the set (0 = on the hard shoulder, the road right next to it) */
 const PARK_X = 0;
 /** metres the car is raised on top of "lowest point at ground level" */
-const CAR_LIFT = 0.42;
+const CAR_LIFT = 0.49;
 /** Heading of the parked car / the set (0 = looking down +Z) */
 const SET_YAW = 0;
 
