@@ -2,7 +2,7 @@ import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
-import type { TrafficRoad } from '../../police/TrafficNetwork';
+import { clipRoadLine, type TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
 import { DonutPlaza, GameMap, MinimapSource, SpawnPose, StickerWallSpot } from '../GameMap';
 import { RoadRouter } from '../RoadRouter';
@@ -1523,17 +1523,8 @@ export class MallorcaMap implements GameMap {
     const out: TrafficRoad[] = [];
     const inside = (x: number, z: number) => inBox(x, z, PLAY, -edgeMargin) && !this.nearGateOrStation(x, z);
     for (const r of this.map.roads) {
-      if (r.c < 1 || r.c > 2 || r.b) continue;
-      let cur: number[] = [];
-      const flush = () => {
-        if (cur.length >= 4) out.push({ p: cur, w: r.w, l: r.l, o: r.o === 1, c: r.c });
-        cur = [];
-      };
-      for (let i = 0; i < r.p.length; i += 2) {
-        if (inside(r.p[i], r.p[i + 1])) cur.push(r.p[i], r.p[i + 1]);
-        else flush();
-      }
-      flush();
+      if (r.c < 1 || r.c > 2) continue;
+      for (const p of clipRoadLine(r.p, inside)) out.push({ p, w: r.w, l: r.l, o: r.o === 1, c: r.c });
     }
     return out;
   }

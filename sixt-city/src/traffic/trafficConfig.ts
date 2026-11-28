@@ -53,6 +53,65 @@ export const TRAFFIC_RECYCLE_FRONT_MAX_DIST = 230;
 export const TRAFFIC_RECYCLE_SIDE_MIN_DIST = 125;
 export const TRAFFIC_RECYCLE_SIDE_MAX_DIST = 220;
 
+/** Distance (m) within which seated Trachten NPC drivers inside traffic cars are rendered */
+export const TRAFFIC_DRIVER_VISIBLE_DISTANCE = 52;
+/** Distance (m) within which seated Trachten NPC drivers receive subtle live head/wheel motion */
+export const TRAFFIC_DRIVER_ANIM_DISTANCE = 28;
+
+function parseEnvBool(raw: string | undefined, fallback: boolean): boolean {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const v = raw.trim().toLowerCase();
+  if (v === '0' || v === 'false' || v === 'off' || v === 'no') return false;
+  if (v === '1' || v === 'true' || v === 'on' || v === 'yes') return true;
+  return fallback;
+}
+
+/**
+ * Resolves whether Trachten NPC drivers inside traffic cars + GTA carjacking are enabled.
+ * Priority:
+ * 1. URL override (?carNpcs=0 / ?carNpcs=1) for instant A/B FPS testing
+ * 2. Runtime server env var (GET /api/runtime-config -> VITE_CAR_NPCS or CAR_NPCS)
+ * 3. Build/dev Vite env var (import.meta.env.VITE_CAR_NPCS)
+ * 4. Default: true
+ */
+let cachedCarNpcsEnabled: boolean | null = null;
+
+export function isCarNpcsEnabledSync(): boolean {
+  if (cachedCarNpcsEnabled !== null) return cachedCarNpcsEnabled;
+  if (typeof window !== 'undefined') {
+    const q = new URLSearchParams(window.location.search);
+    if (q.has('carNpcs')) {
+      return parseEnvBool(q.get('carNpcs') ?? undefined, true);
+    }
+  }
+  return parseEnvBool(import.meta.env.VITE_CAR_NPCS, true);
+}
+
+export async function resolveCarNpcsEnabled(): Promise<boolean> {
+  if (typeof window !== 'undefined') {
+    const q = new URLSearchParams(window.location.search);
+    if (q.has('carNpcs')) {
+      cachedCarNpcsEnabled = parseEnvBool(q.get('carNpcs') ?? undefined, true);
+      return cachedCarNpcsEnabled;
+    }
+  }
+  const buildDefault = parseEnvBool(import.meta.env.VITE_CAR_NPCS, true);
+  try {
+    const res = await fetch('/api/runtime-config', { cache: 'no-store' });
+    if (res.ok) {
+      const data = (await res.json()) as { carNpcs?: boolean | null };
+      if (typeof data.carNpcs === 'boolean') {
+        cachedCarNpcsEnabled = data.carNpcs;
+        return cachedCarNpcsEnabled;
+      }
+    }
+  } catch {
+    // static-only or offline host: fall back to Vite build/dev env var
+  }
+  cachedCarNpcsEnabled = buildDefault;
+  return cachedCarNpcsEnabled;
+}
+
 /** Reads URL overrides (?traffic=N&trafficSeed=S) */
 export function trafficSettings(): { count: number; seed: number } {
   const q = new URLSearchParams(window.location.search);

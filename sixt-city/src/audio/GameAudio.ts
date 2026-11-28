@@ -1050,6 +1050,74 @@ export class GameAudio {
     src.stop(t + 0.4);
   }
 
+  /** Crisp metallic car door handle latch + unseal pop for GTA carjacking */
+  public playCarDoorOpen(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const t = ctx.currentTime;
+
+    // 1. Metallic handle latch click
+    const click = ctx.createOscillator();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(1180, t);
+    click.frequency.exponentialRampToValueAtTime(420, t + 0.045);
+    const clickG = ctx.createGain();
+    clickG.gain.setValueAtTime(0.22, t);
+    clickG.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    click.connect(clickG).connect(this.sfxBus);
+    click.start(t);
+    click.stop(t + 0.065);
+
+    // 2. Heavy door swing unseal whoosh/thump
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, t + 0.03);
+    bp.frequency.exponentialRampToValueAtTime(220, t + 0.22);
+    bp.Q.value = 1.2;
+    const nG = ctx.createGain();
+    nG.gain.setValueAtTime(0.001, t + 0.025);
+    nG.gain.linearRampToValueAtTime(0.24, t + 0.055);
+    nG.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    noise.connect(bp).connect(nG).connect(this.sfxBus);
+    noise.start(t + 0.025, Math.random() * 0.5);
+    noise.stop(t + 0.26);
+  }
+
+  /** Solid luxury German car door slam thump */
+  public playCarDoorSlam(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const t = ctx.currentTime;
+
+    // Low airtight cabin thump
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(128, t);
+    sub.frequency.exponentialRampToValueAtTime(46, t + 0.14);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.42, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    sub.connect(subG).connect(this.sfxBus);
+    sub.start(t);
+    sub.stop(t + 0.2);
+
+    // Crisp latch click right on top
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(880, t);
+    lp.frequency.exponentialRampToValueAtTime(180, t + 0.12);
+    const nG = ctx.createGain();
+    nG.gain.setValueAtTime(0.38, t);
+    nG.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    noise.connect(lp).connect(nG).connect(this.sfxBus);
+    noise.start(t, Math.random() * 0.4);
+    noise.stop(t + 0.17);
+  }
+
   /**
    * Upgrade pickup jingle: a quick bright arpeggio (vouchers get a coin-like double ping,
    * protection a calmer major chord); refused pickups a short low buzz.

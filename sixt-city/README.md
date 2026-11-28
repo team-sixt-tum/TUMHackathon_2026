@@ -42,7 +42,9 @@ the OpenAI and Resend keys have to stay on the server.
 - **Local**: `npm run dev` or `npm run preview` serves the same routes.
 - **Environment**: `OPENAI_KEY` for the voice calls (without it they fall back to text),
   `RESEND_API_KEY` and optionally `RESEND_FROM` for the confirmation email (without the key no
-  email is sent). Read from the environment or from `sixt-city/.env` (gitignored).
+  email is sent), and `VITE_CAR_NPCS` (`true` by default; set to `false` or `0` to disable seated
+  Trachten NPC drivers in traffic cars and GTA carjacking for maximum FPS; also supports `?carNpcs=0`).
+  Read from the environment or from `sixt-city/.env` (gitignored).
 - A static-only host is not enough: the routes need the Node server.
 
 ## Map

@@ -529,6 +529,68 @@ export class PedestrianNetwork {
     return runs;
   }
 
+  /**
+   * Finds the closest point on any non-crosswalk sidewalk / pedestrian / park edge to (x, z).
+   * Used by ejected car drivers to walk calmly off the road and seamlessly join normal foot traffic.
+   */
+  public findNearestWalkableSpot(
+    x: number,
+    z: number
+  ): { edge: WalkEdge; fraction: number; x: number; z: number; dist: number } | null {
+    let bestEdge: WalkEdge | null = null;
+    let bestFrac = 0.5;
+    let bestX = x;
+    let bestZ = z;
+    let bestD2 = Infinity;
+
+    for (let i = 0; i < this.edges.length; i++) {
+      const e = this.edges[i];
+      if (e.kind === 'crosswalk' || e.kind === 'connector' || e.length < 1.2) continue;
+      // Only inspect one direction per undirected edge first (we pick direction cleanly below)
+      if (e.from > e.to) continue;
+      const ax = this.nodeX[e.from];
+      const az = this.nodeZ[e.from];
+      const abx = this.nodeX[e.to] - ax;
+      const abz = this.nodeZ[e.to] - az;
+      const l2 = abx * abx + abz * abz;
+      const t = l2 > 1e-6 ? Math.max(0.1, Math.min(0.9, ((x - ax) * abx + (z - az) * abz) / l2)) : 0.5;
+      const px = ax + abx * t;
+      const pz = az + abz * t;
+      const dx = px - x;
+      const dz = pz - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestEdge = e;
+        bestFrac = t;
+        bestX = px;
+        bestZ = pz;
+      }
+    }
+
+    if (!bestEdge) {
+      // Fallback: accept any edge at all
+      for (let i = 0; i < this.edges.length; i++) {
+        const e = this.edges[i];
+        const ax = this.nodeX[e.from];
+        const az = this.nodeZ[e.from];
+        const dx = ax - x;
+        const dz = az - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestEdge = e;
+          bestFrac = 0.25;
+          bestX = ax;
+          bestZ = az;
+        }
+      }
+    }
+
+    if (!bestEdge) return null;
+    return { edge: bestEdge, fraction: bestFrac, x: bestX, z: bestZ, dist: Math.sqrt(bestD2) };
+  }
+
   public getStats(): { nodes: number; edges: number; crosswalks: number; pedestrianEdges: number; sidewalkEdges: number } {
     let crosswalks = 0, pedestrianEdges = 0, sidewalkEdges = 0;
     for (const e of this.edges) {

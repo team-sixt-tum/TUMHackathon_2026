@@ -102,6 +102,8 @@ export interface VehicleConfig {
     radius: number;
     maxZ: number;
     tiltX?: number;
+    /** Optional cutoff along the tilted steering column axis (depth behind `center` toward the dash) to exclude stalks/shroud */
+    maxColumnDepth?: number;
     /** When true, splits triangles directly by cylinder volume (handles wheels welded to the column) */
     splitByVolume?: boolean;
   };

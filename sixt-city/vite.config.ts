@@ -941,10 +941,72 @@ function precompressedStatic(): Plugin {
   };
 }
 
+/**
+ * Exposes lightweight runtime feature flags from process.env / .env (GET /api/runtime-config)
+ * so Docker / Cloud Run deployments can toggle features like VITE_CAR_NPCS without rebuilding.
+ */
+function runtimeConfigPlugin(): Plugin {
+  const readEnvFlag = (names: string[]): string | undefined => {
+    for (const name of names) {
+      const v = process.env[name];
+      if (v !== undefined && v.trim() !== '') return v.trim();
+    }
+    const envPath = path.resolve(__dirname, '.env');
+    if (fs.existsSync(envPath)) {
+      try {
+        const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (!line || line.startsWith('#')) continue;
+          const eq = line.indexOf('=');
+          if (eq <= 0) continue;
+          const key = line.slice(0, eq).trim();
+          if (!names.includes(key)) continue;
+          return line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+        }
+      } catch {
+        // ignore unreadable .env
+      }
+    }
+    return undefined;
+  };
+
+  const handle = (
+    req: import('node:http').IncomingMessage,
+    res: import('node:http').ServerResponse,
+    next: () => void
+  ) => {
+    if (req.url?.split('?')[0] !== '/api/runtime-config') {
+      next();
+      return;
+    }
+    const rawCarNpcs = readEnvFlag(['VITE_CAR_NPCS', 'CAR_NPCS']);
+    const carNpcs =
+      rawCarNpcs === undefined
+        ? null
+        : !['0', 'false', 'off', 'no'].includes(rawCarNpcs.toLowerCase());
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ carNpcs }));
+  };
+
+  return {
+    name: 'runtime-config',
+    configureServer(server) {
+      server.middlewares.use(handle);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(handle);
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     precompressedStatic(),
     react(),
+    runtimeConfigPlugin(),
     sharedParentModelsPlugin(),
     sixtMcpProxyPlugin(),
     introRealtimePlugin(),

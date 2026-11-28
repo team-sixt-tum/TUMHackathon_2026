@@ -1,36 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { MAP_LABELS, MapId } from '../world/GameMap';
-import {
-  Briefcase,
-  Camera,
-  Car,
-  Compass,
-  Fuel,
-  Gauge,
-  HelpCircle,
-  KeyRound,
-  Loader2,
-  MapPin,
-  Package,
-  RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Users,
-  Wifi,
-  WifiOff,
-  Zap,
-} from 'lucide-react';
+import { HelpCircle, KeyRound } from 'lucide-react';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
-import {
-  collectedItemsStore,
-  CollectedWorldItem,
-  getWorldItemDefinition,
-} from '../inventory/collectedItems';
-import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
+import { formatMcpPrice } from '../mcp/sixtMcpService';
 import { HudSnapshot, VehicleConfig } from '../types/game';
-import { McpBookingDraft, McpFleetState } from '../types/mcp';
+import { McpFleetState } from '../types/mcp';
 import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
 import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersion } from './UpsellHud';
@@ -40,9 +13,6 @@ interface HudProps {
   mcpFleet: McpFleetState;
   isMobile?: boolean;
   onOpenBooking: (vehicle: VehicleConfig) => void;
-  onRetryMcp: () => void;
-  onToggleDebug: () => void;
-  onToggleCamera: () => void;
   onEnterVehicle?: () => void;
   onClaimWasted?: () => void;
   onDebugCrash?: () => void;
@@ -52,23 +22,11 @@ interface HudProps {
   finishing?: boolean;
 }
 
-function formatShortDateRange(pickupDate: string, returnDate: string): string {
-  const fmt = (iso: string) => {
-    const d = new Date(`${iso}T10:00:00`);
-    if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  };
-  return `${fmt(pickupDate)} – ${fmt(returnDate)}`;
-}
-
 export const Hud: React.FC<HudProps> = ({
   hud,
   mcpFleet,
   isMobile = false,
   onOpenBooking,
-  onRetryMcp,
-  onToggleDebug,
-  onToggleCamera,
   onEnterVehicle,
   onClaimWasted,
   onDebugCrash,
@@ -76,21 +34,13 @@ export const Hud: React.FC<HudProps> = ({
   onDebugRepair,
   finishing = false,
 }) => {
-  const [controlsOpen, setControlsOpen] = useState(!isMobile);
+  const [controlsOpen, setControlsOpen] = useState(false);
   useEffect(() => {
     if (isMobile) setControlsOpen(false);
   }, [isMobile]);
   const [showCarInfo, setShowCarInfo] = useState(false);
-  const [trunkOpen, setTrunkOpen] = useState(false);
-  const [collectedItems, setCollectedItems] = useState<CollectedWorldItem[]>(() =>
-    collectedItemsStore.getItems()
-  );
-  const [nearbyDraft, setNearbyDraft] = useState<McpBookingDraft | null>(null);
-  const [nearbyDraftLoading, setNearbyDraftLoading] = useState(false);
 
-  useEffect(() => collectedItemsStore.subscribe(setCollectedItems), []);
   useUpsellVersion();
-  const equippedTrunkCount = collectedItems.filter((i) => i.equipped).length;
   const inVehicle = hud.mode === 'vehicle' && hud.activeVehicle !== null;
   const collectedUpgradesCount = hud.activeVehicle ? upsellStore.getItems(hud.activeVehicle.id).length : 0;
   const runTotal = hud.upsell?.total ?? 0;
@@ -107,50 +57,10 @@ export const Hud: React.FC<HudProps> = ({
           : 2;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
-  const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
-  const activeMcpOffer = hud.activeVehicle ? mcpFleet.offersByVehicleId[hud.activeVehicle.id] ?? null : null;
-
-  // Debounced live CreateBooking draft lookup when standing near a vehicle
-  // so mileage plans & protection info appear right on the inspection card
-  useEffect(() => {
-    if (!nearbyMcpOffer) {
-      setNearbyDraft(null);
-      setNearbyDraftLoading(false);
-      return;
-    }
-
-    const cached = sixtMcpStore.getCachedDraft(nearbyMcpOffer.offerMatrixId, nearbyMcpOffer.offerId);
-    if (cached) {
-      setNearbyDraft(cached);
-      setNearbyDraftLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setNearbyDraft(null);
-    setNearbyDraftLoading(true);
-
-    const timer = window.setTimeout(() => {
-      sixtMcpStore
-        .getOrCreateDraft(nearbyMcpOffer)
-        .then((draft) => {
-          if (!cancelled) {
-            setNearbyDraft(draft);
-            setNearbyDraftLoading(false);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setNearbyDraftLoading(false);
-          }
-        });
-    }, 320);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [nearbyMcpOffer?.offerMatrixId, nearbyMcpOffer?.offerId]);
+  const nearbyOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
+  const nearbyVehicleCfg = nearbyVehicleId
+    ? VEHICLE_REGISTRY.find((v) => v.id === nearbyVehicleId) ?? null
+    : null;
 
   useEffect(() => {
     if (!nearbyVehicleId) setShowCarInfo(false);
@@ -174,37 +84,8 @@ export const Hud: React.FC<HudProps> = ({
   const revOffset = revSpan * (1 - Math.min(1, hud.rpmRatio));
   const revColor = hud.rpmRatio > 0.9 ? '#ff3b30' : hud.rpmRatio > 0.78 ? '#ffb347' : '#f4f1e8';
 
-  const matchedCount = Object.keys(mcpFleet.offersByVehicleId).length;
-  const mcpStatus: { tone: string; label: string; title: string; retry: boolean } =
-    mcpFleet.status === 'ready' && mcpFleet.source !== 'snapshot'
-      ? { tone: 'ok', label: 'LIVE', title: `Live SIXT MCP · ${mcpFleet.station?.title ?? 'Munich'} · ${matchedCount} offers`, retry: false }
-      : mcpFleet.status === 'ready'
-        ? { tone: 'warn', label: 'OFFLINE DATA', title: `Saved Munich offers. Live MCP: ${mcpFleet.liveError || 'unreachable'}. Click to retry.`, retry: true }
-        : mcpFleet.status === 'loading'
-          ? { tone: 'warn', label: 'SYNC', title: 'Syncing SIXT Munich offers', retry: false }
-          : { tone: 'bad', label: 'MCP OFFLINE', title: mcpFleet.error || 'Click to retry', retry: true };
-  const selectedMileage = nearbyDraft?.mileagePlans.find((m) => m.is_selected) ?? nearbyDraft?.mileagePlans[0];
-  const smartProtection =
-    nearbyDraft?.packages.find((p) => p.stars === 2) ??
-    nearbyDraft?.packages.find((p) => p.price > 0);
-
   const activeCond = hud.activeVehicleCondition;
   const activeCondPct = activeCond ? Math.round(activeCond.conditionPercent) : 100;
-  const activeCondTone =
-    activeCondPct <= 0
-      ? 'wrecked'
-      : activeCondPct <= 22
-        ? 'critical'
-        : activeCondPct <= 55
-          ? 'warn'
-          : 'ok';
-  const drivingStyle = hud.drivingStyle;
-  const styleTone =
-    !drivingStyle || drivingStyle.score >= 72
-      ? 'ok'
-      : drivingStyle.score >= 42
-        ? 'warn'
-        : 'critical';
 
   return (
     <div className={`hud-root${finishing ? ' hud-finishing' : ''}`}>
@@ -253,7 +134,7 @@ export const Hud: React.FC<HudProps> = ({
             <div className="fx-level-eyebrow">
               <span className="fx-level-tag">
                 <span className="fx-dot accent" />
-                LEVEL {currentLevel}
+                STEP {currentLevel} OF 4
               </span>
               <span className="fx-level-right">
                 {currentLevel === 3 && collectedUpgradesCount > 0 && (
@@ -280,7 +161,7 @@ export const Hud: React.FC<HudProps> = ({
                     'Approach a car and tap ENTER'
                   ) : (
                     <>
-                      Approach it and press <kbd>E</kbd> to enter
+                      Walk up and press <kbd>E</kbd> to enter
                     </>
                   )}
                 </div>
@@ -290,181 +171,137 @@ export const Hud: React.FC<HudProps> = ({
             {currentLevel === 2 && (
               <>
                 <div className="fx-level-title">ENTER THE ITEM DRIVE</div>
-                <div className="fx-level-sub">Follow the arrow on the navigation system to find it</div>
+                <div className="fx-level-sub">Follow the navigation arrow</div>
               </>
             )}
 
             {currentLevel === 3 && (
               <>
                 <div className="fx-level-title">COLLECT ITEMS</div>
-                <div className="fx-level-sub">Drive over them &amp; follow the nav arrow to exit</div>
+                <div className="fx-level-sub">Drive through extras &amp; follow the arrow to exit</div>
               </>
             )}
 
             {currentLevel === 4 && (
               <>
                 <div className="fx-level-title">FINISH TO BOOK</div>
-                <div className="fx-level-sub">Take your time to cruise · follow the nav arrow to the finish line</div>
+                <div className="fx-level-sub">Follow the arrow to the finish line</div>
               </>
             )}
           </div>
         </div>
       )}
 
-      {/* TOP LEFT: logo + one status line */}
-      <div className="hud-top-left fx-top-left">
-        <button
-          type="button"
-          className={`fx-status ${mcpStatus.tone}`}
-          title={mcpStatus.title}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (mcpStatus.retry) onRetryMcp();
-          }}
-        >
-          <span className="fx-dot" />
-          {mcpStatus.tone !== 'ok' && <span>{mcpStatus.label}</span>}
-          {hud.fleetLoadedCount < hud.fleetTotalCount && (
-            <span className="fx-status-dim">
-              {hud.fleetLoadedCount}/{hud.fleetTotalCount}
-            </span>
+      {/* TOP RIGHT: compact controls toggle (desktop only) & hidden F3 dev panel */}
+      {(!isMobile || hud.debugMode) && (
+        <div className="hud-top-right">
+          {!isMobile && (
+            <button
+              type="button"
+              className={`fx-controls-btn ${controlsOpen ? 'active' : ''}`}
+              title="Toggle controls"
+              aria-expanded={controlsOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                setControlsOpen((v) => !v);
+              }}
+            >
+              <HelpCircle size={13} />
+              <span>CONTROLS</span>
+            </button>
           )}
-        </button>
-      </div>
 
-      {/* TOP RIGHT: fps, help */}
-      <div className="hud-top-right">
-        <div className="fx-toolbar">
-          <button
-            type="button"
-            className={`fx-seg ${hud.debugMode ? 'active' : ''}`}
-            title="FPS & debug (F3)"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleDebug();
-            }}
-          >
-            <span className={`fx-fps ${hud.fps < 30 ? 'bad' : hud.fps < 50 ? 'warn' : 'ok'}`}>{hud.fps} FPS</span>
-          </button>
-          <button
-            type="button"
-            className={`fx-seg ${controlsOpen ? 'active' : ''}`}
-            title="Controls"
-            onClick={(e) => {
-              e.stopPropagation();
-              setControlsOpen((v) => !v);
-            }}
-          >
-            ?
-          </button>
+          {!isMobile && controlsOpen && (
+            <div className="fx-keys">
+              {(hud.mode === 'vehicle'
+                ? [
+                    ['WASD', 'Drive'],
+                    ['SPACE', 'Drift / Brake'],
+                    ['C', hud.cameraPerspective === 'cockpit' ? 'Outside View' : 'Cockpit View'],
+                    ['E', 'Exit Car'],
+                    ['R', 'Radio'],
+                    ['B', 'Book Car'],
+                  ]
+                : [
+                    ['WASD', 'Move'],
+                    ['SHIFT', 'Sprint'],
+                    ['SPACE', 'Jump'],
+                    ['E', 'Enter Car'],
+                    ['K', 'Stickers'],
+                    ['B', 'Book Car'],
+                  ]
+              ).map(([k, label]) => (
+                <span key={k} className="fx-key">
+                  <kbd>{k}</kbd>
+                  <span>{label}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {hud.debugMode && (
+            <div className="debug-panel">
+              <div>
+                FPS: <strong>{hud.fps}</strong>
+              </div>
+              <div>
+                POS: <strong>{hud.playerX.toFixed(1)}, {hud.playerZ.toFixed(1)}</strong>
+              </div>
+              <div>
+                CAM: <strong>{hud.mode === 'vehicle' ? hud.cameraPerspective : 'orbit'}</strong>
+              </div>
+              <div>
+                OFFERS: <strong>{mcpFleet.totalOffers}</strong>
+              </div>
+              {activeCond && (
+                <div>
+                  COND: <strong>{activeCondPct}% ({activeCond.stage})</strong>
+                </div>
+              )}
+              <div className="debug-actions">
+                {onDebugCrash && (
+                  <button
+                    type="button"
+                    className="debug-action-btn warn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDebugCrash();
+                    }}
+                  >
+                    CRASH
+                  </button>
+                )}
+                {onDebugExplode && (
+                  <button
+                    type="button"
+                    className="debug-action-btn danger"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDebugExplode();
+                    }}
+                  >
+                    EXPLODE
+                  </button>
+                )}
+                {onDebugRepair && (
+                  <button
+                    type="button"
+                    className="debug-action-btn ok"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDebugRepair();
+                    }}
+                  >
+                    REPAIR
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
+      )}
 
-        {controlsOpen && (
-          <div className="fx-keys">
-            {(hud.mode === 'vehicle'
-              ? [
-                  ['W / S', 'Gas / Bremse'],
-                  ['A / D', 'Lenken'],
-                  ['SPACE', 'Handbremse / Drift'],
-                  ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
-                  ['E', 'Aussteigen'],
-                  ['F', 'SIXT Reparatur'],
-                  ['I', 'Item-Info'],
-                  ['Q', 'Upgrade abwerfen'],
-                  ['B', 'Buchen'],
-                  ['R', 'Radio-Rad'],
-                  ['N', 'Nächster Song'],
-                  ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],
-                ]
-              : [
-                  ['WASD', 'Laufen'],
-                  ['SHIFT', 'Sprinten'],
-                  ['SPACE', 'Springen'],
-                  ['MAUS', 'Umschauen'],
-                  ['E', 'Einsteigen'],
-                  ['K', 'Sticker kleben'],
-                  ['I', 'Auto-Infos'],
-                  ['B', 'Buchen'],
-                  ['R', 'Radio ' + (hud.radioOn ? 'an' : 'aus')],
-                  ['N', 'Nächster Song'],
-                  ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],
-                ]
-            ).map(([k, label]) => (
-              <span key={k} className="fx-key">
-                <kbd>{k}</kbd>
-                {label}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {hud.debugMode && (
-          <div className="debug-panel">
-            <div>
-              FPS: <strong>{hud.fps}</strong>
-            </div>
-            <div>
-              POS: <strong>{hud.playerX.toFixed(1)}, {hud.playerZ.toFixed(1)}</strong>
-            </div>
-            <div>
-              CAM: <strong>{hud.mode === 'vehicle' ? hud.cameraPerspective : 'orbit'}</strong>
-            </div>
-            <div>
-              MCP: <strong>{mcpFleet.totalOffers} offers</strong>
-            </div>
-            {activeCond && (
-              <div>
-                COND: <strong>{activeCondPct}% ({activeCond.stage})</strong>
-              </div>
-            )}
-            {drivingStyle && (
-              <div>
-                STYLE: <strong>{drivingStyle.score}/100 · {drivingStyle.recommendedProtectionTier.toUpperCase()}</strong>
-              </div>
-            )}
-            <div className="debug-actions">
-              {onDebugCrash && (
-                <button
-                  type="button"
-                  className="debug-action-btn warn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDebugCrash();
-                  }}
-                >
-                  CRASH
-                </button>
-              )}
-              {onDebugExplode && (
-                <button
-                  type="button"
-                  className="debug-action-btn danger"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDebugExplode();
-                  }}
-                >
-                  EXPLODE
-                </button>
-              )}
-              {onDebugRepair && (
-                <button
-                  type="button"
-                  className="debug-action-btn ok"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDebugRepair();
-                  }}
-                >
-                  REPAIR
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* BOTTOM LEFT: DYNAMIC MINIMAP + COMPACT CONTROLS GUIDE */}
+      {/* BOTTOM LEFT: DYNAMIC MINIMAP */}
       <div className="hud-bottom-left">
         <Minimap
           playerX={hud.playerX}
@@ -475,7 +312,6 @@ export const Hud: React.FC<HudProps> = ({
           route={hud.upsell?.route}
           upsellMarkers={hud.upsell?.markers}
         />
-
       </div>
 
       {/* BOTTOM CENTER: minimal car card */}
@@ -483,7 +319,6 @@ export const Hud: React.FC<HudProps> = ({
         <div className="fx-car-card">
           <div className="fx-car-main">
             <div className="fx-car-name">
-              <span className={`fx-dot ${nearbyMcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : 'dim'}`} />
               {hud.nearbyVehicle.displayName}
               {hud.nearbyVehicle.conditionPercent < 100 && (
                 <span
@@ -504,83 +339,52 @@ export const Hud: React.FC<HudProps> = ({
           </div>
           <div className="fx-car-price">
             <span className="fx-price">
-              {nearbyMcpOffer
-                ? formatMcpPrice(nearbyMcpOffer.pricePerDay, nearbyMcpOffer.currency)
+              {nearbyOffer
+                ? formatMcpPrice(nearbyOffer.pricePerDay, nearbyOffer.currency)
                 : `€${hud.nearbyVehicle.dailyPrice}`}
             </span>
-            <span className="fx-price-unit">/TAG</span>
+            <span className="fx-price-unit">/DAY</span>
           </div>
           {showCarInfo && (
             <div className="fx-car-info">
               <div className="fx-info-row">
-                <span>Typ</span>
-                <b>{nearbyMcpOffer ? nearbyMcpOffer.bodyStyle : hud.nearbyVehicle.category}</b>
+                <span>Type</span>
+                <b>{nearbyOffer ? nearbyOffer.bodyStyle : hud.nearbyVehicle.category}</b>
               </div>
               <div className="fx-info-row">
-                <span>Zustand</span>
+                <span>Seats · Bags</span>
                 <b>
-                  {hud.nearbyVehicle.conditionPercent}%
-                  {hud.nearbyVehicle.estimatedRepairCostEur > 0
-                    ? ` · Schaden ca. €${hud.nearbyVehicle.estimatedRepairCostEur.toLocaleString('de-DE')}`
-                    : ' · Neuwertig'}
+                  {nearbyOffer
+                    ? `${nearbyOffer.passengers} · ${nearbyOffer.bags}`
+                    : `${nearbyVehicleCfg?.specs.seats ?? 5} · 3`}
                 </b>
               </div>
-              {nearbyMcpOffer && (
-                <>
-                  <div className="fx-info-row">
-                    <span>Sitze · Koffer</span>
-                    <b>
-                      {nearbyMcpOffer.passengers} · {nearbyMcpOffer.bags}
-                    </b>
-                  </div>
-                  <div className="fx-info-row">
-                    <span>Getriebe</span>
-                    <b>
-                      {nearbyMcpOffer.transmission}
-                      {nearbyMcpOffer.isElectric ? ' · Elektro' : nearbyMcpOffer.isHybrid ? ' · Hybrid' : ''}
-                    </b>
-                  </div>
-                  {selectedMileage && (
-                    <div className="fx-info-row">
-                      <span>Kilometer</span>
-                      <b>{selectedMileage.title}</b>
-                    </div>
-                  )}
-                  {smartProtection && (
-                    <div className="fx-info-row">
-                      <span>Schutz</span>
-                      <b>
-                        {smartProtection.name} · {smartProtection.price_label}
-                      </b>
-                    </div>
-                  )}
-                  {nearbyDraftLoading && !selectedMileage && (
-                    <div className="fx-info-row">
-                      <span>Optionen</span>
-                      <b>lädt…</b>
-                    </div>
-                  )}
-                  <div className="fx-info-row">
-                    <span>Station</span>
-                    <b>{nearbyMcpOffer.pickupLocation || mcpFleet.station?.title || 'München'}</b>
-                  </div>
-                  {mcpFleet.returnStation && mcpFleet.returnStation.locationId !== mcpFleet.station?.locationId && (
-                    <div className="fx-info-row">
-                      <span>Rückgabe</span>
-                      <b>{nearbyMcpOffer.returnLocation || mcpFleet.returnStation.title}</b>
-                    </div>
-                  )}
-                  <div className="fx-info-row">
-                    <span>Zeitraum</span>
-                    <b>{formatShortDateRange(mcpFleet.pickupDate, mcpFleet.returnDate)}</b>
-                  </div>
-                  <div className="fx-info-row">
-                    <span>Gesamt</span>
-                    <b>
-                      {formatMcpPrice(nearbyMcpOffer.priceTotal, nearbyMcpOffer.currency)} ({nearbyMcpOffer.rentalDays} Tage)
-                    </b>
-                  </div>
-                </>
+              <div className="fx-info-row">
+                <span>Drive</span>
+                <b>
+                  {nearbyOffer
+                    ? `${nearbyOffer.transmission}${nearbyOffer.isElectric ? ' · Electric' : nearbyOffer.isHybrid ? ' · Hybrid' : ''}`
+                    : nearbyVehicleCfg?.specs.transmission ?? 'Automatic'}
+                </b>
+              </div>
+              {nearbyOffer && (
+                <div className="fx-info-row">
+                  <span>Trip total</span>
+                  <b>
+                    {formatMcpPrice(nearbyOffer.priceTotal, nearbyOffer.currency)} ({nearbyOffer.rentalDays}{' '}
+                    {nearbyOffer.rentalDays === 1 ? 'day' : 'days'})
+                  </b>
+                </div>
+              )}
+              {hud.nearbyVehicle.conditionPercent < 100 && (
+                <div className="fx-info-row">
+                  <span>Condition</span>
+                  <b>
+                    {hud.nearbyVehicle.conditionPercent <= 0
+                      ? 'Wrecked'
+                      : `${hud.nearbyVehicle.conditionPercent}%`}
+                  </b>
+                </div>
               )}
             </div>
           )}
@@ -645,7 +449,7 @@ export const Hud: React.FC<HudProps> = ({
         </>
       )}
 
-      {/* BOTTOM RIGHT: DRIVING TELEMETRY, SPEEDOMETER & BOOKING CTA */}
+      {/* BOTTOM RIGHT: ACTIVE CAR, SPEEDOMETER & BOOKING CTA */}
       {hud.mode === 'vehicle' && hud.activeVehicle && (
         <div className="hud-bottom-right">
           {/* Active car: danger banner (fire / wreck only) + upgrades + booking strip */}
@@ -656,10 +460,10 @@ export const Hud: React.FC<HudProps> = ({
                 {isMobile
                   ? activeCond.isWrecked
                     ? 'WRECKED · TAP FIX OR EXIT'
-                    : 'ENGINE FIRE! · TAP FIX OR EXIT'
+                    : 'ENGINE FIRE · TAP FIX OR EXIT'
                   : activeCond.isWrecked
-                    ? 'TOTALSCHADEN · [F] SIXT ERSATZ · [E] AUSSTEIGEN'
-                    : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
+                    ? 'WRECKED · [F] REPAIR · [E] EXIT'
+                    : 'ENGINE FIRE · [F] REPAIR · [E] EXIT'}
               </div>
             )}
 
@@ -682,69 +486,69 @@ export const Hud: React.FC<HudProps> = ({
 
           {/* Radial Sport Speedometer (chase view only: in the cockpit the car's own cluster shows it) */}
           {hud.cameraPerspective !== 'cockpit' && (
-          <div className="speedometer-card">
-            <svg viewBox="0 0 110 110" className="speedo-svg">
-              <circle
-                cx="55"
-                cy="55"
-                r="42"
-                fill="none"
-                stroke="rgba(255,255,255,0.12)"
-                strokeWidth="7"
-                strokeDasharray={`${arcSpan} ${arcCircumference}`}
-                strokeLinecap="round"
-                transform="rotate(140 55 55)"
-              />
-              <circle
-                cx="55"
-                cy="55"
-                r="42"
-                fill="none"
-                stroke={hud.isDrifting ? '#ffb703' : '#ff5f00'}
-                strokeWidth="7"
-                strokeDasharray={`${arcSpan} ${arcCircumference}`}
-                strokeDashoffset={dashOffset}
-                strokeLinecap="round"
-                transform="rotate(140 55 55)"
-                style={{ transition: 'stroke-dashoffset 60ms linear' }}
-              />
-              <circle
-                cx="55"
-                cy="55"
-                r="33"
-                fill="none"
-                stroke="rgba(255,255,255,0.08)"
-                strokeWidth="3"
-                strokeDasharray={`${revSpan} ${revCircumference}`}
-                strokeLinecap="round"
-                transform="rotate(140 55 55)"
-              />
-              <circle
-                className="rev-arc"
-                cx="55"
-                cy="55"
-                r="33"
-                fill="none"
-                stroke={revColor}
-                strokeWidth="3"
-                strokeDasharray={`${revSpan} ${revCircumference}`}
-                strokeDashoffset={revOffset}
-                strokeLinecap="round"
-                transform="rotate(140 55 55)"
-              />
-            </svg>
-            <div className="speedo-readout">
-              <span className="speedo-value">{hud.speedKmh}</span>
-              <span className="speedo-unit">KM/H</span>
+            <div className="speedometer-card">
+              <svg viewBox="0 0 110 110" className="speedo-svg">
+                <circle
+                  cx="55"
+                  cy="55"
+                  r="42"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="7"
+                  strokeDasharray={`${arcSpan} ${arcCircumference}`}
+                  strokeLinecap="round"
+                  transform="rotate(140 55 55)"
+                />
+                <circle
+                  cx="55"
+                  cy="55"
+                  r="42"
+                  fill="none"
+                  stroke={hud.isDrifting ? '#ffb703' : '#ff5f00'}
+                  strokeWidth="7"
+                  strokeDasharray={`${arcSpan} ${arcCircumference}`}
+                  strokeDashoffset={dashOffset}
+                  strokeLinecap="round"
+                  transform="rotate(140 55 55)"
+                  style={{ transition: 'stroke-dashoffset 60ms linear' }}
+                />
+                <circle
+                  cx="55"
+                  cy="55"
+                  r="33"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeWidth="3"
+                  strokeDasharray={`${revSpan} ${revCircumference}`}
+                  strokeLinecap="round"
+                  transform="rotate(140 55 55)"
+                />
+                <circle
+                  className="rev-arc"
+                  cx="55"
+                  cy="55"
+                  r="33"
+                  fill="none"
+                  stroke={revColor}
+                  strokeWidth="3"
+                  strokeDasharray={`${revSpan} ${revCircumference}`}
+                  strokeDashoffset={revOffset}
+                  strokeLinecap="round"
+                  transform="rotate(140 55 55)"
+                />
+              </svg>
+              <div className="speedo-readout">
+                <span className="speedo-value">{hud.speedKmh}</span>
+                <span className="speedo-unit">KM/H</span>
+              </div>
+              <div className="speedo-footer">
+                <span className="gear-badge">
+                  <KeyRound size={10} /> {hud.gearLabel}
+                </span>
+                {hud.isDrifting && <span className="drift-badge">DRIFT</span>}
+                {!hud.isDrifting && hud.isHandbraking && <span className="brake-badge">BRAKE</span>}
+              </div>
             </div>
-            <div className="speedo-footer">
-              <span className="gear-badge">
-                <KeyRound size={10} /> {hud.gearLabel}
-              </span>
-              {hud.isDrifting && <span className="drift-badge">DRIFT</span>}
-              {!hud.isDrifting && hud.isHandbraking && <span className="brake-badge">BRAKE</span>}
-            </div>
-          </div>
           )}
         </div>
       )}
