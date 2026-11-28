@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
+import {
+  applyBumpBonePose,
+  BumpStepResult,
+  NpcBumpEvent,
+  NpcBumpState,
+  NpcSolidCollider,
+  pickBumpLine,
+  PlayerMotionSnapshot,
+} from '../npcs/npcBump';
 import { Officer, OfficerFactory } from './officers';
 import { Lane, offsetPolyline, TrafficNetwork } from './TrafficNetwork';
 
@@ -24,6 +33,8 @@ export class FootPatrol {
   private speed = 0;
   private readonly cruise: number;
   private readonly groundY = [0, 0];
+  private readonly bumps: [NpcBumpState, NpcBumpState] = [new NpcBumpState(), new NpcBumpState()];
+  private readonly colliders: [NpcSolidCollider, NpcSolidCollider];
   private groundTimer = 0;
   /** animation time not yet applied to the mixers (far officers are animated every 4th frame) */
   private mixerDebt = 0;
@@ -45,7 +56,12 @@ export class FootPatrol {
     this.extend();
     const [x, z, dx, dz] = this.sample(this.s);
     this.yaw = Math.atan2(dx, dz);
-    this.place(x, z, dx, dz);
+    for (const o of this.officers) o.root.rotation.order = 'YXZ';
+    this.colliders = [
+      new NpcSolidCollider(physics, x, 0, z),
+      new NpcSolidCollider(physics, x, 0, z),
+    ];
+    this.place(0, x, z, dx, dz, null);
   }
 
   public get roots(): THREE.Object3D[] {
@@ -149,20 +165,26 @@ export class FootPatrol {
     return [ax + (bx - ax) * t, az + (bz - az) * t, (bx - ax) / seg, (bz - az) / seg];
   }
 
-  /** dt in seconds; player position to wait for */
-  public update(dt: number, player: THREE.Vector3 | null): void {
+  /** dt in seconds; player position/motion for yielding and 360° solid bumping */
+  public update(
+    dt: number,
+    player: THREE.Vector3 | null,
+    playerMotion?: PlayerMotionSnapshot | null,
+    onBump?: (ev: NpcBumpEvent) => void
+  ): void {
     this.extend();
     const [x, z] = this.sample(this.s);
-    // someone right in front (the player): stop and wait
-    let target = this.cruise;
-    if (player) {
+    const anyStaggered = this.bumps[0].isStaggered || this.bumps[1].isStaggered;
+    // someone right in front (the player) or an officer was just bumped: stop and wait
+    let target = anyStaggered ? 0 : this.cruise;
+    if (player && !anyStaggered) {
       const rx = player.x - x, rz = player.z - z;
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
       const along = rx * fx + rz * fz;
       const side = Math.abs(rx * fz - rz * fx);
       if (along > 0 && along < 2.2 && side < 1.6) target = 0;
     }
-    this.speed += Math.max(-2.5 * dt, Math.min(1.2 * dt, target - this.speed));
+    this.speed += Math.max(-3.5 * dt, Math.min(1.2 * dt, target - this.speed));
     this.s += this.speed * dt;
     // look a step ahead for the heading, turn at a human rate
     const [nx, nz, dx, dz] = this.sample(this.s);
@@ -171,19 +193,24 @@ export class FootPatrol {
     let d = want - this.yaw;
     while (d > Math.PI) d -= Math.PI * 2;
     while (d < -Math.PI) d += Math.PI * 2;
-    this.yaw += Math.max(-2.8 * dt, Math.min(2.8 * dt, d));
-    this.place(nx, nz, dx, dz);
+    if (!anyStaggered) {
+      this.yaw += Math.max(-2.8 * dt, Math.min(2.8 * dt, d));
+    }
+    const bumpResults = this.place(dt, nx, nz, dx, dz, playerMotion ?? null, onBump);
     // far from the player (a few pixels tall at most) the skeletons only advance every 4th frame,
     // with the summed time, so the animation clock stays exactly the same
     this.mixerDebt += dt;
-    const far = player !== null && Math.hypot(player.x - nx, player.z - nz) > 90;
+    const far = !anyStaggered && player !== null && Math.hypot(player.x - nx, player.z - nz) > 90;
     if (!far || ++this.mixerFrame % 4 === 0) {
       const step = this.mixerDebt;
       this.mixerDebt = 0;
-      for (const o of this.officers) {
-        OfficerFactory.setGait(o, this.speed);
+      this.officers.forEach((o, i) => {
+        const br = bumpResults[i];
+        const gait = br.staggered ? br.gaitSpeed : anyStaggered ? 0 : this.speed;
+        OfficerFactory.setGait(o, gait);
         o.mixer.update(step);
-      }
+        applyBumpBonePose(o.bones, br.bonePose);
+      });
     }
     // keep feet on the pavement (kerbs are raised a little)
     this.groundTimer -= dt;
@@ -197,19 +224,40 @@ export class FootPatrol {
     }
   }
 
-  private place(x: number, z: number, dx: number, dz: number): void {
+  private place(
+    dt: number,
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    playerMotion: PlayerMotionSnapshot | null,
+    onBump?: (ev: NpcBumpEvent) => void
+  ): BumpStepResult[] {
     // right of the walking direction = away from the road
     const rx = -dz, rz = dx;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const spots: Array<[number, number]> = [[-PAIR_SPACING / 2, 0.1], [PAIR_SPACING / 2, -0.15]];
+    const results: BumpStepResult[] = [];
     this.officers.forEach((o, i) => {
       const [side, along] = spots[i];
-      o.root.position.set(x + rx * side + fx * along, this.groundY[i], z + rz * side + fz * along);
-      o.root.rotation.y = this.yaw;
+      const baseX = x + rx * side + fx * along;
+      const baseZ = z + rz * side + fz * along;
+      const res = this.bumps[i].step(dt, baseX, baseZ, this.groundY[i], this.yaw, playerMotion);
+      results.push(res);
+      // Keep root upright so feet stay planted and step naturally — recoil is applied to spine/arms/head bones
+      o.root.position.set(res.x, this.groundY[i], res.z);
+      o.root.rotation.order = 'YXZ';
+      o.root.rotation.set(0, res.yaw, 0);
+      this.colliders[i].sync(res.x, this.groundY[i], res.z, true);
+      if (res.bumped && onBump) {
+        onBump({ speaker: 'POLIZEI', line: pickBumpLine(this.rng), strength: res.strength });
+      }
     });
+    return results;
   }
 
   public dispose(): void {
+    for (const c of this.colliders) c.dispose();
     for (const o of this.officers) {
       o.mixer.stopAllAction();
       o.root.traverse((obj) => {

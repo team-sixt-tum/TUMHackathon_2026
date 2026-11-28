@@ -288,10 +288,6 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* TOP LEFT: logo + one status line */}
       <div className="hud-top-left fx-top-left">
-        <div className="fx-brand">
-          <span className="fx-logo">SIXT</span>
-
-        </div>
         <button
           type="button"
           className={`fx-status ${mcpStatus.tone}`}
@@ -472,7 +468,7 @@ export const Hud: React.FC<HudProps> = ({
       </div>
 
       {/* BOTTOM CENTER: minimal car card */}
-      {hud.mode === 'character' && hud.nearbyVehicle && (
+      {hud.mode === 'character' && hud.nearbyVehicle && !hud.stickerWheelOpen && (
         <div className="fx-car-card">
           <div className="fx-car-main">
             <div className="fx-car-name">

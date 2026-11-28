@@ -208,7 +208,9 @@ export function buildMarkings(
   junctions: Map<string, Junction>,
   play: Box,
   /** no lane arrows here (e.g. the SIXT station, where cars park in the kerb lane) */
-  noArrows?: { x: number; z: number; r: number }
+  noArrows?: { x: number; z: number; r: number },
+  /** optional predicate for areas covered by perimeter buildings / border sidewalks */
+  exclude?: (x: number, z: number) => boolean
 ): THREE.Mesh {
   const marks = new Flat(1);
   const white = new THREE.Color('#f7f7f2');
@@ -380,7 +382,7 @@ export function buildMarkings(
   const arrowFits = (x: number, z: number, ri: number, dx: number, dz: number) => {
     for (const t of [-2.2, 0, 2.2]) {
       const px = x + dx * t, pz = z + dz * t;
-      if (blocked(px, pz, ri, dx, dz, true, -0.6) || inJunctionCore(px, pz)) return false;
+      if ((exclude && exclude(px, pz)) || blocked(px, pz, ri, dx, dz, true, -0.6) || inJunctionCore(px, pz)) return false;
     }
     // a converging / diverging carriageway close by makes the arrow look skewed: leave it out
     const bucket = grid.get(cKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? [];
@@ -418,7 +420,13 @@ export function buildMarkings(
       const s = Math.min(L, k * STEP);
       const pt = pointAt(p, cum, s);
       const cx = pt.x - pt.dz * off, cz = pt.z + pt.dx * off;
-      ok[k] = inBox(pt.x, pt.z, markBox) && !blocked(cx, cz, ri, pt.dx, pt.dz, anyOther, margin) && !inJunctionCore(cx, cz) ? 1 : 0;
+      ok[k] =
+        inBox(pt.x, pt.z, markBox) &&
+        !(exclude && exclude(cx, cz)) &&
+        !blocked(cx, cz, ri, pt.dx, pt.dz, anyOther, margin) &&
+        !inJunctionCore(cx, cz)
+          ? 1
+          : 0;
     }
     const allowed = (s0: number, s1: number) => {
       for (let k = Math.floor(s0 / STEP); k <= Math.min(n, Math.ceil(s1 / STEP)); k++) if (!ok[k]) return false;
@@ -691,6 +699,7 @@ export function buildMarkings(
       const acrossD = Math.abs(ex * -cw.oz + ez * cw.ox);
       return alongD < 3.5 && acrossD < (hw + myHw) * 0.95;
     })) continue;
+    if (exclude && exclude(cw.x, cw.z)) continue;
     if (ri >= 0 && blocked(cw.x, cw.z, ri, cw.ox, cw.oz, false, 0.4)) continue;
     crosswalks.push([cw.x, cw.z, myHw]);
 
@@ -724,7 +733,7 @@ export function buildMarkings(
       .replace('#include <common>', 'varying float vMarkDist;\n#include <common>')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(45.0, 120.0, vMarkDist);');
   };
-  return marks.mesh(mat, 6, 0.022);
+  return marks.mesh(mat, 7, 0.022);
 }
 
 /* ================================================================ 3D primitives for signals */
@@ -1009,52 +1018,6 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
     g.add(m);
   }
   if (litGeo.n) g.add(new THREE.Mesh(litGeo.build(), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })));
-
-  // ---------------------------------------------------------------- map-edge barriers
-  const barriers: Array<{ x: number; z: number; yaw: number }> = [];
-  const unit = 2.4;
-  for (const r of o.roads) {
-    if (r.c > 3) continue;
-    for (let i = 0; i < r.p.length - 2; i += 2) {
-      const ax = r.p[i], az = r.p[i + 1], bx = r.p[i + 2], bz = r.p[i + 3];
-      const ain = inBox(ax, az, o.play);
-      if (ain === inBox(bx, bz, o.play)) continue;
-      let lo = 0, hi = 1;
-      for (let k = 0; k < 20; k++) {
-        const mid = (lo + hi) / 2;
-        if (inBox(ax + (bx - ax) * mid, az + (bz - az) * mid, o.play) === ain) lo = mid; else hi = mid;
-      }
-      const l = Math.hypot(bx - ax, bz - az) || 1, t = ain ? lo : hi;
-      const cx = ax + (bx - ax) * t, cz = az + (bz - az) * t;
-      const nx = -(bz - az) / l, nz = (bx - ax) / l;
-      const count = Math.max(1, Math.ceil((r.w + 1.2) / unit));
-      for (let k = 0; k < count; k++) {
-        const off = (k - (count - 1) / 2) * unit;
-        barriers.push({ x: cx + nx * off, z: cz + nz * off, yaw: Math.atan2(nx, nz) });
-      }
-    }
-  }
-  if (barriers.length) {
-    const stripe = document.createElement('canvas');
-    stripe.width = 256; stripe.height = 32;
-    const sctx = stripe.getContext('2d')!;
-    sctx.fillStyle = '#f4f4f0'; sctx.fillRect(0, 0, 256, 32);
-    sctx.fillStyle = '#d7261e';
-    for (let x = -32; x < 256; x += 48) {
-      sctx.beginPath(); sctx.moveTo(x, 32); sctx.lineTo(x + 24, 0); sctx.lineTo(x + 48, 0); sctx.lineTo(x + 24, 32); sctx.fill();
-    }
-    const tex = new THREE.CanvasTexture(stripe);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const boards = new THREE.InstancedMesh(new THREE.BoxGeometry(unit - 0.1, 0.32, 0.06).translate(0, 0.95, 0), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }), barriers.length);
-    const legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 1, 0.5).translate(-unit / 2 + 0.15, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#d7261e', roughness: 0.6 }), barriers.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-    barriers.forEach((b, i) => {
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, b.yaw - Math.PI / 2);
-      m.compose(v.set(b.x, 0, b.z), q, one);
-      boards.setMatrixAt(i, m); legs.setMatrixAt(i, m);
-    });
-    for (const im of [boards, legs]) { im.castShadow = true; im.frustumCulled = false; g.add(im); }
-  }
 
   return g;
 }

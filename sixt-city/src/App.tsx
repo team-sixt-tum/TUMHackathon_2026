@@ -36,6 +36,7 @@ const INITIAL_HUD: HudSnapshot = {
   stickerWheelOpen: false,
   stickerWheelSelected: 0,
   stickerTargetLabel: null,
+  stickerFits: null,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -164,8 +165,8 @@ export const App: React.FC = () => {
   }, [finishSeq]);
   useEffect(() => () => finishTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  // "Book another car": the booked car stays behind, the player starts over in a different
-  // fleet car somewhere else on the map
+  // "Book another car": the booked car stays behind, the player starts over on foot at
+  // a random spot in the SIXT car park
   const handleBookAnother = useCallback(() => {
     setBookingSuccess(null);
     engineRef.current?.bookAnotherCar();
@@ -310,6 +311,7 @@ export const App: React.FC = () => {
         <StickerWheel
           selected={hud.stickerWheelSelected}
           targetLabel={hud.stickerTargetLabel}
+          fits={hud.stickerFits}
         />
       )}
 

@@ -4,74 +4,68 @@ import { STICKER_CATALOG } from '../config/stickerConfig';
 interface StickerWheelProps {
   /** Highlighted sticker index in STICKER_CATALOG */
   selected: number;
-  /** Human-readable name of the surface currently targeted (e.g. "Hauswand", "BMW M4 Competition") */
+  /** Name of the surface the laser points at (e.g. "Hauswand", "BMW M4 Competition") */
   targetLabel: string | null;
+  /** false: the sticker does not fit where the laser points (red), null: nothing analysed yet */
+  fits: boolean | null;
 }
 
-/** Distance of the slot centres from the wheel centre (px) — slightly wider than radio wheel to fit 15 stickers cleanly */
-const RADIUS = 232;
+/** stickers shown left and right of the selected one in the bottom bar */
+const SIDE = 3;
 
 /**
- * On-foot sticker wheel (K). Styled just like the in-car RadioWheel:
- * arrow keys step around the circle, Enter sticks the highlighted sticker onto the surface in front
- * of the character, and K / Esc closes it.
+ * On-foot sticker menu (K). The screen centre stays free: a crosshair marks where the invisible aim ray from the
+ * character's eyes points, and the 3D preview of the sticker sits right there on the surface.
+ * Mouse / WASD turn and walk as usual, the preview follows. Arrow keys pick the sticker,
+ * Enter sticks it, K / Esc closes the menu.
  */
-export const StickerWheel: React.FC<StickerWheelProps> = ({ selected, targetLabel }) => {
+export const StickerWheel: React.FC<StickerWheelProps> = ({ selected, targetLabel, fits }) => {
   const count = STICKER_CATALOG.length;
   if (count === 0) return null;
-
-  const place = (pos: number) => {
-    // start at the top (-pi/2) and go clockwise
-    const angle = -Math.PI / 2 + (pos / count) * Math.PI * 2;
-    return `translate(${Math.cos(angle) * RADIUS}px, ${Math.sin(angle) * RADIUS}px) translate(-50%, -50%)`;
-  };
-
   const current = STICKER_CATALOG[selected] ?? STICKER_CATALOG[0];
+  const bad = fits === false;
+
+  const strip: Array<{ index: number; offset: number }> = [];
+  for (let o = -SIDE; o <= SIDE; o++) strip.push({ index: (((selected + o) % count) + count) % count, offset: o });
 
   return (
-    <div className="radio-wheel-backdrop sticker-wheel-backdrop" role="dialog" aria-label="Sticker auswählen">
-      <div className="radio-wheel sticker-wheel">
-        <div className="radio-wheel-ring sticker-wheel-ring" />
+    <div className="sticker-aim" role="dialog" aria-label="Sticker auswählen">
+      <div className={`sticker-crosshair${bad ? ' bad' : ''}`} />
 
-        {STICKER_CATALOG.map((sticker, i) => {
-          const isSelected = i === selected;
-          return (
-            <div
-              key={sticker.id}
-              className={`radio-slot sticker-slot${isSelected ? ' selected' : ''}`}
-              style={{ transform: place(i) }}
-              title={sticker.title}
-            >
-              <img
-                className="sticker-slot-img"
-                src={sticker.url}
-                alt={sticker.title}
-                draggable={false}
-              />
-            </div>
-          );
-        })}
-
-        <div className="radio-wheel-center sticker-wheel-center">
-          <div className="sticker-wheel-preview-wrap">
-            <img
-              className="sticker-wheel-preview"
-              src={current.url}
-              alt={current.title}
-              draggable={false}
-            />
-          </div>
-          <div className="radio-wheel-label">
+      <div className="sticker-bar">
+        <div className="sticker-bar-strip">
+          {strip.map(({ index, offset }) => {
+            const sticker = STICKER_CATALOG[index];
+            return (
+              <div
+                key={`${offset}`}
+                className={`sticker-bar-slot${offset === 0 ? ' selected' : ''}`}
+                style={{ opacity: offset === 0 ? 1 : Math.max(0.25, 0.85 - Math.abs(offset) * 0.18) }}
+                title={sticker.title}
+              >
+                <img src={sticker.url} alt={sticker.title} draggable={false} />
+              </div>
+            );
+          })}
+        </div>
+        <div className="sticker-bar-info">
+          <span className="sticker-bar-count">
             SIXT STICKER · {selected + 1}/{count}
-          </div>
-          <div className="radio-wheel-title">{current.title}</div>
-          <div className="radio-wheel-artist">
-            {targetLabel ? `Ziel: ${targetLabel}` : current.tagline}
-          </div>
-          <div className="radio-wheel-hint">
-            <kbd>←</kbd>
-            <kbd>→</kbd> Wählen · <kbd>Enter</kbd> Kleben · <kbd>K</kbd> Zu
-          </div>
+          </span>
+          <span className="sticker-bar-title">{current.title}</span>
+          <span className={`sticker-bar-target${bad ? ' bad' : ''}`}>
+            {targetLabel
+              ? bad
+                ? targetLabel.includes('zu weit') || targetLabel === 'Kein Ziel'
+                  ? targetLabel
+                  : `${targetLabel}: kein Platz, woanders hinzielen`
+                : `Ziel: ${targetLabel}`
+              : 'Auf eine Fläche zielen'}
+          </span>
+        </div>
+        <div className="sticker-bar-hint">
+          <kbd>Maus</kbd> zielen · <kbd>←</kbd>
+          <kbd>→</kbd> Sticker · <kbd>Enter</kbd> Kleben · <kbd>K</kbd> Zu
         </div>
       </div>
     </div>

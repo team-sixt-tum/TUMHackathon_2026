@@ -195,6 +195,12 @@ export interface HudToast {
   text: string;
 }
 
+export interface HudNpcSpeech {
+  id: number;
+  speaker: 'POLIZEI' | 'PEDESTRIAN';
+  text: string;
+}
+
 export interface HudSnapshot {
   ready: boolean;
   mode: ControlMode;
@@ -208,6 +214,8 @@ export interface HudSnapshot {
   isSprinting: boolean;
   /** Short notification (rescue, hints); id changes for every new toast */
   toast: HudToast | null;
+  /** Live GTA-style bark when the player bumps into an NPC or police officer */
+  npcSpeech?: HudNpcSpeech | null;
   /** Black screen fade during roadside rescue */
   fade: boolean;
   /** active car totalled: wasted screen, Enter = SIXT Insurance */
@@ -227,6 +235,8 @@ export interface HudSnapshot {
   stickerWheelSelected: number;
   /** Surface currently targeted for sticker placement (e.g. "Hauswand", "BMW M4 Competition") */
   stickerTargetLabel: string | null;
+  /** false: the sticker does not fit where the laser points (null: wheel closed) */
+  stickerFits: boolean | null;
   playerX: number;
   playerZ: number;
   playerYaw: number;

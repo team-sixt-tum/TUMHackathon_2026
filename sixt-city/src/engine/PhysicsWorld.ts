@@ -149,7 +149,7 @@ export class PhysicsWorld {
     pts.length = 0;
     let sig = '';
     this.world.bodies.forEach((b) => {
-      if (!(b.isDynamic() || (b.isKinematic() && this.restIgnore.has(b.handle)))) return;
+      if (!(b.isDynamic() || (b.isKinematic() && this.streamBodies.has(b.handle)))) return;
       const t = b.translation();
       pts.push(t.x, t.z);
       sig += `${Math.floor(t.x / 16)},${Math.floor(t.z / 16)};`;
@@ -256,22 +256,36 @@ export class PhysicsWorld {
    */
   /** skip the world step while everything sleeps (debug switch for A/B measurements) */
   public restSkip = true;
-  /** kinematic bodies that never push anything (the player character): they may move during a skip */
+  /** kinematic bodies that never push anything (the player character, solid NPCs): they may move during a skip */
   private readonly restIgnore = new Set<number>();
+  /** subset of restIgnore bodies that should stream nearby static colliders (only the player) */
+  private readonly streamBodies = new Set<number>();
+  /** set when a collider is added, toggled, or moved outside a full world.step() so queryPipeline refreshes */
+  private queryDirty = true;
 
-  public ignoreForRest(body: RAPIER.RigidBody): void {
+  public ignoreForRest(body: RAPIER.RigidBody, streamNearbyStatics = true): void {
     this.restIgnore.add(body.handle);
+    if (streamNearbyStatics) this.streamBodies.add(body.handle);
+  }
+
+  public markQueryDirty(): void {
+    this.queryDirty = true;
   }
 
   public step(): void {
     const streamed = this.updateStreaming();
     if (this.restSkip && !streamed && this.isAtRest()) {
-      this.moveKinematicBodies();
+      const moved = this.moveKinematicBodies();
+      if (moved || this.queryDirty) {
+        this.world.queryPipeline.update(this.world.colliders);
+        this.queryDirty = false;
+      }
       this.skippedSteps++;
       return;
     }
     const t0 = performance.now();
     this.world.step();
+    this.queryDirty = false;
     this.stepMs += performance.now() - t0;
     this.stepCount++;
     for (let i = 0; i < this.dynamicProps.length; i++) {
@@ -315,7 +329,7 @@ export class PhysicsWorld {
   }
 
   /** What world.step does for kinematic bodies: jump to the pose set via setNextKinematic* */
-  private moveKinematicBodies(): void {
+  private moveKinematicBodies(): boolean {
     let moved = false;
     this.world.bodies.forEach((b) => {
       if (!b.isKinematic()) return;
@@ -334,6 +348,7 @@ export class PhysicsWorld {
     });
     // the character controller reads its collider pose: keep colliders in sync with the bodies
     if (moved) this.world.propagateModifiedBodyPositionsToColliders();
+    return moved;
   }
 
   /** Cast a ray solely against static world geometry (buildings, walls, ground) */

@@ -11,6 +11,7 @@ import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
 import { StickerSystem } from '../stickers/StickerSystem';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
+import { getBumpLineIndex, NpcBumpEvent, PlayerMotionSnapshot } from '../npcs/npcBump';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
@@ -78,6 +79,7 @@ export class GameEngine {
   // Notifications & roadside rescue
   private toast: (HudToast & { expiresAt: number }) | null = null;
   private toastSeq = 0;
+  private lastBumpSpeechAt = -10;
   private fade = false;
   /** active car totalled: "wasted" screen until Enter (SIXT Insurance) */
   private wasted = false;
@@ -109,6 +111,7 @@ export class GameEngine {
   private stickerWheelOpen = false;
   private stickerWheelSelected = 0;
   private stickerTargetLabel: string | null = null;
+  private stickerFits: boolean | null = null;
   private debugMode = false;
   private pausedForMenu = false;
   private ready = false;
@@ -308,8 +311,27 @@ export class GameEngine {
       const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
       return car ? car.getPosition(policePlayerPos) : this.character.getPosition(policePlayerPos);
     };
+    const playerMotionPos = new THREE.Vector3();
+    const playerMotionSnapshot: PlayerMotionSnapshot = { x: 0, y: 0, z: 0, vx: 0, vz: 0, onFoot: false };
+    const getPlayerMotion = (): PlayerMotionSnapshot => {
+      const onFoot = this.mode === 'character' && !this.wasted && !this.pausedForMenu;
+      const pos = this.character.getPosition(playerMotionPos);
+      const vel = this.character.getDesiredVelocity();
+      playerMotionSnapshot.x = pos.x;
+      playerMotionSnapshot.y = pos.y;
+      playerMotionSnapshot.z = pos.z;
+      playerMotionSnapshot.vx = onFoot ? vel.x : 0;
+      playerMotionSnapshot.vz = onFoot ? vel.z : 0;
+      playerMotionSnapshot.onFoot = onFoot;
+      return playerMotionSnapshot;
+    };
+    const onNpcBump = (ev: NpcBumpEvent) => this.handleNpcBump(ev);
     this.police?.setPlayerSource(getPlayerPos);
+    this.police?.setPlayerMotionSource(getPlayerMotion);
+    this.police?.setOnBump(onNpcBump);
     this.npcs?.setPlayerSource(getPlayerPos);
+    this.npcs?.setPlayerMotionSource(getPlayerMotion);
+    this.npcs?.setOnBump(onNpcBump);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
     this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
     this.cabinLight.castShadow = false;
@@ -330,9 +352,7 @@ export class GameEngine {
 
     // Place decorative SIXT stickers on curated Munich house facades and selected fleet cars
     this.stickerSystem = new StickerSystem(this.rendererManager.scene, this.gameMap.group);
-    const houseSpots = this.gameMap.getStickerWallSpots?.() ?? [];
-    this.stickerSystem.placeMapHouseStickers(houseSpots);
-    this.stickerSystem.placeFleetCarStickers(this.vehicleManager.vehicles);
+    // no stickers at start: they only get into the world when the player places them (K wheel)
     finalizeFraction = 0.6;
     updateProgress('Compiling shaders & staging scene');
     await new Promise((r) => setTimeout(r, 0));
@@ -377,6 +397,16 @@ export class GameEngine {
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
+      getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
+      stickerWhyNot: () => this.stickerSystem?.debugWhyNot(this.rendererManager.camera) ?? [],
+      stickerAimAt: (from: [number, number, number], to: [number, number, number]) =>
+        this.stickerSystem?.debugAimAt(
+          new THREE.Vector3(...from),
+          new THREE.Vector3(...to),
+          this.stickerWheelSelected,
+          this.character.getPosition(this.tempPlayerPos),
+          this.vehicleManager.vehicles
+        ) ?? null,
       setStickerWheelOpen: (open: boolean) => this.setStickerWheelOpen(open),
       placeSelectedSticker: () => this.placeSelectedSticker(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
@@ -390,6 +420,7 @@ export class GameEngine {
       introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
+      bookAnotherCar: () => this.bookAnotherCar(),
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
       getLastImpact: () => this.lastImpact,
@@ -626,6 +657,10 @@ export class GameEngine {
         this.physics.updateStreaming();
 
         if (this.mode === 'character') {
+          if (this.stickerWheelOpen) {
+            const cy = this.cameraController.getYaw();
+            this.character.aimYaw = Math.atan2(-Math.sin(cy), -Math.cos(cy));
+          }
           this.character.stepPhysics(fixedDt, this.input, this.cameraController.getYaw());
         }
         this.vehicleManager.stepPhysics(fixedDt, this.input);
@@ -669,6 +704,7 @@ export class GameEngine {
           this.character.getYaw(),
           this.vehicleManager.vehicles
         );
+        this.stickerFits = this.stickerSystem.planFits();
       }
       this.updateDrivingFeedback(frameDt);
       if (this.upsell) {
@@ -851,8 +887,12 @@ export class GameEngine {
     if (open && this.mode !== 'character') return;
     this.stickerWheelOpen = open;
     this.input.setSuppressedKeys(this.radioWheelOpen || this.stickerWheelOpen ? RADIO_WHEEL_KEYS : []);
+    // aim like in GTA: camera over the shoulder, body turns with the view, laser from the eyes
+    this.cameraController.setAimMode(open);
+    if (!open) this.character.aimYaw = null;
     if (!open) {
       this.stickerTargetLabel = null;
+      this.stickerFits = null;
     }
     this.publishHudSnapshot(true);
   }
@@ -883,8 +923,9 @@ export class GameEngine {
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('Enter')) {
-      this.placeSelectedSticker();
-      this.setStickerWheelOpen(false);
+      // no spot where the sticker lies flat (red preview): keep the wheel open and say so
+      if (this.placeSelectedSticker()) this.setStickerWheelOpen(false);
+      else this.showToast('Sticker', 'Hier passt er nicht drauf. Ziel auf eine andere Stelle.', 1.8);
     } else if (this.input.consumePress('Escape')) {
       this.setStickerWheelOpen(false);
     }
@@ -1005,6 +1046,7 @@ export class GameEngine {
       stickerWheelOpen: false,
       stickerWheelSelected: 0,
       stickerTargetLabel: null,
+      stickerFits: null,
       upsell: null,
     };
   }
@@ -1160,71 +1202,52 @@ export class GameEngine {
   }
 
   /**
-   * After the booking finale: the booked car stays behind and the player starts over in a
-   * different fleet car, parked on a road somewhere else on the map.
+   * After the booking finale: the booked car stays behind and the player starts over on foot
+   * at a random spot in the SIXT car park, next to the fleet cars.
    */
   public bookAnotherCar(): void {
-    const booked = this.driveOffCutscene?.getVehicle() ?? this.vehicleManager.getActiveVehicle();
     this.stopDriveOffCutscene(false);
-
-    const usable = this.vehicleManager.vehicles.filter((v) => !v.config.isPolice && !v.damage.isWrecked());
-    const others = usable.filter((v) => v !== booked);
-    const pool = others.length > 0 ? others : usable;
-    const next = pool[Math.floor(Math.random() * pool.length)];
-    if (!next) {
-      this.setPausedForMenu(false);
-      return;
+    if (this.mode === 'vehicle') {
+      this.setRadioWheelOpen(false);
+      this.vehicleManager.exitActiveVehicle();
+      this.upsell?.setVehicle(null);
+      this.mode = 'character';
     }
 
-    const from = booked ? booked.getPosition(new THREE.Vector3()) : this.character.getPosition(new THREE.Vector3());
-    const spot = this.pickFreshRoadSpot(from, next);
-    if (this.mode === 'vehicle') this.vehicleManager.exitActiveVehicle();
-    if (spot) {
-      next.teleportTo(spot.x, next.config.spawnPosition[1] + 0.3, spot.z, spot.yaw);
-      // the camera and the HUD read the interpolated pose: bring it to the new place right away
-      next.updateVisuals(1);
-    }
-    this.enterVehicle(next);
+    const spot = this.pickCarParkSpot();
+    this.character.placeAt(spot.x, spot.z, spot.yaw);
+    this.cameraController.onModeChanged('character', null);
     this.rescueTimer = 0;
     this.fade = false;
-    const pos = next.getPosition(new THREE.Vector3());
-    this.vehicleManager.updateLod(pos);
+    this.vehicleManager.updateLod(this.character.getPosition(new THREE.Vector3()));
     this.setPausedForMenu(false);
-    this.showToast('NEXT BOOKING', `${next.config.displayName} · ${this.gameMap.getLocationName(pos.x, pos.z)}`, 4);
+    this.publishHudSnapshot(true);
+    this.showToast('NEXT BOOKING', `Pick your next SIXT · ${this.gameMap.getLocationName(spot.x, spot.z)}`, 4);
   }
 
-  /** A kerb-side lane position on a random road, well away from `from` and clear of other cars */
-  private pickFreshRoadSpot(from: THREE.Vector3, self: VehicleController): SpawnPose | null {
-    const roads = this.gameMap.getTrafficRoads?.(70) ?? [];
-    if (roads.length === 0) return null;
-    const main = roads.filter((r) => r.c >= 2);
+  /**
+   * A random standing spot in the SIXT car park: on the lane side of a random parking bay,
+   * facing that bay, clear of every car (wherever the fleet stands right now).
+   */
+  private pickCarParkSpot(): SpawnPose {
+    const bays = this.gameMap.vehicleSpawns;
+    if (bays.length === 0) return this.gameMap.playerSpawn;
     const tmp = new THREE.Vector3();
-    const cars = this.vehicleManager.vehicles.filter((v) => v !== self).map((v) => v.getPosition(tmp).clone());
-    for (let attempt = 0; attempt < 400; attempt++) {
-      // the distance demand relaxes if the map turns out to be too small for it
-      const minDist = attempt < 200 ? 260 : attempt < 320 ? 140 : 60;
-      const list = main.length > 0 && attempt < 300 ? main : roads;
-      const road = list[Math.floor(Math.random() * list.length)];
-      const seg = Math.floor(Math.random() * (road.p.length / 2 - 1)) * 2;
-      const ax = road.p[seg];
-      const az = road.p[seg + 1];
-      const dx = road.p[seg + 2] - ax;
-      const dz = road.p[seg + 3] - az;
-      const len = Math.hypot(dx, dz);
-      if (len < 12) continue;
-      const t = 0.3 + Math.random() * 0.4;
-      const fx = dx / len;
-      const fz = dz / len;
-      // right-hand lane in drive direction
-      const side = Math.min(road.w * 0.22, 3);
-      const x = ax + dx * t - fz * side;
-      const z = az + dz * t + fx * side;
-      if (Math.hypot(x - from.x, z - from.z) < minDist) continue;
-      if (!this.gameMap.isOnRoadSurface(x, z) || this.gameMap.isInWater(x, 0, z)) continue;
-      if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 9)) continue;
-      return { x, z, yaw: Math.atan2(fx, fz) };
+    const cars = this.vehicleManager.vehicles.map((v) => v.getPosition(tmp).clone());
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const bay = bays[Math.floor(Math.random() * bays.length)];
+      const fx = Math.sin(bay.yaw);
+      const fz = Math.cos(bay.yaw);
+      // bays hug the kerb on the car's right: the open lane is on its left (fz, -fx)
+      const side = 2.6 + Math.random() * 1.2;
+      const along = (Math.random() - 0.5) * 5;
+      const x = bay.x + fz * side + fx * along;
+      const z = bay.z - fx * side + fz * along;
+      if (this.gameMap.isInWater(x, 0, z)) continue;
+      if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 2.6)) continue;
+      return { x, z, yaw: Math.atan2(bay.x - x, bay.z - z) };
     }
-    return null;
+    return this.gameMap.playerSpawn;
   }
 
   /** Opening cutscene: the engine stays paused while a scripted camera films the seated player */
@@ -1781,6 +1804,22 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
+  /** Player bumped into a solid pedestrian or foot police officer */
+  private handleNpcBump(ev: NpcBumpEvent): void {
+    if (this.wasted || this.pausedForMenu || this.disposed) return;
+    this.audio.thud(1.3 + ev.strength * 0.8);
+
+    // Play pre-recorded ultra-realistic human voice clip (audio-only, no subtitle; never talks over CARa)
+    if (
+      !this.audio.isMuted() &&
+      !this.caraCallActive &&
+      this.elapsedTime - this.lastBumpSpeechAt >= 0.75
+    ) {
+      this.lastBumpSpeechAt = this.elapsedTime;
+      this.audio.playNpcBumpVoice(ev.speaker, getBumpLineIndex(ev.line));
+    }
+  }
+
   private buildHudSnapshot(): HudSnapshot {
     const activeVehicle = this.vehicleManager.getActiveVehicle();
     let px = 0;
@@ -1859,6 +1898,7 @@ export class GameEngine {
       stickerWheelOpen: this.stickerWheelOpen,
       stickerWheelSelected: this.stickerWheelSelected,
       stickerTargetLabel: this.stickerTargetLabel,
+      stickerFits: this.stickerFits,
       upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
     };
   }

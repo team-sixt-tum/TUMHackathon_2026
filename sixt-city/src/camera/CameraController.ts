@@ -23,6 +23,9 @@ export class CameraController {
   private cockpitLookYaw = 0;
   private cockpitLookPitch = -0.07;
   private timeSinceMouseMove = 5;
+  /** over-the-shoulder aim (sticker laser): 0 = normal chase, 1 = shoulder */
+  private aimTarget = 0;
+  private aimBlend = 0;
   private perspective: CameraPerspective = 'chase';
 
   private readonly currentPos = new THREE.Vector3(10, 4.5, -50);
@@ -130,6 +133,11 @@ export class CameraController {
     }
   }
 
+  /** Over-the-shoulder view while aiming the sticker laser, so the character never covers the crosshair */
+  public setAimMode(on: boolean): void {
+    this.aimTarget = on ? 1 : 0;
+  }
+
   public getYaw(): number {
     return this.yaw;
   }
@@ -193,16 +201,22 @@ export class CameraController {
     this.yaw -= mouse.x * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch + mouse.y * sens, -0.35, 1.15);
 
-    const distance = 4.6;
-    const pivotY = characterPos.y + 0.72;
-    this.desiredLookAt.set(characterPos.x, pivotY, characterPos.z);
+    this.aimBlend += (this.aimTarget - this.aimBlend) * Math.min(1, 9 * dt);
+    const aim = this.aimBlend;
+    const distance = THREE.MathUtils.lerp(4.6, 2.5, aim);
+    const pivotY = characterPos.y + 0.72 + 0.12 * aim;
+    // camera right is (cos(yaw), -sin(yaw)): aiming shifts the view over the right shoulder
+    const shoulder = 0.62 * aim;
+    const rx = Math.cos(this.yaw) * shoulder;
+    const rz = -Math.sin(this.yaw) * shoulder;
+    this.desiredLookAt.set(characterPos.x + rx, pivotY, characterPos.z + rz);
 
     const horizDist = Math.cos(this.pitch) * distance;
     const vertDist = Math.sin(this.pitch) * distance;
     this.desiredPos.set(
-      characterPos.x + Math.sin(this.yaw) * horizDist,
+      characterPos.x + rx + Math.sin(this.yaw) * horizDist,
       pivotY + vertDist,
-      characterPos.z + Math.cos(this.yaw) * horizDist
+      characterPos.z + rz + Math.cos(this.yaw) * horizDist
     );
 
     this.applyWorldCollisionAvoidance(this.desiredLookAt, this.desiredPos);
@@ -212,7 +226,7 @@ export class CameraController {
     this.currentPos.lerp(this.desiredPos, posLerp);
     this.currentLookAt.lerp(this.desiredLookAt, lookLerp);
 
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 60, Math.min(1, 6 * dt));
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 60 - 8 * aim, Math.min(1, 6 * dt));
   }
 
   private updateVehicleCamera(
