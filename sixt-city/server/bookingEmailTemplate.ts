@@ -39,7 +39,12 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
   const vat = gross - net;
   const displayTotal = gross > 0 ? formatEur(gross, currency) : payload.totalPriceLabel;
 
-  const firstName = (payload.driverName || 'SIXT Gast').trim().split(/\s+/)[0];
+  const recipientDisplayName = (payload.billingName || payload.driverName || 'SIXT Gast').trim();
+  const firstName = recipientDisplayName.split(/\s+/)[0];
+  const allDriverNames = [payload.driverName, ...(payload.additionalDrivers ?? [])]
+    .map((s) => (s || '').trim())
+    .filter(Boolean)
+    .join(', ');
   const pickupDateText = formatDateDe(payload.pickupDate);
   const returnDateText = formatDateDe(payload.returnDate);
   const daysLabel = `${payload.days} ${payload.days === 1 ? 'Tag' : 'Tage'}`;
@@ -115,7 +120,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
       protectionStarsLabel: renderStars(payload.protectionStars ?? 0),
       protectionDeductible: payload.protectionDeductible,
       mileageTitle: payload.mileageTitle || 'Unbegrenzte Kilometer',
-      driverName: payload.driverName,
+      driverName: allDriverNames || payload.driverName,
       driverPhone: payload.driverPhone,
       invoiceRows,
       netLabel: formatEur(net, currency),
@@ -128,7 +133,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
   const textLines = [
     'SIXT RENT A CAR — BUCHUNGSBESTÄTIGUNG & RECHNUNG',
     '================================================',
-    `Hallo ${payload.driverName},`,
+    `Hallo ${recipientDisplayName},`,
     '',
     'vielen Dank für Ihre Buchung bei SIXT! Ihre Reservierung ist bestätigt.',
     'Die vollständige Buchungsbestätigung & Rechnung finden Sie als PDF im Anhang.',
@@ -136,6 +141,8 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
     `Reservierungsnummer: #${payload.reservationCode}`,
     `Rechnungsnummer:     ${invoiceNumber}`,
     `Fahrzeug:            ${payload.vehicleTitle}`,
+    `Fahrer:              ${allDriverNames || payload.driverName}`,
+    ...(payload.billingCompany ? [`Rechnungsempfänger:  ${payload.billingCompany}${payload.billingName ? ` (${payload.billingName})` : ''}`] : []),
     `Abholung:            ${payload.pickupLocation} (${pickupDateText}, 10:00 Uhr)`,
     `Rückgabe:            ${payload.returnLocation || payload.pickupLocation} (${returnDateText}, 10:00 Uhr · ${daysLabel})`,
     `Schutzpaket:         ${payload.protectionName || 'Standard Protection'}`,

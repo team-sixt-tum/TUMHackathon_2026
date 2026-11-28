@@ -1,4 +1,5 @@
 import { McpBookingDraft } from '../types/mcp';
+import { addonIconKey } from './upsellIcons';
 
 /**
  * Road upgrades: SIXT booking options (add-ons, protection packages) and road vouchers that float
@@ -25,7 +26,23 @@ export type UpsellIcon =
   | 'fuel'
   | 'priority'
   | 'terminal'
-  | 'mileage';
+  | 'mileage'
+  | 'tireWindshield'
+  | 'comfort'
+  | 'winterTires'
+  | 'towBar'
+  | 'allWheelDrive'
+  | 'cancel6m'
+  | 'cancelMonthly'
+  | 'evCharging'
+  | 'receiptMail'
+  | 'tollPass'
+  | 'diesel'
+  | 'prepaidFuel'
+  | 'theftProtection'
+  | 'personalAccident'
+  | 'personalBelongings'
+  | 'extraDefault';
 
 export interface UpsellItemDef {
   /** 'addon:CS' | 'pkg:2' (protection tier) | 'voucher:10' */
@@ -69,7 +86,12 @@ interface AddonMeta {
   price: string;
   max: number;
   protection?: boolean;
+  /** False for city-specific extras that should only spawn when a live MCP draft offers them */
+  fallback?: boolean;
 }
+
+/** Deductible / LDW waiver add-on codes already represented by the Insurance Point packages */
+const DEDUCTIBLE_WAIVER_CODES = new Set(['LD', 'V', 'BE', 'BF', 'GF']);
 
 /** Real Munich MCP add-ons (GetAddOns, captured 2026-11-27): used until the live draft arrives */
 const ADDONS: Record<string, AddonMeta> = {
@@ -201,6 +223,150 @@ const ADDONS: Record<string, AddonMeta> = {
     price: '112.05 EUR / one-time',
     max: 1,
   },
+  TG: {
+    title: 'Tire & glass',
+    officialTitle: 'Tire, windshield & windows',
+    description:
+      'Don’t worry about glass or tire damage: whether a stone chip, crack, or an overlooked nail, you are covered throughout your rental.',
+    icon: 'tireWindshield',
+    price: '6.90 EUR / day',
+    max: 1,
+    protection: true,
+  },
+  CM: {
+    title: 'Comfort pack',
+    officialTitle: 'Comfort features',
+    description:
+      'Driver-assist features like parking support and Bluetooth connectivity help you maneuver smoothly and drive with less stress.',
+    icon: 'comfort',
+    price: '7.53 EUR / day',
+    max: 1,
+  },
+  L: {
+    title: 'Winter tires',
+    officialTitle: 'Tires suitable for winter',
+    description:
+      'Improved grip and shorter braking distances in snow and ice conditions with winter-ready tires.',
+    icon: 'winterTires',
+    price: '22.66 EUR / day',
+    max: 1,
+  },
+  TR: {
+    title: 'Tow bar',
+    officialTitle: 'Trailer coupling',
+    description:
+      'Attach trailers or bike racks for road trips, outdoor adventures, or moving larger loads with maximum flexibility.',
+    icon: 'towBar',
+    price: '15.99 EUR / day',
+    max: 1,
+  },
+  '4W': {
+    title: 'All-wheel drive',
+    officialTitle: 'All-wheel drive',
+    description:
+      'Enhanced grip and control: all-wheel drive delivers superior traction and stability in every road condition.',
+    icon: 'allWheelDrive',
+    price: '11.90 EUR / day',
+    max: 1,
+    fallback: false,
+  },
+  S4: {
+    title: '6-mo cancel',
+    officialTitle: 'Cancellation after 6 month',
+    description: 'Flexible cancellation option after 6 months on long-term rentals.',
+    icon: 'cancel6m',
+    price: '4.03 EUR / day',
+    max: 1,
+    fallback: false,
+  },
+  S5: {
+    title: 'Monthly cancel',
+    officialTitle: 'Monthly cancellation',
+    description: 'Flexible monthly cancellation option for your rental.',
+    icon: 'cancelMonthly',
+    price: '2.50 EUR / day',
+    max: 1,
+    fallback: false,
+  },
+  LG: {
+    title: 'EV charging',
+    officialTitle: 'Charging flatrate',
+    description: 'Unlimited fast charging across supported charging stations during your rental.',
+    icon: 'evCharging',
+    price: '15.00 EUR / day',
+    max: 1,
+    fallback: false,
+  },
+  P1: {
+    title: 'Mail receipt',
+    officialTitle: 'Invoice by mail',
+    description: 'Receive a printed copy of your rental invoice directly by postal mail.',
+    icon: 'receiptMail',
+    price: '4.77 EUR / one-time',
+    max: 1,
+    fallback: false,
+  },
+  T1: {
+    title: 'Toll pass',
+    officialTitle: 'Toll pass/Express lane',
+    description:
+      'Travel faster and more conveniently with our electronic toll pass for toll roads and express lanes without stopping.',
+    icon: 'tollPass',
+    price: '15.08 EUR / day',
+    max: 1,
+    fallback: false,
+  },
+  DI: {
+    title: 'Diesel engine',
+    officialTitle: 'Diesel guaranteed',
+    description: 'Strong torque and fewer fuel stops with a guaranteed diesel vehicle.',
+    icon: 'diesel',
+    price: '4.99 EUR / day',
+    max: 1,
+    fallback: false,
+  },
+  TF: {
+    title: 'Prepaid fuel',
+    officialTitle: 'Prepaid Fuel',
+    description:
+      'Return the vehicle at any fuel level — your first full tank is already covered in the booking.',
+    icon: 'prepaidFuel',
+    price: '68.89 USD / one-time',
+    max: 1,
+    fallback: false,
+  },
+  D: {
+    title: 'Theft cover',
+    officialTitle: 'Theft protection',
+    description: 'Reduces your financial responsibility in case of vehicle theft during your rental.',
+    icon: 'theftProtection',
+    price: '1.23 EUR / day',
+    max: 1,
+    protection: true,
+    fallback: false,
+  },
+  I: {
+    title: 'Medical cover',
+    officialTitle: 'Medical coverage for you and your passengers',
+    description:
+      'Covers medical expenses for you and all passengers in case of injuries during your rental.',
+    icon: 'personalAccident',
+    price: '8.00 USD / day',
+    max: 1,
+    protection: true,
+    fallback: false,
+  },
+  IP: {
+    title: 'Belongings cover',
+    officialTitle: 'Protection for your belongings',
+    description:
+      'Protects personal belongings of you, your family, and other drivers against theft and damage during the rental.',
+    icon: 'personalBelongings',
+    price: '4.30 USD / day',
+    max: 1,
+    protection: true,
+    fallback: false,
+  },
 };
 
 const PACKAGES: Record<
@@ -250,16 +416,31 @@ export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   [null, 'addon:NG'],
   ['addon:BS', null],
   [null, 'addon:AD'],
+  ['addon:CM', null],
   ['voucher:5', null],
   [null, 'addon:SR'],
   ['addon:SC', null],
+  [null, 'addon:L'],
+  ['addon:TG', null],
   [null, 'addon:C2'],
   ['addon:BO', null],
   [null, 'addon:VB'],
+  ['addon:TR', null],
+  [null, 'addon:4W'],
   ['addon:BC', null],
   [null, 'addon:UF'],
   ['addon:BQ', null],
   [null, 'addon:FF'],
+  ['addon:TF', null],
+  [null, 'addon:T1'],
+  ['addon:LG', null],
+  [null, 'addon:DI'],
+  ['addon:D', null],
+  [null, 'addon:I'],
+  ['addon:IP', null],
+  [null, 'addon:S4'],
+  ['addon:S5', null],
+  [null, 'addon:P1'],
   ['voucher:10', null],
   [null, 'addon:M1'],
 ];
@@ -297,6 +478,7 @@ function voucherDef(value: number): UpsellItemDef {
 export function fallbackCatalog(): Map<string, UpsellItemDef> {
   const out = new Map<string, UpsellItemDef>();
   for (const [code, a] of Object.entries(ADDONS)) {
+    if (a.fallback === false) continue;
     out.set(`addon:${code}`, {
       key: `addon:${code}`,
       kind: 'extra',
@@ -372,24 +554,29 @@ export function getDefaultProtectionTier(draft: McpBookingDraft): number {
 
 /**
  * Catalogue for one car from its live MCP booking draft: only options this offer really has,
- * with the offer's own prices, descriptions, and coverage details. Unknown add-ons are skipped.
+ * with the offer's own prices, descriptions, and coverage details.
  */
 export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItemDef> {
   const out = new Map<string, UpsellItemDef>();
   for (const a of draft.addons) {
-    const meta = ADDONS[a.charge_code];
-    if (!meta) continue;
-    out.set(`addon:${a.charge_code}`, {
-      key: `addon:${a.charge_code}`,
+    const code = (a.charge_code || '').toUpperCase().trim();
+    if (!code || DEDUCTIBLE_WAIVER_CODES.has(code)) continue;
+    const meta = ADDONS[code];
+    const officialTitle = a.title || a.name || meta?.officialTitle || code;
+    const shortTitle =
+      meta?.title ??
+      (officialTitle.length > 22 ? `${officialTitle.slice(0, 20).trimEnd()}…` : officialTitle);
+    out.set(`addon:${code}`, {
+      key: `addon:${code}`,
       kind: 'extra',
-      code: a.charge_code,
-      title: meta.title,
-      officialTitle: a.title || a.name || meta.officialTitle,
-      description: a.description || meta.description,
-      priceLabel: a.price_label || meta.price,
-      icon: meta.icon,
-      maxQty: Math.max(1, a.max_quantity ?? meta.max),
-      isProtectionAddon: Boolean(a.is_protection || meta.protection),
+      code,
+      title: shortTitle,
+      officialTitle,
+      description: a.description || meta?.description,
+      priceLabel: a.price_label || meta?.price || '',
+      icon: meta?.icon ?? addonIconKey(code, officialTitle),
+      maxQty: Math.max(1, a.max_quantity ?? meta?.max ?? 1),
+      isProtectionAddon: Boolean(a.is_protection || meta?.protection),
     });
   }
   for (const [t, p] of packageTiers(draft)) {

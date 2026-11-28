@@ -280,11 +280,13 @@ export const App: React.FC = () => {
     }
   }, [isMobile]);
 
-  // Keyboard shortcuts: 'B' opens booking showroom, 'Esc' closes it
+  // Keyboard shortcuts: 'B' opens booking showroom, 'X' closes it
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.code === 'KeyB' && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !insurancePrompt) {
         if (hud.mode === 'vehicle' && hud.activeVehicle) {
@@ -298,7 +300,8 @@ export const App: React.FC = () => {
           }
         }
       }
-      if (e.code === 'Escape' && bookingVehicle) {
+      if (e.code === 'KeyX' && bookingVehicle && !e.repeat) {
+        e.preventDefault();
         handleCloseBooking();
       }
     };

@@ -19,7 +19,7 @@ const inFlightOrSent = new Map<string, Promise<BookingEmailDispatchResult>>();
 export function sendBookingConfirmationEmail(
   payload: BookingSuccessPayload
 ): Promise<BookingEmailDispatchResult> {
-  const email = (payload.driverEmail || '').trim();
+  const email = (payload.billingRecipient?.email || payload.driverEmail || '').trim();
   if (!email || !email.includes('@')) {
     return Promise.resolve({ ok: false, skipped: true, reason: 'No valid email address entered.' });
   }
@@ -54,8 +54,14 @@ export function sendBookingConfirmationEmail(
     returnDate: payload.returnDate,
     days: payload.days,
     driverName: payload.driverName,
-    driverEmail: email,
+    driverEmail: payload.driverEmail,
     driverPhone: payload.driverPhone,
+    additionalDrivers: payload.additionalDrivers?.map((d) => d.name),
+    billingName: payload.billingRecipient?.name,
+    billingCompany: payload.billingRecipient?.company,
+    billingEmail: email,
+    billingPhone: payload.billingRecipient?.phone,
+    billingAddress: payload.billingRecipient?.address,
     mileageTitle: payload.mileageTitle,
     mileagePriceLabel: payload.mileagePriceLabel,
     protectionName: payload.protectionName,

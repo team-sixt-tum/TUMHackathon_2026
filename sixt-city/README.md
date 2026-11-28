@@ -124,7 +124,8 @@ sends a line to Rico as if spoken.
 | `←` `→` | Radio wheel open: pick a song (arrows don't steer while it is open) |
 | `N` | Next song (fixed playlist order) |
 | `F3` | Toggle FPS counter & debug telemetry |
-| `Esc` | Release pointer lock / close booking overlay |
+| `X` | Close booking overlay |
+| `Esc` | Release pointer lock |
 
 ---
 

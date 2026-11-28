@@ -535,6 +535,8 @@ export class UpsellRun {
   private readonly firstGateS: number;
   private readonly lastGateS: number;
   private layoutSig = '';
+  private nextDynamicTokenId = 500;
+  private nextDynamicGate = 60;
   private readonly sampler: PathSampler;
   private readonly path: UpsellRunPath;
 
@@ -1283,6 +1285,15 @@ export class UpsellRun {
   /** isTaken: collected from this token, or the car already has this option (or a better one) */
   public setCatalog(catalog: Map<string, UpsellItemDef>, isTaken: (tokenId: number, key: string) => boolean): void {
     this.catalog = catalog;
+    // Dynamically spawn road tokens for any live MCP add-ons not pre-placed in RUN_LAYOUT
+    for (const [key, def] of catalog) {
+      if (def.kind !== 'extra') continue;
+      if (this.tokens.some((t) => t.key === key)) continue;
+      const gate = this.nextDynamicGate++;
+      const side: -1 | 1 = gate % 2 === 0 ? -1 : 1;
+      const p = this.sampler.at(this.firstGateS);
+      this.tokens.push(this.createToken(this.nextDynamicTokenId++, key, gate, side, this.firstGateS, p.x, p.z));
+    }
     this.layoutForCatalog(catalog);
     for (const t of this.tokens) {
       const def = catalog.get(t.key);

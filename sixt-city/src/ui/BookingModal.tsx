@@ -15,6 +15,7 @@ import {
   IdCard,
   KeyRound,
   Loader2,
+  Mail,
   MapPin,
   Minus,
   Navigation,
@@ -49,7 +50,7 @@ import {
   getMcpBookingSummary,
   sixtMcpStore,
 } from '../mcp/sixtMcpService';
-import { BookedItemSummary, BookingSuccessPayload } from '../types/booking';
+import { BillingRecipient, BookedItemSummary, BookingSuccessPayload } from '../types/booking';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { KIND_COLORS, shortPrice } from '../upsell/upsellCatalog';
@@ -63,7 +64,7 @@ import { upsellStore } from '../upsell/upsellStore';
 import { SixtLogo } from './SixtLogo';
 import { useUpsellVersion } from './UpsellHud';
 
-export type BookingStep = 0 | 1 | 2 | 3;
+export type BookingStep = 0 | 1 | 2 | 3 | 4;
 
 interface BookingModalProps {
   vehicle: VehicleConfig;
@@ -77,8 +78,9 @@ interface BookingModalProps {
 const STEP_TABS: Array<{ id: BookingStep; num: string; label: string; angle: BookingCameraAngle }> = [
   { id: 0, num: '01', label: 'EXTRAS', angle: 'hero' },
   { id: 1, num: '02', label: 'PROTECTION', angle: 'profile' },
-  { id: 2, num: '03', label: 'DRIVER', angle: 'cabin' },
-  { id: 3, num: '04', label: 'CONTRACT', angle: 'wide' },
+  { id: 2, num: '03', label: 'MILEAGE', angle: 'wide' },
+  { id: 3, num: '04', label: 'DRIVER', angle: 'cabin' },
+  { id: 4, num: '05', label: 'CONTRACT', angle: 'wide' },
 ];
 
 const CAMERA_PILLS: Array<{ id: BookingCameraAngle; label: string }> = [
@@ -131,6 +133,22 @@ function formatShortDate(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
+
+interface AdditionalDriverForm {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phoneNumber: string;
+  dateOfBirth: string;
+}
+
+const EMPTY_ADDITIONAL_DRIVER: AdditionalDriverForm = {
+  firstName: '',
+  lastName: '',
+  email: '',
+  phoneNumber: '',
+  dateOfBirth: '',
+};
 
 export const BookingModal: React.FC<BookingModalProps> = ({
   vehicle,
@@ -188,6 +206,30 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [driverEmail, setDriverEmail] = useState('max.mustermann@example.com');
   const [phoneNumber, setPhoneNumber] = useState('+49 151 12345678');
   const [dateOfBirth, setDateOfBirth] = useState('1995-06-15');
+  const [additionalDrivers, setAdditionalDrivers] = useState<AdditionalDriverForm[]>([]);
+
+  // Billing & confirmation email recipient (defaults to primary driver, customizable in Contract tab)
+  const [useDriverAsBilling, setUseDriverAsBilling] = useState(true);
+  const [billingName, setBillingName] = useState('');
+  const [billingCompany, setBillingCompany] = useState('');
+  const [billingEmail, setBillingEmail] = useState('');
+  const [billingPhone, setBillingPhone] = useState('');
+  const [billingAddress, setBillingAddress] = useState('');
+
+  const copyPrimaryDriverToBilling = () => {
+    setBillingName(`${firstName.trim()} ${lastName.trim()}`.trim());
+    setBillingEmail(driverEmail.trim());
+    setBillingPhone(phoneNumber.trim());
+  };
+
+  const updateAdditionalDriver = (index: number, patch: Partial<AdditionalDriverForm>) => {
+    setAdditionalDrivers((prev) => {
+      const next = [...prev];
+      while (next.length <= index) next.push({ ...EMPTY_ADDITIONAL_DRIVER });
+      next[index] = { ...next[index], ...patch };
+      return next;
+    });
+  };
 
   // Offline fallback extras
   const [fallbackProtection, setFallbackProtection] = useState<'none' | 'smart' | 'full'>('smart');
@@ -575,6 +617,31 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const contractPickupAt = splitDateTime(mcpOffer?.pickupDateTime, pickupDate);
   const contractReturnAt = splitDateTime(mcpOffer?.returnDateTime, returnDate);
 
+  // Count selected Additional Driver add-ons (AD) so the Driver tab renders a card per extra driver
+  const additionalDriverCount = useMemo(() => {
+    if (draft) {
+      const ad = draft.addons.find(
+        (a) =>
+          a.charge_code.toUpperCase() === 'AD' ||
+          /additional driver|extra driver|zusatzfahrer/i.test(a.name || a.title || '')
+      );
+      return ad && ad.is_selected ? Math.max(1, ad.quantity ?? 1) : 0;
+    }
+    const roadCount = roadItems.filter((i) => i.def.code === 'AD').length;
+    if (roadCount > 0) return roadCount;
+    const equippedAd = collectedItems.find((i) => i.chargeCode === 'AD' && i.equipped);
+    return equippedAd ? Math.max(1, equippedAd.quantity) : 0;
+  }, [draft, roadItems, collectedItems]);
+
+  const activeAdditionalDrivers = useMemo(
+    () =>
+      Array.from({ length: additionalDriverCount }, (_, idx) => ({
+        ...EMPTY_ADDITIONAL_DRIVER,
+        ...(additionalDrivers[idx] ?? {}),
+      })),
+    [additionalDriverCount, additionalDrivers]
+  );
+
   // Browser autofill usually inserts the phone in national format ("0151 …")
   // or with a "00" prefix; Sixt's ConfigureDriver only accepts "+<country code>…".
   const driverPhone = normalizePhoneNumber(phoneNumber);
@@ -587,15 +654,77 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) driverIssues.push('date of birth');
 
+  activeAdditionalDrivers.forEach((extra, idx) => {
+    const label = `driver ${idx + 2}`;
+    if (!extra.firstName.trim()) driverIssues.push(`${label} first name`);
+    if (!extra.lastName.trim()) driverIssues.push(`${label} last name`);
+    if (extra.email.trim() && !/^\S+@\S+\.\S+$/.test(extra.email.trim())) {
+      driverIssues.push(`${label} email`);
+    }
+    if (extra.phoneNumber.trim()) {
+      const normalized = normalizePhoneNumber(extra.phoneNumber);
+      if (!/^\+\d{7,15}$/.test(normalized.replace(/[\s()./-]/g, ''))) {
+        driverIssues.push(`${label} phone`);
+      }
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(extra.dateOfBirth)) {
+      driverIssues.push(`${label} date of birth`);
+    }
+  });
+
+  const formattedAdditionalDrivers = activeAdditionalDrivers
+    .map((d) => ({
+      name: `${d.firstName.trim()} ${d.lastName.trim()}`.trim(),
+      email: d.email.trim() || undefined,
+      phone: d.phoneNumber.trim() ? normalizePhoneNumber(d.phoneNumber) : undefined,
+      dateOfBirth: d.dateOfBirth.trim() || undefined,
+    }))
+    .filter((d) => d.name.length > 0);
+
+  const normalizedBillingPhone = billingPhone.trim() ? normalizePhoneNumber(billingPhone) : '';
+  const billingIssues: string[] = [];
+  if (!useDriverAsBilling) {
+    if (!billingName.trim() && !billingCompany.trim()) billingIssues.push('recipient name or company');
+    if (!/^\S+@\S+\.\S+$/.test(billingEmail.trim())) billingIssues.push('recipient email');
+    if (
+      normalizedBillingPhone &&
+      !/^\+\d{7,15}$/.test(normalizedBillingPhone.replace(/[\s()./-]/g, ''))
+    ) {
+      billingIssues.push('recipient phone');
+    }
+  }
+
+  const resolvedBillingRecipient: BillingRecipient = useDriverAsBilling
+    ? {
+        name: `${firstName.trim()} ${lastName.trim()}`.trim(),
+        email: driverEmail.trim(),
+        phone: driverPhone,
+      }
+    : {
+        name: billingName.trim() || billingCompany.trim(),
+        company: billingCompany.trim() || undefined,
+        email: billingEmail.trim(),
+        phone: normalizedBillingPhone || undefined,
+        address: billingAddress.trim() || undefined,
+      };
+
   const handleConfirm = async () => {
     if (submitting || updatingConfig) return;
     if (driverIssues.length > 0) {
       // goToStep clears the error banner, so set the message after navigating.
-      goToStep(2);
+      goToStep(3);
       setErrorMsg(`Check your driver details: ${driverIssues.join(', ')}.`);
       return;
     }
+    if (billingIssues.length > 0) {
+      goToStep(4);
+      setErrorMsg(`Check confirmation & invoice recipient: ${billingIssues.join(', ')}.`);
+      return;
+    }
     if (driverPhone !== phoneNumber) setPhoneNumber(driverPhone);
+    if (!useDriverAsBilling && normalizedBillingPhone && normalizedBillingPhone !== billingPhone) {
+      setBillingPhone(normalizedBillingPhone);
+    }
 
     setSubmitting(true);
     setErrorMsg(null);
@@ -700,6 +829,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           driverName: `${firstName.trim()} ${lastName.trim()}`,
           driverEmail: driverEmail.trim(),
           driverPhone,
+          additionalDrivers: formattedAdditionalDrivers.length > 0 ? formattedAdditionalDrivers : undefined,
+          billingRecipient: resolvedBillingRecipient,
           mileageTitle: summary.mileagePlan?.label || milePlan?.title || 'Standard Mileage',
           mileagePriceLabel: summary.mileagePlan?.price_label || milePlan?.price_label || 'Included',
           protectionName: summary.protection?.name || protPkg?.name || 'Standard Cover',
@@ -749,6 +880,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           driverName: res.driverName,
           driverEmail: driverEmail.trim(),
           driverPhone,
+          additionalDrivers: formattedAdditionalDrivers.length > 0 ? formattedAdditionalDrivers : undefined,
+          billingRecipient: resolvedBillingRecipient,
           mileageTitle: 'Unlimited Kilometers',
           mileagePriceLabel: 'Included',
           protectionName:
@@ -838,8 +971,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </button>
           ))}
         </div>
-        <button type="button" className="deal-close-btn" onClick={onClose} aria-label="Back to city">
-          <kbd>ESC</kbd>
+        <button type="button" className="deal-close-btn" onClick={onClose} aria-label="Back to city" title="Back to city (X)">
+          <kbd>X</kbd>
           <span>BACK</span>
           <X size={14} />
         </button>
@@ -920,11 +1053,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </div>
           )}
 
-          {/* ==================== STEP 02: ARMOR (PROTECTION) & RANGE (MILEAGE) ==================== */}
+          {/* ==================== STEP 02: PROTECTION ==================== */}
           {step === 1 && (
             <div className="deal-stage">
               <div className="deal-stage-head">
-                <h2>PROTECTION &amp; MILEAGE</h2>
+                <h2>PROTECTION</h2>
                 {updatingConfig && <Loader2 size={14} className="spin-icon" color="#ff5f00" />}
               </div>
 
@@ -932,7 +1065,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 draftLoading ? (
                   <div className="deal-loading-box">
                     <Loader2 size={16} className="spin-icon" />
-                    <span>Loading SIXT protection &amp; mileage tiers…</span>
+                    <span>Loading SIXT protection tiers…</span>
                   </div>
                 ) : draft ? (
                   <>
@@ -989,46 +1122,6 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                         );
                       })}
                     </div>
-
-                    {/* Mileage Plans */}
-                    {draft.mileagePlans.length > 0 && (
-                      <>
-                        <div className="deal-subhead" style={{ marginTop: 16 }}>
-                          <Gauge size={13} color="#ff5f00" />
-                          <span>MILEAGE</span>
-                        </div>
-                        <div className="deal-mileage-grid">
-                          {draft.mileagePlans.map((plan) => {
-                            const milSrc = mileageImageUrl(plan.title);
-                            return (
-                              <button
-                                key={plan.plan_number}
-                                type="button"
-                                disabled={updatingConfig}
-                                className={`deal-mileage-card ${plan.is_selected ? 'on' : ''}`}
-                                onClick={() => void handleSelectMileage(plan.plan_number)}
-                              >
-                                <div className="deal-mileage-top">
-                                  <span className="deal-mileage-title">
-                                    {milSrc && (
-                                      <img
-                                        src={milSrc}
-                                        alt=""
-                                        className="deal-mileage-thumb"
-                                        draggable={false}
-                                      />
-                                    )}
-                                    <strong>{plan.title}</strong>
-                                  </span>
-                                  <span>{plan.price_label || 'Included'}</span>
-                                </div>
-                                {plan.description && <p>{plan.description}</p>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </>
-                    )}
                   </>
                 ) : null
               ) : (
@@ -1090,12 +1183,95 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </div>
           )}
 
-          {/* ==================== STEP 03: DRIVER'S LICENSE & ROUTE ==================== */}
+          {/* ==================== STEP 03: MILEAGE ==================== */}
           {step === 2 && (
             <div className="deal-stage">
               <div className="deal-stage-head">
-                <h2>DRIVER</h2>
+                <h2>MILEAGE</h2>
+                {updatingConfig && <Loader2 size={14} className="spin-icon" color="#ff5f00" />}
               </div>
+
+              {mcpOffer ? (
+                draftLoading ? (
+                  <div className="deal-loading-box">
+                    <Loader2 size={16} className="spin-icon" />
+                    <span>Loading SIXT mileage plans…</span>
+                  </div>
+                ) : draft && draft.mileagePlans.length > 0 ? (
+                  <>
+                    <div className="deal-subhead">
+                      <Gauge size={13} color="#ff5f00" />
+                      <span>MILEAGE PACKAGE</span>
+                    </div>
+                    <div className="deal-mileage-grid">
+                      {draft.mileagePlans.map((plan) => {
+                        const milSrc = mileageImageUrl(plan.title);
+                        return (
+                          <button
+                            key={plan.plan_number}
+                            type="button"
+                            disabled={updatingConfig}
+                            className={`deal-mileage-card ${plan.is_selected ? 'on' : ''}`}
+                            onClick={() => void handleSelectMileage(plan.plan_number)}
+                          >
+                            <div className="deal-mileage-top">
+                              <span className="deal-mileage-title">
+                                {milSrc && (
+                                  <img
+                                    src={milSrc}
+                                    alt=""
+                                    className="deal-mileage-thumb"
+                                    draggable={false}
+                                  />
+                                )}
+                                <strong>{plan.title}</strong>
+                              </span>
+                              <span>{plan.price_label || 'Included'}</span>
+                            </div>
+                            {plan.description && <p>{plan.description}</p>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="deal-empty-note">Unlimited kilometers included with this offer</div>
+                )
+              ) : (
+                <div className="deal-mileage-grid">
+                  <div className="deal-mileage-card on">
+                    <div className="deal-mileage-top">
+                      <span className="deal-mileage-title">
+                        <img
+                          src={upsellIconImageUrl('mileage')}
+                          alt=""
+                          className="deal-mileage-thumb"
+                          draggable={false}
+                        />
+                        <strong>Unlimited Kilometers</strong>
+                      </span>
+                      <span>Included</span>
+                    </div>
+                    <p>Drive freely with no distance cap for your entire rental.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==================== STEP 04: DRIVER'S LICENSE & ROUTE ==================== */}
+          {step === 3 && (
+            <div className="deal-stage">
+              <div className="deal-stage-head">
+                <h2>{additionalDriverCount > 0 ? `DRIVERS (${1 + additionalDriverCount})` : 'DRIVER'}</h2>
+              </div>
+
+              {additionalDriverCount > 0 && (
+                <div className="deal-subhead">
+                  <IdCard size={13} color="#ff5f00" />
+                  <span>PRIMARY DRIVER</span>
+                </div>
+              )}
 
               {/* Tactile In-Game Driver's License Card */}
               <div className="deal-license-card">
@@ -1160,6 +1336,87 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 </div>
               </div>
 
+              {/* Additional Drivers (rendered automatically when Additional Driver add-on is selected) */}
+              {activeAdditionalDrivers.map((extra, idx) => (
+                <React.Fragment key={idx}>
+                  <div className="deal-subhead" style={{ marginTop: 14 }}>
+                    <Users size={13} color="#ff5f00" />
+                    <span>
+                      {additionalDriverCount === 1
+                        ? 'SECOND DRIVER'
+                        : `ADDITIONAL DRIVER ${idx + 2}`}
+                    </span>
+                  </div>
+                  <div className="deal-license-card">
+                    <div className="deal-license-grid">
+                      <label className="deal-field">
+                        <span>FIRST NAME</span>
+                        <input
+                          type="text"
+                          value={extra.firstName}
+                          onChange={(e) =>
+                            updateAdditionalDriver(idx, { firstName: e.target.value })
+                          }
+                          placeholder="Anna"
+                          required
+                        />
+                      </label>
+                      <label className="deal-field">
+                        <span>LAST NAME</span>
+                        <input
+                          type="text"
+                          value={extra.lastName}
+                          onChange={(e) =>
+                            updateAdditionalDriver(idx, { lastName: e.target.value })
+                          }
+                          placeholder="Mustermann"
+                          required
+                        />
+                      </label>
+                      <label className="deal-field wide">
+                        <span>EMAIL (OPTIONAL)</span>
+                        <input
+                          type="email"
+                          value={extra.email}
+                          onChange={(e) =>
+                            updateAdditionalDriver(idx, { email: e.target.value })
+                          }
+                          placeholder="anna.mustermann@example.com"
+                        />
+                      </label>
+                      <label className="deal-field">
+                        <span>PHONE (OPTIONAL)</span>
+                        <input
+                          type="tel"
+                          value={extra.phoneNumber}
+                          onChange={(e) =>
+                            updateAdditionalDriver(idx, { phoneNumber: e.target.value })
+                          }
+                          onBlur={() =>
+                            extra.phoneNumber.trim() &&
+                            updateAdditionalDriver(idx, {
+                              phoneNumber: normalizePhoneNumber(extra.phoneNumber),
+                            })
+                          }
+                          placeholder="+49 151 87654321"
+                        />
+                      </label>
+                      <label className="deal-field">
+                        <span>DATE OF BIRTH</span>
+                        <input
+                          type="date"
+                          value={extra.dateOfBirth}
+                          onChange={(e) =>
+                            updateAdditionalDriver(idx, { dateOfBirth: e.target.value })
+                          }
+                          required
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </React.Fragment>
+              ))}
+
               {/* Trip Station & Dates */}
               <div className="deal-subhead" style={{ marginTop: 14 }}>
                 <MapPin size={13} color="#ff5f00" />
@@ -1205,8 +1462,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </div>
           )}
 
-          {/* ==================== STEP 04: FINAL CONTRACT DOSSIER ==================== */}
-          {step === 3 && (
+          {/* ==================== STEP 05: FINAL CONTRACT DOSSIER ==================== */}
+          {step === 4 && (
             <div className="deal-stage">
               <div className="deal-stage-head">
                 <h2>CONTRACT</h2>
@@ -1249,11 +1506,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   <strong>{selectedMileage?.title || 'Unlimited Kilometers'}</strong>
                 </div>
                 <div className="deal-manifest-row">
-                  <span>DRIVER</span>
+                  <span>{additionalDriverCount > 0 ? 'PRIMARY DRIVER' : 'DRIVER'}</span>
                   <strong>
                     {firstName.trim()} {lastName.trim()}
                   </strong>
                 </div>
+                {activeAdditionalDrivers.map((extra, idx) => (
+                  <div key={idx} className="deal-manifest-row">
+                    <span>
+                      {additionalDriverCount === 1 ? 'SECOND DRIVER' : `DRIVER ${idx + 2}`}
+                    </span>
+                    <strong>
+                      {extra.firstName.trim() || extra.lastName.trim()
+                        ? `${extra.firstName.trim()} ${extra.lastName.trim()}`.trim()
+                        : 'Not entered yet'}
+                    </strong>
+                  </div>
+                ))}
               </div>
 
               {selectedAddons.length > 0 && (
@@ -1301,6 +1570,95 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 </div>
               )}
 
+              {/* Confirmation & Invoice Recipient */}
+              <div className="deal-subhead" style={{ marginTop: 14 }}>
+                <Mail size={13} color="#ff5f00" />
+                <span>CONFIRMATION &amp; INVOICE RECIPIENT</span>
+              </div>
+              <div className="deal-billing-card">
+                <div className="deal-billing-toggle-row">
+                  <label className="deal-billing-check">
+                    <input
+                      type="checkbox"
+                      checked={useDriverAsBilling}
+                      onChange={(e) => setUseDriverAsBilling(e.target.checked)}
+                    />
+                    <span>Same as primary driver</span>
+                  </label>
+                  {!useDriverAsBilling && (
+                    <button
+                      type="button"
+                      className="deal-billing-copy-btn"
+                      onClick={copyPrimaryDriverToBilling}
+                    >
+                      Copy driver 1
+                    </button>
+                  )}
+                </div>
+
+                {useDriverAsBilling ? (
+                  <div className="deal-billing-preview">
+                    <strong>
+                      {firstName.trim()} {lastName.trim()}
+                    </strong>
+                    <span>{driverEmail.trim() || 'No email entered'}</span>
+                  </div>
+                ) : (
+                  <div className="deal-license-grid deal-billing-grid">
+                    <label className="deal-field">
+                      <span>RECIPIENT NAME</span>
+                      <input
+                        type="text"
+                        value={billingName}
+                        onChange={(e) => setBillingName(e.target.value)}
+                        placeholder="Erika Mustermann"
+                        required
+                      />
+                    </label>
+                    <label className="deal-field">
+                      <span>COMPANY (OPTIONAL)</span>
+                      <input
+                        type="text"
+                        value={billingCompany}
+                        onChange={(e) => setBillingCompany(e.target.value)}
+                        placeholder="Acme GmbH"
+                      />
+                    </label>
+                    <label className="deal-field wide">
+                      <span>EMAIL FOR CONFIRMATION &amp; INVOICE</span>
+                      <input
+                        type="email"
+                        value={billingEmail}
+                        onChange={(e) => setBillingEmail(e.target.value)}
+                        placeholder="billing@example.com"
+                        required
+                      />
+                    </label>
+                    <label className="deal-field">
+                      <span>PHONE (OPTIONAL)</span>
+                      <input
+                        type="tel"
+                        value={billingPhone}
+                        onChange={(e) => setBillingPhone(e.target.value)}
+                        onBlur={() =>
+                          billingPhone.trim() && setBillingPhone(normalizePhoneNumber(billingPhone))
+                        }
+                        placeholder="+49 89 1234567"
+                      />
+                    </label>
+                    <label className="deal-field wide">
+                      <span>BILLING ADDRESS (OPTIONAL)</span>
+                      <input
+                        type="text"
+                        value={billingAddress}
+                        onChange={(e) => setBillingAddress(e.target.value)}
+                        placeholder="Leopoldstr. 10, 80802 München"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
             </div>
           )}
         </div>
@@ -1344,7 +1702,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               </button>
             )}
 
-            {step < 3 ? (
+            {step < 4 ? (
               <button
                 type="button"
                 className="deal-next-btn"

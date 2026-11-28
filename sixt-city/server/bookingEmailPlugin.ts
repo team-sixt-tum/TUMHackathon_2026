@@ -92,7 +92,7 @@ export function bookingEmailPlugin(): Plugin {
       const raw = await readBody(req);
       const payload = JSON.parse(raw || '{}') as BookingConfirmationEmailPayload;
 
-      const toEmail = (payload.driverEmail || '').trim();
+      const toEmail = (payload.billingEmail || payload.driverEmail || '').trim();
       if (!EMAIL_RE.test(toEmail)) {
         sendJson(res, 400, { ok: false, error: 'Please provide a valid email address.' });
         return;

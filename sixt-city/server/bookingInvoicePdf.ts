@@ -32,6 +32,12 @@ export interface BookingConfirmationEmailPayload {
   driverName: string;
   driverEmail: string;
   driverPhone?: string;
+  additionalDrivers?: string[];
+  billingName?: string;
+  billingCompany?: string;
+  billingEmail?: string;
+  billingPhone?: string;
+  billingAddress?: string;
   mileageTitle?: string;
   mileagePriceLabel?: string;
   protectionName?: string;
@@ -214,39 +220,87 @@ export async function generateSixtBookingPdf(
   y -= 16;
 
   const metaTopY = y;
-  // Left column: Customer details
-  page.drawText('MIETER / RECHNUNGSEMPFÄNGER', {
+  // Left column: Invoice recipient / Customer details
+  const recipientName = (payload.billingName || payload.driverName || 'SIXT Customer').trim();
+  const recipientCompany = (payload.billingCompany || '').trim();
+  const recipientEmail = (payload.billingEmail || payload.driverEmail || '').trim();
+  const recipientPhone = (payload.billingPhone || payload.driverPhone || '').trim();
+  const recipientAddress = (payload.billingAddress || '').trim();
+  const separateRecipient =
+    Boolean(recipientCompany) ||
+    recipientName.toLowerCase() !== (payload.driverName || '').trim().toLowerCase() ||
+    recipientEmail.toLowerCase() !== (payload.driverEmail || '').trim().toLowerCase();
+
+  page.drawText('RECHNUNGSEMPFÄNGER / MIETER', {
     x: margin,
     y,
     size: 7.5,
     font: fontBold,
     color: mutedText,
   });
-  y -= 15;
-  page.drawText(pdfSafe(payload.driverName || 'SIXT Customer'), {
-    x: margin,
-    y,
-    size: 12,
-    font: fontBold,
-    color: darkText,
-  });
   y -= 14;
-  page.drawText(pdfSafe(payload.driverEmail), {
+  if (recipientCompany) {
+    page.drawText(pdfSafe(recipientCompany), {
+      x: margin,
+      y,
+      size: 11,
+      font: fontBold,
+      color: darkText,
+    });
+    y -= 13;
+  }
+  if (recipientName && recipientName !== recipientCompany) {
+    page.drawText(pdfSafe(recipientName), {
+      x: margin,
+      y,
+      size: recipientCompany ? 10 : 12,
+      font: recipientCompany ? fontRegular : fontBold,
+      color: darkText,
+    });
+    y -= 13;
+  }
+  if (recipientAddress) {
+    page.drawText(pdfSafe(recipientAddress), {
+      x: margin,
+      y,
+      size: 9,
+      font: fontRegular,
+      color: darkText,
+    });
+    y -= 12;
+  }
+  page.drawText(pdfSafe(recipientEmail), {
     x: margin,
     y,
-    size: 9.5,
+    size: 9,
     font: fontRegular,
     color: darkText,
   });
-  if (payload.driverPhone) {
-    y -= 13;
-    page.drawText(pdfSafe(payload.driverPhone), {
+  if (recipientPhone) {
+    y -= 12;
+    page.drawText(pdfSafe(recipientPhone), {
       x: margin,
       y,
-      size: 9.5,
+      size: 9,
       font: fontRegular,
       color: mutedText,
     });
+  }
+  if (separateRecipient || (payload.additionalDrivers && payload.additionalDrivers.length > 0)) {
+    const allDrivers = [payload.driverName, ...(payload.additionalDrivers ?? [])]
+      .map((s) => (s || '').trim())
+      .filter(Boolean)
+      .join(', ');
+    if (allDrivers) {
+      y -= 12;
+      page.drawText(pdfSafe(`Fahrer: ${allDrivers}`), {
+        x: margin,
+        y,
+        size: 8.5,
+        font: fontRegular,
+        color: mutedText,
+      });
+    }
   }
 
   // Right column: Invoice metadata box
@@ -285,22 +339,23 @@ export async function generateSixtBookingPdf(
   // Confirmed Status Pill on bottom of meta area
   const badgeText = 'BESTÄTIGT / CONFIRMED';
   const badgeW = fontBold.widthOfTextAtSize(pdfSafe(badgeText), 7.5) + 14;
+  const badgeY = Math.min(metaBoxY + 2, y - 22);
   page.drawRectangle({
     x: margin,
-    y: metaBoxY + 2,
+    y: badgeY,
     width: badgeW,
     height: 16,
     color: greenBadgeBg,
   });
   page.drawText(pdfSafe(badgeText), {
     x: margin + 7,
-    y: metaBoxY + 6.5,
+    y: badgeY + 4.5,
     size: 7.5,
     font: fontBold,
     color: greenBadgeText,
   });
 
-  y = metaBoxY - 22;
+  y = Math.min(metaBoxY, badgeY) - 20;
 
   // ==================== 3. VEHICLE & RENTAL DETAILS CARD ====================
   const cardH = 122;

@@ -1103,11 +1103,12 @@ html.mobile-landscape .deal-console {
 }
 
 .mobile-mode .deal-tab {
-  padding: 9px 4px;
+  padding: 9px 2px;
 }
 
 .mobile-mode .deal-tab-label {
-  font-size: 9px;
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
 }
 
 .mobile-mode .deal-license-grid,

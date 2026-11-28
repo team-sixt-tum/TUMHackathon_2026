@@ -404,6 +404,23 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
               <span>
                 {payload.driverEmail} · {payload.driverPhone}
               </span>
+              {payload.additionalDrivers && payload.additionalDrivers.length > 0 && (
+                <span>
+                  + {payload.additionalDrivers.map((d) => d.name).join(', ')}
+                </span>
+              )}
+              {payload.billingRecipient &&
+                (payload.billingRecipient.email.toLowerCase() !== payload.driverEmail.toLowerCase() ||
+                  payload.billingRecipient.name.toLowerCase() !== payload.driverName.toLowerCase() ||
+                  Boolean(payload.billingRecipient.company)) && (
+                  <span>
+                    Invoice →{' '}
+                    {payload.billingRecipient.company
+                      ? `${payload.billingRecipient.company} (${payload.billingRecipient.name})`
+                      : payload.billingRecipient.name}{' '}
+                    · {payload.billingRecipient.email}
+                  </span>
+                )}
               {emailState.status === 'sending' && (
                 <div className="outro-email-pill sending">
                   <Loader2 size={11} className="spin-icon" />

@@ -14,6 +14,14 @@ export interface BookedItemSummary {
   iconKey: WorldItemIconKey;
 }
 
+export interface BillingRecipient {
+  name: string;
+  company?: string;
+  email: string;
+  phone?: string;
+  address?: string;
+}
+
 export interface BookingSuccessPayload {
   reservationCode: string;
   isLiveMcp: boolean;
@@ -45,6 +53,13 @@ export interface BookingSuccessPayload {
   driverName: string;
   driverEmail: string;
   driverPhone: string;
+  additionalDrivers?: Array<{
+    name: string;
+    email?: string;
+    phone?: string;
+    dateOfBirth?: string;
+  }>;
+  billingRecipient?: BillingRecipient;
   mileageTitle: string;
   mileagePriceLabel: string;
   protectionName: string;
