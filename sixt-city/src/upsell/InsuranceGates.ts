@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
-const SPACING = 5.1;
-export const INSURANCE_GATE_AHEAD = 16;
+const SPACING = 5.3;
+export const INSURANCE_GATE_AHEAD = 15;
 const AHEAD = INSURANCE_GATE_AHEAD;
-const PANEL_W = 4.0;
-const PANEL_H = 5.0;
+const PANEL_W = 4.7;
+const PANEL_H = 5.9;
 /** height of the card centre above the road: the road underneath stays free */
-const PANEL_Y = 4.0;
+const PANEL_Y = 3.1;
 const FADE_IN = 0.8;
 const FADE_OUT = 0.7;
 /** seconds before a key counts: the offer is read first */
@@ -42,7 +42,18 @@ function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, 
   else ctx.stroke();
 }
 
-/** The hologram on one gate: what the package costs and what the player would pay after a crash */
+/** Shrinks a font until the text fits `maxW` (never above `px`) and returns the size used */
+function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number, px: number, family: string, weight = ''): number {
+  let size = px;
+  ctx.font = `${weight} ${size}px ${family}`.trim();
+  while (size > 20 && ctx.measureText(text).width > maxW) {
+    size -= 2;
+    ctx.font = `${weight} ${size}px ${family}`.trim();
+  }
+  return size;
+}
+
+/** The hologram on one card: what the package costs and what the player would pay after a crash */
 function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateRequest): HTMLCanvasElement {
   const W = 768;
   const H = Math.round((W * PANEL_H) / PANEL_W);
@@ -51,108 +62,108 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const accent = opt.badge === 'best' ? '#ffb347' : opt.selectable ? '#38d4ff' : '#6d8aa0';
-  const dim = opt.selectable ? 1 : 0.55;
+  const dim = opt.selectable ? 1 : 0.6;
 
-  // glass
+  // glass: almost opaque so the street behind never fights the text
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, 'rgba(8,22,40,0.96)');
-  bg.addColorStop(1, 'rgba(4,10,22,0.98)');
+  bg.addColorStop(0, 'rgba(7,20,38,0.98)');
+  bg.addColorStop(1, 'rgba(3,9,20,0.99)');
   ctx.fillStyle = bg;
   roundRect(ctx, 14, 14, W - 28, H - 28, 34);
   ctx.fill();
-  // scan lines
-  ctx.fillStyle = 'rgba(120,220,255,0.045)';
-  for (let y = 24; y < H - 24; y += 6) ctx.fillRect(24, y, W - 48, 2);
-  // border
-  ctx.lineWidth = 7;
+  ctx.lineWidth = 8;
   ctx.strokeStyle = accent;
-  ctx.globalAlpha = 0.95 * dim;
+  ctx.globalAlpha = dim;
   roundRect(ctx, 14, 14, W - 28, H - 28, 34);
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  const pad = 58;
+  const pad = 50;
+  const inner = W - pad * 2;
   ctx.textBaseline = 'alphabetic';
+
   // stars + badge
-  ctx.lineWidth = 4;
-  for (let s = 0; s < 3; s++) {
+  ctx.lineWidth = 5;
+  for (let st = 0; st < 3; st++) {
     ctx.fillStyle = accent;
     ctx.strokeStyle = accent;
-    star(ctx, pad + 22 + s * 58, 118, 25, s < opt.tier);
+    star(ctx, pad + 28 + st * 64, 104, 28, st < opt.tier);
   }
   const badge = opt.badge === 'best' ? 'BEST FIT' : opt.badge === 'current' ? 'CURRENT' : opt.badge === 'included' ? 'INCLUDED' : '';
   if (badge) {
-    ctx.font = `600 34px ${BODY}`;
-    const bw = ctx.measureText(badge).width + 40;
-    ctx.fillStyle = opt.badge === 'best' ? 'rgba(255,179,71,0.18)' : 'rgba(56,212,255,0.14)';
-    roundRect(ctx, W - pad - bw, 82, bw, 58, 10);
+    ctx.font = `700 38px ${BODY}`;
+    const bw = ctx.measureText(badge).width + 44;
+    ctx.fillStyle = opt.badge === 'best' ? 'rgba(255,179,71,0.22)' : 'rgba(56,212,255,0.16)';
+    roundRect(ctx, W - pad - bw, 66, bw, 66, 12);
     ctx.fill();
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 3;
-    roundRect(ctx, W - pad - bw, 82, bw, 58, 10);
+    ctx.lineWidth = 4;
+    roundRect(ctx, W - pad - bw, 66, bw, 66, 12);
     ctx.stroke();
     ctx.fillStyle = accent;
-    ctx.fillText(badge, W - pad - bw + 20, 124);
+    ctx.fillText(badge, W - pad - bw + 22, 114);
   }
 
   // name + price
-  ctx.fillStyle = `rgba(255,255,255,${0.55 + 0.45 * dim})`;
-  ctx.font = `84px ${DISPLAY}`;
-  ctx.fillText(opt.title.toUpperCase(), pad, 262);
+  const name = opt.title.toUpperCase();
+  fit(ctx, name, inner, 104, DISPLAY);
+  ctx.fillStyle = '#ffffff';
+  ctx.globalAlpha = 0.6 + 0.4 * dim;
+  ctx.fillText(name, pad, 250);
+  ctx.globalAlpha = 1;
+  fit(ctx, opt.price, inner, 70, BODY, '700');
   ctx.fillStyle = accent;
-  ctx.font = `600 60px ${BODY}`;
-  ctx.fillText(opt.price, pad, 338);
+  ctx.fillText(opt.price, pad, 328);
 
-  // your drive
-  const boxY = 384;
-  const boxH = 300;
+  // what a crash costs with this package
+  const boxY = 372;
+  const boxH = 400;
   const zero = opt.yourCost === 0;
-  ctx.fillStyle = zero ? 'rgba(20,90,50,0.45)' : 'rgba(110,22,34,0.5)';
-  roundRect(ctx, pad, boxY, W - pad * 2, boxH, 22);
+  ctx.fillStyle = zero ? 'rgba(18,92,52,0.6)' : 'rgba(120,22,36,0.62)';
+  roundRect(ctx, pad, boxY, inner, boxH, 24);
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = zero ? 'rgba(80,235,140,0.55)' : 'rgba(255,92,112,0.55)';
-  roundRect(ctx, pad, boxY, W - pad * 2, boxH, 22);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = zero ? 'rgba(90,240,150,0.75)' : 'rgba(255,100,120,0.75)';
+  roundRect(ctx, pad, boxY, inner, boxH, 24);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(220,235,245,0.8)';
-  ctx.font = `600 44px ${BODY}`;
-  ctx.fillText(req.hasRealDamage ? 'YOUR DRIVE' : 'EXAMPLE CRASH', pad + 34, boxY + 66);
-  ctx.fillStyle = zero ? '#52f08c' : '#ff6678';
-  ctx.font = `176px ${DISPLAY}`;
-  ctx.fillText(euro(opt.yourCost), pad + 30, boxY + 232);
-  if (req.currentCostEur !== opt.yourCost) {
-    ctx.fillStyle = 'rgba(220,235,245,0.62)';
-    ctx.font = `500 34px ${BODY}`;
-    ctx.fillText(`TODAY ${euro(req.currentCostEur)}`, pad + 34, boxY + boxH - 26);
-  }
+  ctx.fillStyle = '#e4f1fa';
+  ctx.font = `700 46px ${BODY}`;
+  ctx.fillText(req.hasRealDamage ? 'YOUR DRIVE' : 'EXAMPLE CRASH', pad + 32, boxY + 72);
+  const val = euro(opt.yourCost);
+  fit(ctx, val, inner - 64, 230, DISPLAY);
+  ctx.fillStyle = zero ? '#5cf596' : '#ff7083';
+  ctx.fillText(val, pad + 30, boxY + 270);
   if (opt.savings > 0) {
     const t = `SAVE ${euro(opt.savings)}`;
-    ctx.font = `600 36px ${BODY}`;
-    const tw = ctx.measureText(t).width + 36;
-    ctx.fillStyle = 'rgba(82,240,140,0.16)';
-    roundRect(ctx, W - pad - 30 - tw, boxY + 30, tw, 54, 10);
+    ctx.font = `700 44px ${BODY}`;
+    const tw = ctx.measureText(t).width + 40;
+    ctx.fillStyle = 'rgba(92,245,150,0.2)';
+    roundRect(ctx, pad + 32, boxY + boxH - 98, tw, 64, 12);
     ctx.fill();
-    ctx.strokeStyle = '#52f08c';
-    ctx.lineWidth = 3;
-    roundRect(ctx, W - pad - 30 - tw, boxY + 30, tw, 54, 10);
+    ctx.strokeStyle = '#5cf596';
+    ctx.lineWidth = 4;
+    roundRect(ctx, pad + 32, boxY + boxH - 98, tw, 64, 12);
     ctx.stroke();
-    ctx.fillStyle = '#52f08c';
-    ctx.fillText(t, W - pad - 30 - tw + 18, boxY + 69);
+    ctx.fillStyle = '#5cf596';
+    ctx.fillText(t, pad + 52, boxY + boxH - 50);
+  }
+  if (req.currentCostEur !== opt.yourCost) {
+    ctx.fillStyle = 'rgba(228,241,250,0.8)';
+    ctx.font = `600 40px ${BODY}`;
+    const t = `TODAY ${euro(req.currentCostEur)}`;
+    ctx.fillText(t, W - pad - 32 - ctx.measureText(t).width, boxY + boxH - 50);
   }
 
   // key / action
-  const by = H - 232;
-  ctx.fillStyle = opt.selectable ? accent : 'rgba(109,138,160,0.22)';
-  ctx.globalAlpha = opt.selectable ? 1 : 0.8;
-  roundRect(ctx, pad, by, W - pad * 2, 112, 20);
+  const by = H - 222;
+  ctx.fillStyle = opt.selectable ? accent : 'rgba(109,138,160,0.25)';
+  roundRect(ctx, pad, by, inner, 132, 24);
   ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = opt.selectable ? '#03121f' : 'rgba(220,235,245,0.55)';
-  ctx.font = `700 52px ${BODY}`;
-  const label = opt.selectable ? `[${index + 1}]  ${req.actionLabel.replace('SELECT', 'CHOOSE')}` : opt.badge === 'current' ? 'YOUR PROTECTION' : 'ALREADY INCLUDED';
+  ctx.fillStyle = opt.selectable ? '#02101c' : 'rgba(228,241,250,0.7)';
+  const label = opt.selectable ? `${req.actionLabel.replace('SELECT', 'CHOOSE')}` : opt.badge === 'current' ? 'YOUR PROTECTION' : 'ALREADY INCLUDED';
+  fit(ctx, label, inner - 40, 60, BODY, '700');
   const lw = ctx.measureText(label).width;
-  ctx.fillText(label, (W - lw) / 2, by + 72);
-
+  ctx.fillText(label, (W - lw) / 2, by + 88);
   return canvas;
 }
 
@@ -372,7 +383,7 @@ export class InsuranceGates {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     this.textures.push(tex);
-    const panelMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
+    const panelMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false });
     mats.push(panelMat);
     const panelGeo = new THREE.PlaneGeometry(PANEL_W, PANEL_H);
     this.geoms.push(panelGeo);
@@ -506,9 +517,10 @@ export class InsuranceGates {
       const fade = leaving ? (chosen ? 1 - Math.max(0, outT - 0.4) / 0.6 : 1 - Math.min(1, outT * 2)) : 1;
       const alpha = easeIn * Math.max(0, fade);
       const bob = Math.sin(this.time * 1.5 + i * 1.7) * 0.06;
-      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.24 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
+      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.22 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
       gate.group.scale.setScalar(sc);
-      gate.group.position.y = bob;
+      // scale about the card centre, not the road: the highlighted card grows in place
+      gate.group.position.y = bob - PANEL_Y * (sc - 1);
       // the highlighted card steps towards the car so it is drawn over its neighbours
       gate.group.position.z = 0.9 * gate.hot;
       gate.panelMat.opacity = alpha * (0.78 + 0.22 * gate.hot) * cardDim;
