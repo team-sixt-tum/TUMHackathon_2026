@@ -32,6 +32,11 @@ const CITIES = {
     lat0: 41.391047, lon0: 2.180648,
     // the Eixample is mapped in many building:parts: keep them (and footways) only around the playable box
     detailBox: { minX: -620, maxX: 760, minZ: -580, maxZ: 500 },
+  // Via dei Fori Imperiali between Piazza Venezia and the Colosseum (origin = Arco di Costantino)
+  rome: {
+    dir: 'rome', raw: 'rome.json',
+    bbox: { s: 41.883, w: 12.474, n: 41.901, e: 12.502 },
+    lat0: 41.88976, lon0: 12.49067,
   },
 };
 const cfg = CITIES[CITY];
@@ -150,6 +155,46 @@ function mergeDualCarriageway(elements, name, xSplit, box) {
   }
   elements.push(...newWays);
   console.log(`merged ${name}: ${ways.length} one-way pieces -> boulevard of ${centre.length} nodes, ${moved} shared nodes moved`);
+}
+
+/**
+ * Rome: Via dei Fori Imperiali is mapped as a patchwork of service ways (closed to private cars,
+ * partly split into one-way halves). All its pieces are replaced by one wide two-way boulevard
+ * along `centre` ([x, z] game metres); nodes other ways share with the removed pieces move onto
+ * the new centre line so the street network stays connected.
+ */
+function replaceWithBoulevard(elements, name, centre, extraTags) {
+  const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway);
+  if (!ways.length) return;
+  const toXZ = (g) => [(g.lon - LON0) * MX, -(g.lat - LAT0) * MZ];
+  const geo = ([x, z]) => ({ lat: unpz(z), lon: unpx(x) });
+  const nearestOn = (p) => {
+    let best = null, bd = Infinity;
+    for (let i = 0; i < centre.length - 1; i++) {
+      const [ax, az] = centre[i], [bx, bz] = centre[i + 1];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2)) : 0;
+      const q = [ax + dx * t, az + dz * t];
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  };
+  const removed = new Set(ways);
+  const keys = new Set();
+  for (const w of ways) for (const g of w.geometry) if (g) keys.add(gkey(g));
+  for (let i = elements.length - 1; i >= 0; i--) if (removed.has(elements[i])) elements.splice(i, 1);
+  let moved = 0;
+  for (const e of elements) {
+    if (e.type !== 'way' || !e.geometry || !e.tags?.highway) continue;
+    e.geometry = e.geometry.map((g) => {
+      if (!g || !keys.has(gkey(g))) return g;
+      moved++;
+      return geo(nearestOn(toXZ(g)));
+    });
+  }
+  elements.push({ type: 'way', id: 9e12 + 11, tags: { highway: 'secondary', name, ...extraTags }, geometry: centre.map(geo) });
+  console.log(`replaced ${name}: ${ways.length} pieces -> boulevard of ${centre.length} nodes, ${moved} shared nodes moved`);
 }
 
 function flat(geom) {
@@ -291,6 +336,16 @@ const parisRoofs = (b) => {
 };
 // Barcelona: Passeig de Sant Joan between Plaça de Tetuan and the Arc de Triomf
 if (CITY === 'barcelona') mergeDualCarriageway(raw.elements, 'Passeig de Sant Joan', -95, { minX: -345, maxX: -60, minZ: -350, maxZ: -50 });
+if (CITY === 'rome') {
+  // Piazza Venezia -> Colosseum, ending on the axis of the Arco di Costantino (the run curves
+  // off it through the arch)
+  replaceWithBoulevard(raw.elements, 'Via dei Fori Imperiali', [
+    [-602, -636], [-586, -627], [-574, -613], [-562, -599], [-550, -583], [-526, -564],
+    [-491, -538], [-412, -480], [-383, -458], [-361, -442], [-332, -417], [-301, -393], [-271, -369],
+    [-243, -350], [-212, -329], [-181, -309], [-146, -280], [-118, -258], [-90, -236], [-58, -210],
+    [-24, -186], [2, -176], [20, -168], [32, -156], [44, -136],
+  ], { lanes: '6', width: '22' });
+}
 
 const out = {
   meta: {

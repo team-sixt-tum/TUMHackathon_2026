@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -48,6 +48,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Passeig de Sant Joan',
     finishGate: 'Arc de Triomf',
     outroRoute: 'PASSEIG DE SANT JOAN → ARC DE TRIOMF · BARCELONA',
+  },
+  rome: {
+    name: 'Roma',
+    city: 'Rome',
+    subtitle: 'ROMA · FORI IMPERIALI • OPEN WORLD',
+    runStreet: 'Via dei Fori Imperiali',
+    finishGate: 'Arco di Costantino',
+    outroRoute: 'VIA DEI FORI IMPERIALI → ARCO DI COSTANTINO · ROMA',
   },
 };
 
