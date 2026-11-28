@@ -280,17 +280,17 @@ export class VehicleController {
       const steerRight = !wrecked && input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
       handbrake = wrecked || input.isDown('Space');
 
-      // Speed-sensitive steering (nimble at low speed, rock-steady on Ocean Drive at high speed)
-      const speedNorm = Math.min(1, this.speedKmh / 110);
+      // Speed-sensitive steering: tighter at city corners, calm at high speed, fast crisp self-centering
+      const speedNorm = Math.min(1, this.speedKmh / 125);
       const dynamicMaxSteer = THREE.MathUtils.lerp(
         p.maxSteerAngle,
         p.highSpeedSteerAngle,
-        speedNorm * speedNorm
+        Math.pow(speedNorm, 1.65)
       );
       const rawSteer = steerLeft - steerRight; // +left, -right
       const pullBias = totalSpeedMs > 3 ? this.damage.getSteeringPullBias() : 0;
       const targetSteer = rawSteer * dynamicMaxSteer + pullBias;
-      const steerRate = rawSteer === 0 ? p.steerSpeed * 1.45 : p.steerSpeed;
+      const steerRate = rawSteer === 0 ? p.steerSpeed * 1.9 : p.steerSpeed;
       this.currentSteer = THREE.MathUtils.lerp(
         this.currentSteer,
         targetSteer,
@@ -424,6 +424,39 @@ export class VehicleController {
       if (handbrake && totalSpeedMs > 4) slip = Math.max(slip, 0.55);
       this.tireSlip = Math.max(slip, this.wheelSpin);
 
+      // Cornering polish & realistic suspension body roll / brake nose-dive per vehicle
+      const rollFactor = p.bodyRollFactor ?? 1.0;
+      const steerNorm = this.getSteerNormalized();
+      if (totalSpeedMs > 2.5) {
+        // Soft-suspension SUVs/vans lean noticeably outward in corners; track cars stay flat
+        const cornerIntensity = THREE.MathUtils.clamp(totalSpeedMs / 18, 0, 1.4) * steerNorm;
+        const rollTorque = cornerIntensity * p.mass * 1.35 * rollFactor;
+        const diveTorque = this.isBrakingVisual
+          ? THREE.MathUtils.clamp(this.forwardSpeedMs / 20, 0, 1) * p.mass * 0.9 * rollFactor
+          : -this.currentThrottle * THREE.MathUtils.clamp(1 - totalSpeedMs / 28, 0, 1) * p.mass * 0.55 * rollFactor;
+        this.chassisBody.applyTorqueImpulse(
+          {
+            x: (this.tempForward.x * rollTorque + this.tempRight.x * diveTorque) * dt,
+            y: 0,
+            z: (this.tempForward.z * rollTorque + this.tempRight.z * diveTorque) * dt,
+          },
+          true
+        );
+
+        // Clean cornering turn-in & yaw damping at city intersections (only when not handbraking)
+        if (!handbrake && Math.abs(lateralSpeedMs) > 0.4) {
+          const angVelY = this.chassisBody.angvel().y;
+          const gripHelp = (p.lateralGripBias ?? 1.0) * 0.32;
+          // Dampen unwanted post-corner wobble when straightening out
+          if (rawSteer === 0 && Math.abs(angVelY) > 0.08) {
+            this.chassisBody.applyTorqueImpulse(
+              { x: 0, y: -angVelY * p.mass * 0.45 * gripHelp * dt, z: 0 },
+              true
+            );
+          }
+        }
+      }
+
       this.updateDrivetrain(dt, this.currentThrottle, this.isReversingVisual);
     } else {
       // Parked fleet car: engage parking brake firmly and keep wheels straight
@@ -488,18 +521,28 @@ export class VehicleController {
   }
 
   private applyStabilityAssist(strength: number): void {
-    // Keep vehicle from excessive roll or pitch; also add slight speed-based aerodynamic downforce
+    // Progressive anti-roll: allow natural cornering lean on soft-suspension cars,
+    // then ramp up firmly past ~10 deg so no vehicle ever flips over.
     const upY = this.tempUp.y;
-    if (upY < 0.995) {
-      // Cross product of current up with world up (0, 1, 0) gives stabilizing torque axis
-      const tx = -this.tempUp.z * strength * (1.2 - upY);
-      const tz = this.tempUp.x * strength * (1.2 - upY);
+    const rollFactor = this.config.physics.bodyRollFactor ?? 1.0;
+    const softAllow = THREE.MathUtils.clamp(rollFactor, 0.25, 2.4);
+    if (upY < 0.996) {
+      const tilt = 1 - upY;
+      // Gentle uprighting for small tilts on soft cars; strong safety wall above ~12 deg (tilt > 0.022)
+      const progressiveScale =
+        tilt < 0.022
+          ? THREE.MathUtils.clamp(1.1 / softAllow, 0.22, 1.35)
+          : 1.0 + (tilt - 0.022) * 35;
+      const effStrength = strength * progressiveScale;
+      const tx = -this.tempUp.z * effStrength * (1.15 - upY);
+      const tz = this.tempUp.x * effStrength * (1.15 - upY);
       const angVel = this.chassisBody.angvel();
+      const damp = effStrength * (tilt < 0.022 ? 0.16 : 0.28);
       this.chassisBody.applyTorqueImpulse(
         {
-          x: (tx - angVel.x * strength * 0.25) * this.physics.fixedTimestep,
+          x: (tx - angVel.x * damp) * this.physics.fixedTimestep,
           y: 0,
-          z: (tz - angVel.z * strength * 0.25) * this.physics.fixedTimestep,
+          z: (tz - angVel.z * damp) * this.physics.fixedTimestep,
         },
         true
       );
