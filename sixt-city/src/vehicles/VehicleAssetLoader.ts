@@ -40,6 +40,30 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
   return buildProceduralVehicle(config);
 }
 
+const sharedGltf = new Map<string, ReturnType<typeof gltfLoader.loadAsync>>();
+
+/**
+ * Like loadVehicleVisuals, but for many copies of the same model (police patrol cars):
+ * the GLB is downloaded and parsed once, every copy gets its own scene and materials.
+ */
+export async function loadVehicleVisualsShared(config: VehicleConfig): Promise<BuiltVehicleVisuals> {
+  if (!config.modelPath) return buildProceduralVehicle(config);
+  let pending = sharedGltf.get(config.modelPath);
+  if (!pending) {
+    pending = gltfLoader.loadAsync(config.modelPath);
+    sharedGltf.set(config.modelPath, pending);
+  }
+  const gltf = await pending;
+  const scene = gltf.scene.clone(true);
+  scene.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+    }
+  });
+  await yieldToBrowser();
+  return wrapExternalGltf(scene, config);
+}
+
 function findNodeFlexible(root: THREE.Object3D, rawName: string): THREE.Object3D | undefined {
   const exact = root.getObjectByName(rawName);
   if (exact) return exact;

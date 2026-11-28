@@ -111,6 +111,8 @@ export const App: React.FC = () => {
   }, []);
 
   const handleOpenBooking = useCallback((vehicle: VehicleConfig) => {
+    // police cars can be driven off the kerb, but SIXT does not rent them out
+    if (vehicle.isPolice) return;
     setBookingVehicle(vehicle);
     engineRef.current?.setPausedForMenu(true);
     engineRef.current?.startBookingShowroom(vehicle.id);

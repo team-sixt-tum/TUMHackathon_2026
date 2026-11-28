@@ -13,6 +13,7 @@ import { UpsellController } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
 import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
+import { PoliceSystem } from '../police/PoliceSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
@@ -55,6 +56,8 @@ export class GameEngine {
   private tireEffects!: TireEffects;
   /** SIXT upgrade run (collectable booking options), maps with a suitable boulevard only */
   private upsell: UpsellController | null = null;
+  /** Police patrols (Munich only) */
+  private police: PoliceSystem | null = null;
   private damageEffects!: DamageEffects;
   private readonly drivingStyle = new DrivingStyleTracker();
   private readonly telemetryService = new DrivingTelemetryService(this.drivingStyle.sessionId);
@@ -171,6 +174,14 @@ export class GameEngine {
     }, this.gameMap.vehicleSpawns);
     // every car is in place on the first frame (the loading slides cover the wait)
     await this.vehicleManager.whenFleetLoaded();
+    if (this.gameMap.getTrafficRoads) {
+      this.police = new PoliceSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
+      await this.police.init(this.gameMap, this.gameMap.playerSpawn, (n, total) =>
+        this.setLoadProgress(0.99, `Police on patrol ${n}/${total}`)
+      );
+      if (this.disposed) return;
+      this.rendererManager.prewarm(this.police.getRoots());
+    }
     this.damageEffects = new DamageEffects();
     this.rendererManager.scene.add(this.damageEffects.group);
     void this.telemetryService.initSession(this.mapId, this.vehicleManager.getFleetConditionSnapshots());
@@ -204,6 +215,12 @@ export class GameEngine {
     this.cameraController = new CameraController(this.rendererManager.camera, this.physics);
     const spawn = this.gameMap.playerSpawn;
     this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
+    // patrols brake for the player and only leave the kerb when the player is out of sight
+    const policePlayerPos = new THREE.Vector3();
+    this.police?.setPlayerSource(() => {
+      const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+      return car ? car.getPosition(policePlayerPos) : this.character.getPosition(policePlayerPos);
+    });
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
     this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
     this.cabinLight.castShadow = false;
@@ -238,6 +255,9 @@ export class GameEngine {
     // Expose a clean read-only debug handle on window for testing & diagnostics
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
+      getPoliceInfo: () => this.police?.getInfo() ?? null,
+      getPolicePatrols: () => this.police?.getPatrols() ?? [],
+      simulatePolice: (seconds?: number, cars?: number, seed?: number) => this.police?.simulate(seconds, cars, seed) ?? null,
       introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
@@ -362,6 +382,7 @@ export class GameEngine {
           this.character.stepPhysics(fixedDt, this.input, this.cameraController.getYaw());
         }
         this.vehicleManager.stepPhysics(fixedDt, this.input);
+        this.police?.stepPhysics(fixedDt);
         this.physics.step();
 
         this.vehicleManager.capturePostStep();
@@ -374,6 +395,7 @@ export class GameEngine {
       const alpha = this.accumulator / fixedDt;
       this.physics.interpolateDynamicProps(alpha);
       this.vehicleManager.updateVisuals(alpha);
+      this.police?.updateVisuals(alpha);
       this.character.updateVisuals(alpha, frameDt);
 
       const charPos = this.character.getPosition(this.tempPlayerPos);
@@ -1339,6 +1361,7 @@ export class GameEngine {
     this.audio.dispose();
     this.tireEffects?.dispose();
     this.upsell?.dispose();
+    this.police?.dispose();
     this.damageEffects?.dispose();
     this.character?.dispose();
     this.vehicleManager?.dispose();

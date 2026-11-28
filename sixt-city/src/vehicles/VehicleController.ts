@@ -784,6 +784,15 @@ export class VehicleController {
     };
   }
 
+  /**
+   * Removes this car's physics (body, collider, wheel controller) but keeps the visuals, so the
+   * model can be handed back to an AI driver (police patrol leaving the kerb).
+   */
+  public detachPhysics(): void {
+    this.physics.world.removeVehicleController(this.vehicleController);
+    this.physics.world.removeRigidBody(this.chassisBody);
+  }
+
   public dispose(): void {
     this.vehicleController.free();
     this.visuals.root.traverse((obj) => {

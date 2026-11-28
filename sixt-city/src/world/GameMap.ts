@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
 export type MapId = 'munich' | 'miami';
@@ -59,6 +60,12 @@ export interface GameMap {
 
   /** Boulevard the SIXT upgrade run (collectable booking options) is laid out on */
   readonly upsellRun?: UpsellRunPath | null;
+
+  /**
+   * Roads for AI traffic (police patrols): drivable centre lines with width / lanes / one-way,
+   * already clipped well inside the playable area. Maps without traffic leave this out.
+   */
+  getTrafficRoads?(edgeMargin: number): TrafficRoad[];
 
   /** Drivable route (flat [x0, z0, ...]) between two points, for the minimap navigation */
   findRoute?(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null;

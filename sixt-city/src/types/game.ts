@@ -108,6 +108,8 @@ export interface VehicleConfig {
   spawnPosition: [number, number, number];
   spawnYaw: number;
   physics: VehiclePhysicsParams;
+  /** Police patrol car: drivable when parked at the kerb, never part of the rentable fleet */
+  isPolice?: boolean;
 }
 
 export interface NearbyVehicleInfo {

@@ -70,7 +70,22 @@ export class VehicleManager {
   }
 
   public getLoadedFleetCount(): number {
-    return this.vehicles.length;
+    return this.vehicles.filter((v) => !v.config.isPolice).length;
+  }
+
+  /** A car managed elsewhere (parked police car) joins the drivable vehicles */
+  public addVehicle(controller: VehicleController): void {
+    if (!this.vehicles.includes(controller)) this.vehicles.push(controller);
+  }
+
+  /** Takes a car out again without disposing its visuals; never the one being driven */
+  public removeVehicle(controller: VehicleController): boolean {
+    if (controller === this.activeVehicle) return false;
+    const i = this.vehicles.indexOf(controller);
+    if (i < 0) return false;
+    this.vehicles.splice(i, 1);
+    this.lodState.delete(controller);
+    return true;
   }
 
   public async spawnFleet(onFleetCountChanged?: () => void, spawns?: SpawnPose[]): Promise<void> {

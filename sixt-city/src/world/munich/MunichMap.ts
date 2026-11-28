@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
+import type { TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
 import { GameMap, MinimapSource, SpawnPose } from '../GameMap';
 import { RoadRouter } from '../RoadRouter';
@@ -1391,6 +1392,26 @@ export class MunichMap implements GameMap {
       finishGate: { x: G.x, z: G.z, yaw: G.yaw, depth: G.depth, width: G.archWidth, height: G.archHeight },
       branches,
     };
+  }
+
+  /** Roads for the police patrols: residential and main roads, no bridges, clipped inside PLAY */
+  public getTrafficRoads(edgeMargin: number): TrafficRoad[] {
+    const out: TrafficRoad[] = [];
+    const inside = (x: number, z: number) => inBox(x, z, PLAY, -edgeMargin);
+    for (const r of this.map.roads) {
+      if (r.c < 1 || r.c > 2 || r.b) continue;
+      let cur: number[] = [];
+      const flush = () => {
+        if (cur.length >= 4) out.push({ p: cur, w: r.w, l: r.l, o: r.o === 1, c: r.c });
+        cur = [];
+      };
+      for (let i = 0; i < r.p.length; i += 2) {
+        if (inside(r.p[i], r.p[i + 1])) cur.push(r.p[i], r.p[i + 1]);
+        else flush();
+      }
+      flush();
+    }
+    return out;
   }
 
   public findRoute(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {
