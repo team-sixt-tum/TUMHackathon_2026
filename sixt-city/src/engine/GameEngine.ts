@@ -19,6 +19,7 @@ import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
 import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
+import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -604,13 +605,28 @@ export class GameEngine {
       if (this.upsell) {
         const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
         let carState = null;
+        let carPos: THREE.Vector3 | null = null;
         if (car) {
+          carPos = car.getPosition(this.tempFocusPos);
           car.getQuaternion(this.tempVehQuat);
           const fwd = this.tempImpactDelta.set(0, 0, 1).applyQuaternion(this.tempVehQuat);
           const fl = Math.hypot(fwd.x, fwd.z) || 1;
           carState = { fwdX: fwd.x / fl, fwdZ: fwd.z / fl, speed: car.getSpeedMs(), condition: car.damage.getSnapshot() };
         }
-        this.upsell.update(frameDt, this.rendererManager.camera, car ? car.getPosition(this.tempFocusPos) : null, carState);
+        this.upsell.update(frameDt, this.rendererManager.camera, carPos, carState);
+        if (car && carPos && carState) {
+          const target = this.upsell.getDashboardNaviTarget(carPos.x, carPos.z);
+          const hasCarPlay = upsellStore.getItems(car.config.id).some((x) => x.def.code === 'NG');
+          updateSharedDashboardNavi(
+            carPos.x,
+            carPos.z,
+            carState.fwdX,
+            carState.fwdZ,
+            target,
+            hasCarPlay,
+            this.elapsedTime
+          );
+        }
       }
       this.lodTimer += frameDt;
       if (this.lodTimer > 0.1) {

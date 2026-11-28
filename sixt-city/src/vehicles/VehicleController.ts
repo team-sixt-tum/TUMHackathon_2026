@@ -11,6 +11,7 @@ import {
 } from '../engine/PhysicsWorld';
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
+import { createDashboardNaviDisplay } from './DashboardNavi';
 import { VehicleDamage } from './VehicleDamage';
 import { VehicleUpgradeVisuals } from './VehicleUpgradeVisuals';
 
@@ -102,6 +103,10 @@ export class VehicleController {
     this.visuals = visuals;
     this.damage = new VehicleDamage(config, visuals);
     this.upgrades = new VehicleUpgradeVisuals(config, visuals);
+    // Built-in in-car dashboard navigation screen snapped flush onto each model's center screen
+    const dashNavi = createDashboardNaviDisplay(config, visuals);
+    visuals.chassisMesh.add(dashNavi);
+    visuals.interiorParts?.push(dashNavi);
     this.physics = physics;
 
     this.isElectric = /electric/i.test(config.specs.fuel);
