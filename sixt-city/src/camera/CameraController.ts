@@ -9,7 +9,7 @@ import { VehicleController } from '../vehicles/VehicleController';
  * - Third-person character orbit camera
  * - Smooth third-person vehicle chase camera with auto-centering + free mouse look
  * - True first-person driver's seat cockpit camera inside the real GLB cabin
- * - Hood driving perspective (C cycles: Chase -> Cockpit -> Hood)
+ * - C toggles Chase <-> Cockpit
  * - Speed-dependent FOV & Rapier raycast camera collision avoidance
  */
 export class CameraController {
@@ -62,8 +62,6 @@ export class CameraController {
       this.perspective = 'cockpit';
       this.cockpitLookYaw = 0;
       this.cockpitLookPitch = -0.07;
-    } else if (this.perspective === 'cockpit') {
-      this.perspective = 'hood';
     } else {
       this.perspective = 'chase';
     }
@@ -258,29 +256,6 @@ export class CameraController {
 
       // Wide natural cockpit FOV so the real steering wheel, dashboard & road are all comfortably visible
       const targetFov = THREE.MathUtils.lerp(72, 82, speedRatio);
-      this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, 6 * dt));
-      this.yaw = Math.atan2(-forward.x, -forward.z);
-      return;
-    }
-
-    if (this.perspective === 'hood') {
-      this.tempUp.set(0, 1, 0).applyQuaternion(carQuat);
-      const hoodHeight = vehicle.config.chassisDimensions[1] * 0.62 + 0.45;
-      const hoodForward = vehicle.config.chassisDimensions[2] * 0.14;
-
-      this.desiredPos
-        .copy(carPos)
-        .addScaledVector(this.tempUp, hoodHeight)
-        .addScaledVector(forward, hoodForward);
-      this.desiredLookAt
-        .copy(this.desiredPos)
-        .addScaledVector(forward, 18)
-        .addScaledVector(this.tempUp, -0.35);
-
-      this.currentPos.lerp(this.desiredPos, Math.min(1, 24 * dt));
-      this.currentLookAt.lerp(this.desiredLookAt, Math.min(1, 24 * dt));
-
-      const targetFov = THREE.MathUtils.lerp(66, 79, speedRatio);
       this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, 6 * dt));
       this.yaw = Math.atan2(-forward.x, -forward.z);
       return;

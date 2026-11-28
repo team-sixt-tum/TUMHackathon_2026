@@ -234,10 +234,10 @@ export const Hud: React.FC<HudProps> = ({
                   e.stopPropagation();
                   onToggleCamera();
                 }}
-                title="Switch Camera: Chase / Cockpit / Hood (C)"
+                title="Switch Camera: Chase / Cockpit (C)"
               >
                 <Camera size={14} />
-                <span>{hud.cameraPerspective === 'cockpit' ? 'IN' : hud.cameraPerspective === 'hood' ? 'HOOD' : '3RD'}</span>
+                <span>{hud.cameraPerspective === 'cockpit' ? 'IN' : '3RD'}</span>
               </button>
 
               <button

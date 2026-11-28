@@ -157,10 +157,14 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
     );
   }
 
+  // Road wheels: auto-detect tyre/rim/disc geometry around each wheel and re-pivot it on the hub
+  const autoWheels = extractRoadWheels(modelScene, chassisMesh, config, restingWheelBottomY);
+
   // Bind optional named wheel meshes only if their local pivot is localized near the wheel hub
   const names = config.wheelMeshNames;
   const wheelKeys = [names?.frontLeft, names?.frontRight, names?.rearLeft, names?.rearRight];
   const wheelNodes: THREE.Object3D[] = wheelKeys.map((name, idx) => {
+    if (autoWheels[idx]) return autoWheels[idx]!;
     if (name) {
       const found = modelScene.getObjectByName(name);
       if (found) {
@@ -487,4 +491,250 @@ function extractSteeringWheelFromMergedMeshes(
   }
 
   return spinPivot;
+}
+
+interface MeshIslands {
+  mesh: THREE.Mesh;
+  /** island root id per vertex */
+  rootOf: Int32Array;
+  islands: Map<number, IslandStats>;
+}
+
+interface IslandStats {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+  /** wheel index (0..3) this island is assigned to, -1 = stays on the body */
+  wheel: number;
+}
+
+const CALIPER_NAME = /cal+iper/i;
+const WHEEL_PART_NAME = /wheel|tire|tyre|rim|disc/i;
+
+/** Brake calipers stay on the body. Stops at wheel nodes, because some models nest whole wheels under a "Calliper" group. */
+function hasCaliperAncestor(obj: THREE.Object3D | null): boolean {
+  for (let o = obj; o; o = o.parent) {
+    if (CALIPER_NAME.test(o.name)) return true;
+    if (o !== obj && WHEEL_PART_NAME.test(o.name)) return false;
+  }
+  return false;
+}
+
+/**
+ * Finds the road wheels of a GLB car automatically and moves their geometry onto hub pivots
+ * (chassis space, children of `chassisSpace`) so they can spin and steer.
+ *
+ * Works for separately modelled wheels as well as wheels merged into big body meshes:
+ *  1. Split candidate meshes into connected triangle islands (in chassis space).
+ *  2. Per wheel, the tyre is the largest roughly circular island touching the ground near the
+ *     configured wheel position -> exact hub centre and visual radius.
+ *  3. Every island that lies completely inside that tyre cylinder (rim, spokes, brake disc, bolts)
+ *     moves with the wheel. Brake calipers (by node name) and wheel-arch liners stay on the body.
+ */
+function extractRoadWheels(
+  modelScene: THREE.Group,
+  chassisSpace: THREE.Group,
+  config: VehicleConfig,
+  groundY: number
+): Array<THREE.Object3D | undefined> {
+  chassisSpace.updateMatrixWorld(true);
+  const invChassis = chassisSpace.matrixWorld.clone().invert();
+  const result: Array<THREE.Object3D | undefined> = [undefined, undefined, undefined, undefined];
+
+  // Search boxes around the configured wheel positions (generous: configs are approximate)
+  const searchBoxes = config.wheelPositions.map(
+    ([x, , z]) =>
+      new THREE.Box3(
+        new THREE.Vector3(x - 0.75, groundY - 0.2, z - 0.8),
+        new THREE.Vector3(x + 0.75, groundY + 1.1, z + 0.8)
+      )
+  );
+
+  // --- 1. islands of all candidate meshes
+  const meshes: MeshIslands[] = [];
+  const meshBox = new THREE.Box3();
+  const toChassis = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  modelScene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh || !obj.visible) return;
+    const geo = obj.geometry as THREE.BufferGeometry;
+    const pos = geo?.attributes.position as THREE.BufferAttribute | undefined;
+    if (!pos || pos.count === 0 || geo.groups.length > 1 || Array.isArray(obj.material)) return;
+    if (geo.morphAttributes && Object.keys(geo.morphAttributes).length > 0) return;
+    meshBox.setFromObject(obj).applyMatrix4(invChassis);
+    if (!searchBoxes.some((b) => b.intersectsBox(meshBox))) return;
+    if (!geo.index) {
+      const idx = new Uint32Array(pos.count);
+      for (let i = 0; i < idx.length; i++) idx[i] = i;
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    }
+
+    toChassis.multiplyMatrices(invChassis, obj.matrixWorld);
+    const n = pos.count;
+    const parent = new Int32Array(n);
+    for (let i = 0; i < n; i++) parent[i] = i;
+    const find = (x: number): number => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    const idxArr = geo.index!.array;
+    for (let i = 0; i + 2 < idxArr.length; i += 3) {
+      const a = find(idxArr[i]);
+      const b = find(idxArr[i + 1]);
+      const c = find(idxArr[i + 2]);
+      if (a !== b) parent[a] = b;
+      const b2 = find(b);
+      if (b2 !== c) parent[b2] = c;
+    }
+    const rootOf = new Int32Array(n);
+    const islands = new Map<number, IslandStats>();
+    for (let i = 0; i < n; i++) {
+      const r = find(i);
+      rootOf[i] = r;
+      p.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis);
+      const s = islands.get(r);
+      if (!s) {
+        islands.set(r, { minX: p.x, minY: p.y, minZ: p.z, maxX: p.x, maxY: p.y, maxZ: p.z, wheel: -1 });
+      } else {
+        if (p.x < s.minX) s.minX = p.x;
+        if (p.y < s.minY) s.minY = p.y;
+        if (p.z < s.minZ) s.minZ = p.z;
+        if (p.x > s.maxX) s.maxX = p.x;
+        if (p.y > s.maxY) s.maxY = p.y;
+        if (p.z > s.maxZ) s.maxZ = p.z;
+      }
+    }
+    meshes.push({ mesh: obj, rootOf, islands });
+  });
+
+  // --- 2. find each tyre
+  const hubs: Array<{ x: number; y: number; z: number; r: number } | null> = [];
+  for (let w = 0; w < 4; w++) {
+    const [wx, , wz] = config.wheelPositions[w];
+    let best: IslandStats | null = null;
+    let bestSize = 0;
+    for (const m of meshes) {
+      if (hasCaliperAncestor(m.mesh)) continue;
+      for (const s of m.islands.values()) {
+        const sy = s.maxY - s.minY;
+        const sz = s.maxZ - s.minZ;
+        const sx = s.maxX - s.minX;
+        if (sy < 0.4 || sy > 1.15 || sx > 0.6) continue; // tyre-sized
+        if (Math.abs(sy - sz) > sy * 0.12) continue; // round in side view
+        if (Math.abs(s.minY - groundY) > 0.15) continue; // touches the road
+        const cx = (s.minX + s.maxX) * 0.5;
+        const cz = (s.minZ + s.maxZ) * 0.5;
+        if (Math.abs(cx - wx) > 0.6 || Math.abs(cz - wz) > 0.7) continue;
+        if (Math.sign(cx) !== Math.sign(wx)) continue; // correct side of the car
+        if (sy > bestSize) {
+          bestSize = sy;
+          best = s;
+        }
+      }
+    }
+    hubs.push(
+      best
+        ? {
+            x: (best.minX + best.maxX) * 0.5,
+            y: (best.minY + best.maxY) * 0.5,
+            z: (best.minZ + best.maxZ) * 0.5,
+            r: (best.maxY - best.minY) * 0.5,
+          }
+        : null
+    );
+  }
+
+  // --- 3. assign everything inside a tyre cylinder to that wheel
+  for (const m of meshes) {
+    if (hasCaliperAncestor(m.mesh)) continue;
+    for (const s of m.islands.values()) {
+      for (let w = 0; w < 4; w++) {
+        const h = hubs[w];
+        if (!h) continue;
+        if (s.maxX - s.minX > 0.5 || Math.abs((s.minX + s.maxX) * 0.5 - h.x) > 0.32) continue;
+        const dy = Math.max(Math.abs(s.minY - h.y), Math.abs(s.maxY - h.y));
+        const dz = Math.max(Math.abs(s.minZ - h.z), Math.abs(s.maxZ - h.z));
+        // bounding-box corner inside the tyre circle (+ small tolerance)
+        if (Math.hypot(dy, dz) > h.r * 1.08 && Math.max(dy, dz) > h.r * 1.02) continue;
+        s.wheel = w;
+        break;
+      }
+    }
+  }
+
+  // --- 4. hub pivots (x = middle of all assigned parts), then split the meshes
+  const xRange = hubs.map(() => ({ min: Infinity, max: -Infinity }));
+  for (const m of meshes) {
+    for (const s of m.islands.values()) {
+      if (s.wheel < 0) continue;
+      xRange[s.wheel].min = Math.min(xRange[s.wheel].min, s.minX);
+      xRange[s.wheel].max = Math.max(xRange[s.wheel].max, s.maxX);
+    }
+  }
+  const pivots: Array<THREE.Group | undefined> = hubs.map((h, w) => {
+    if (!h) return undefined;
+    if (Number.isFinite(xRange[w].min)) h.x = (xRange[w].min + xRange[w].max) * 0.5;
+    const pivot = new THREE.Group();
+    pivot.name = `WheelPivot_${w}`;
+    pivot.position.set(h.x, h.y, h.z);
+    chassisSpace.add(pivot);
+    return pivot;
+  });
+  chassisSpace.updateMatrixWorld(true);
+
+  for (const m of meshes) {
+    const assigned = [...m.islands.values()].some((s) => s.wheel >= 0);
+    if (!assigned) continue;
+    const geo = m.mesh.geometry as THREE.BufferGeometry;
+    const idxArr = geo.index!.array;
+    const buckets: number[][] = [[], [], [], [], []]; // 0..3 wheels, 4 = body
+    for (let i = 0; i + 2 < idxArr.length; i += 3) {
+      const s = m.islands.get(m.rootOf[idxArr[i]])!;
+      const b = s.wheel >= 0 && pivots[s.wheel] ? s.wheel : 4;
+      buckets[b].push(idxArr[i], idxArr[i + 1], idxArr[i + 2]);
+    }
+    const IndexCtor = geo.attributes.position.count > 65535 ? Uint32Array : Uint16Array;
+
+    for (let w = 0; w < 4; w++) {
+      if (buckets[w].length === 0) continue;
+      const part = new THREE.BufferGeometry();
+      for (const name of Object.keys(geo.attributes)) part.setAttribute(name, geo.attributes[name]);
+      part.setIndex(new THREE.BufferAttribute(new IndexCtor(buckets[w]), 1));
+      part.computeBoundingSphere();
+      part.computeBoundingBox();
+      const wheelMesh = new THREE.Mesh(part, m.mesh.material);
+      wheelMesh.name = `${m.mesh.name}_RoadWheel${w}`;
+      wheelMesh.castShadow = m.mesh.castShadow;
+      wheelMesh.receiveShadow = m.mesh.receiveShadow;
+      m.mesh.parent?.add(wheelMesh);
+      wheelMesh.position.copy(m.mesh.position);
+      wheelMesh.quaternion.copy(m.mesh.quaternion);
+      wheelMesh.scale.copy(m.mesh.scale);
+      wheelMesh.updateMatrixWorld(true);
+      pivots[w]!.attach(wheelMesh);
+    }
+
+    if (buckets[4].length > 0) {
+      geo.setIndex(new THREE.BufferAttribute(new IndexCtor(buckets[4]), 1));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+    } else {
+      m.mesh.visible = false;
+    }
+  }
+
+  for (let w = 0; w < 4; w++) {
+    if (pivots[w] && pivots[w]!.children.length > 0) result[w] = pivots[w];
+  }
+  const found = result.filter(Boolean).length;
+  if (found < 4) {
+    console.info(`[VehicleAssetLoader] ${config.id}: auto-detected ${found}/4 road wheels`);
+  }
+  return result;
 }
