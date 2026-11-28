@@ -253,18 +253,15 @@ const VEHICLE_MATCH_RULES: Record<string, MatchRule[]> = {
     { patterns: ['vw t-cross'] },
     { patterns: ['vw t-roc', 'vw taigo', 'audi q2'] },
   ],
-  'mercedes-amg-g63': [
-    { patterns: ['mercedes-amg g 63', 'mercedes-amg g63', 'mercedes g 63', 'mercedes g63'], preferredGroupTypes: ['SUV'] },
-    { patterns: ['mercedes-benz g-class', 'mercedes g-class', 'mercedes-benz g '], preferredGroupTypes: ['SUV'] },
-    // SIXT rents no G-Class (live check 2026-11-28, MUC/BER/HAM/FRA/CGN): closest is the AMG GLS 63
+  // Exact SIXT titles first; the lot is not offered on every date, so similar cars follow
+  'mercedes-amg-gls63': [
     { patterns: ['mercedes-amg gls 63'], preferredGroupTypes: ['SUV'] },
-    { patterns: ['mercedes-benz gls', 'porsche cayenne'], preferredGroupTypes: ['SUV'] },
+    { patterns: ['mercedes-benz gls', 'bmw x7 m60', 'porsche cayenne'], preferredGroupTypes: ['SUV'] },
   ],
-  'porsche-911-gt3': [
-    { patterns: ['porsche 911 gt3', 'porsche gt3'] },
-    // SIXT rents no GT3 (live check 2026-11-28): this picks the 911 Carrera coupé
+  'porsche-911-carrera': [
+    { patterns: ['porsche 911 carrera'], exclude: ['cabrio', 'targa'], preferredGroupTypes: ['PREMIUM_COUPE'] },
     { patterns: ['porsche 911'], exclude: ['cabrio', 'targa'] },
-    { patterns: ['porsche 911', 'porsche 718', 'porsche cayman'] },
+    { patterns: ['mercedes-amg gt 63', 'porsche 911'], preferredGroupTypes: ['PREMIUM_COUPE'] },
   ],
   // Extra GLBs present in repo/models/ in case they are added to VEHICLE_REGISTRY
   'tesla-model-y': [{ patterns: ['tesla model y'] }],
