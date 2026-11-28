@@ -12,6 +12,7 @@ import {
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
 import { VehicleDamage } from './VehicleDamage';
+import { VehicleUpgradeVisuals } from './VehicleUpgradeVisuals';
 
 export interface VehicleTelemetry {
   speedKmh: number;
@@ -39,6 +40,7 @@ export class VehicleController {
   public readonly config: VehicleConfig;
   public readonly visuals: BuiltVehicleVisuals;
   public readonly damage: VehicleDamage;
+  public readonly upgrades: VehicleUpgradeVisuals;
   public readonly chassisBody: RAPIER.RigidBody;
   public readonly chassisCollider: RAPIER.Collider;
   public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
@@ -98,6 +100,7 @@ export class VehicleController {
     this.config = config;
     this.visuals = visuals;
     this.damage = new VehicleDamage(config, visuals);
+    this.upgrades = new VehicleUpgradeVisuals(config, visuals);
     this.physics = physics;
 
     this.isElectric = /electric/i.test(config.specs.fuel);
@@ -257,12 +260,6 @@ export class VehicleController {
       const steerLeft = !wrecked && input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0;
       const steerRight = !wrecked && input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
       handbrake = wrecked || input.isDown('Space');
-
-      // X resets the car upright (and replaces it if wrecked)
-      if (input.consumePress('KeyX')) {
-        if (wrecked) this.repair();
-        else this.resetUpright();
-      }
 
       // Speed-sensitive steering (nimble at low speed, rock-steady on Ocean Drive at high speed)
       const speedNorm = Math.min(1, this.speedKmh / 110);
@@ -794,6 +791,7 @@ export class VehicleController {
   }
 
   public dispose(): void {
+    this.upgrades.dispose();
     this.vehicleController.free();
     this.visuals.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {

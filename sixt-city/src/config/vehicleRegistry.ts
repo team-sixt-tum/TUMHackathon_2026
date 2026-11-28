@@ -1,11 +1,11 @@
 import { VehicleConfig } from '../types/game';
-import { OCEAN_DRIVE_SIXT_BAYS, SIXT_PARKING_BAYS } from './worldLayout';
 
 /**
- * Full 15-Vehicle SIXT City Miami Beach Fleet Registry.
+ * Full 15-Vehicle SIXT City Fleet Registry.
  * Every vehicle has individually measured real-GLB `cockpitEyeOffset` and
  * `steeringWheelMeshName` / `steeringWheelZone` coordinates so every car's
  * original steering wheel rotates smoothly in-plane via PCA column alignment.
+ * Spawn positions and headings are supplied by the active map (only Y ride height is read here).
  */
 export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
@@ -31,8 +31,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#ff5f00',
     accentColor: '#141519',
     interiorColor: '#2a1f1a',
-    spawnPosition: [SIXT_PARKING_BAYS[2].x, 0.82, SIXT_PARKING_BAYS[2].z],
-    spawnYaw: SIXT_PARKING_BAYS[2].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1840, engineForce: 8200, reverseForce: 4000, maxBrakeForce: 170, handbrakeForce: 215,
       maxSpeedKmh: 170, maxSteerAngle: 0.52, highSpeedSteerAngle: 0.19, steerSpeed: 6.2,
@@ -61,8 +61,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#1b5eb8',
     accentColor: '#111318',
     interiorColor: '#d9cfc1',
-    spawnPosition: [SIXT_PARKING_BAYS[1].x, 0.82, SIXT_PARKING_BAYS[1].z],
-    spawnYaw: SIXT_PARKING_BAYS[1].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1680, engineForce: 7600, reverseForce: 3800, maxBrakeForce: 160, handbrakeForce: 205,
       maxSpeedKmh: 165, maxSteerAngle: 0.51, highSpeedSteerAngle: 0.18, steerSpeed: 6.0,
@@ -91,8 +91,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#1b1d22',
     accentColor: '#c8cdd6',
     interiorColor: '#8d3624',
-    spawnPosition: [SIXT_PARKING_BAYS[0].x, 0.96, SIXT_PARKING_BAYS[0].z],
-    spawnYaw: SIXT_PARKING_BAYS[0].yaw,
+    spawnPosition: [0, 0.96, 0],
+    spawnYaw: 0,
     physics: {
       mass: 2350, engineForce: 8800, reverseForce: 4600, maxBrakeForce: 205, handbrakeForce: 240,
       maxSpeedKmh: 142, maxSteerAngle: 0.48, highSpeedSteerAngle: 0.17, steerSpeed: 4.8,
@@ -121,8 +121,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#2d3748',
     accentColor: '#e2e8f0',
     interiorColor: '#3a2b24',
-    spawnPosition: [SIXT_PARKING_BAYS[3].x, 0.82, SIXT_PARKING_BAYS[3].z],
-    spawnYaw: SIXT_PARKING_BAYS[3].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1890, engineForce: 7900, reverseForce: 3900, maxBrakeForce: 170, handbrakeForce: 215,
       maxSpeedKmh: 162, maxSteerAngle: 0.50, highSpeedSteerAngle: 0.18, steerSpeed: 5.6,
@@ -151,8 +151,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#56b4e9',
     accentColor: '#111318',
     interiorColor: '#1b1d22',
-    spawnPosition: [SIXT_PARKING_BAYS[4].x, 0.82, SIXT_PARKING_BAYS[4].z],
-    spawnYaw: SIXT_PARKING_BAYS[4].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1680, engineForce: 7500, reverseForce: 3700, maxBrakeForce: 160, handbrakeForce: 205,
       maxSpeedKmh: 162, maxSteerAngle: 0.53, highSpeedSteerAngle: 0.19, steerSpeed: 6.4,
@@ -181,8 +181,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#f3b724',
     accentColor: '#17191e',
     interiorColor: '#22242a',
-    spawnPosition: [SIXT_PARKING_BAYS[5].x, 0.78, SIXT_PARKING_BAYS[5].z],
-    spawnYaw: SIXT_PARKING_BAYS[5].yaw,
+    spawnPosition: [0, 0.78, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1140, engineForce: 4900, reverseForce: 2800, maxBrakeForce: 130, handbrakeForce: 165,
       maxSpeedKmh: 132, maxSteerAngle: 0.58, highSpeedSteerAngle: 0.22, steerSpeed: 7.2,
@@ -215,8 +215,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#4a5568',
     accentColor: '#141519',
     interiorColor: '#1a1c22',
-    spawnPosition: [SIXT_PARKING_BAYS[6].x, 0.82, SIXT_PARKING_BAYS[6].z],
-    spawnYaw: SIXT_PARKING_BAYS[6].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 2050, engineForce: 8500, reverseForce: 4200, maxBrakeForce: 185, handbrakeForce: 220,
       maxSpeedKmh: 168, maxSteerAngle: 0.50, highSpeedSteerAngle: 0.18, steerSpeed: 5.8,
@@ -245,8 +245,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#1f6f54',
     accentColor: '#111318',
     interiorColor: '#1e1f24',
-    spawnPosition: [SIXT_PARKING_BAYS[7].x, 0.82, SIXT_PARKING_BAYS[7].z],
-    spawnYaw: SIXT_PARKING_BAYS[7].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1860, engineForce: 7900, reverseForce: 3900, maxBrakeForce: 170, handbrakeForce: 210,
       maxSpeedKmh: 164, maxSteerAngle: 0.51, highSpeedSteerAngle: 0.18, steerSpeed: 6.0,
@@ -275,8 +275,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#2b3a4a',
     accentColor: '#111318',
     interiorColor: '#262120',
-    spawnPosition: [SIXT_PARKING_BAYS[8].x, 0.82, SIXT_PARKING_BAYS[8].z],
-    spawnYaw: SIXT_PARKING_BAYS[8].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 2240, engineForce: 9100, reverseForce: 4500, maxBrakeForce: 195, handbrakeForce: 235,
       maxSpeedKmh: 172, maxSteerAngle: 0.49, highSpeedSteerAngle: 0.18, steerSpeed: 5.5,
@@ -305,8 +305,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#1e50a2',
     accentColor: '#14161b',
     interiorColor: '#1d1f26',
-    spawnPosition: [SIXT_PARKING_BAYS[9].x, 0.82, SIXT_PARKING_BAYS[9].z],
-    spawnYaw: SIXT_PARKING_BAYS[9].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1520, engineForce: 6600, reverseForce: 3400, maxBrakeForce: 150, handbrakeForce: 190,
       maxSpeedKmh: 152, maxSteerAngle: 0.54, highSpeedSteerAngle: 0.20, steerSpeed: 6.5,
@@ -317,7 +317,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
 
   // =========================================================================
-  // OCEAN DRIVE VIP CURBSIDE BAYS (11–15) — SUVs, Sedans & Family Vans
+  // CURBSIDE BAYS (11–15) — SUVs, Sedans & Family Vans
   // =========================================================================
   {
     id: 'bmw-x5-2024',
@@ -339,8 +339,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#d9d4cc',
     accentColor: '#181a20',
     interiorColor: '#3a2c24',
-    spawnPosition: [OCEAN_DRIVE_SIXT_BAYS[0].x, 0.94, OCEAN_DRIVE_SIXT_BAYS[0].z],
-    spawnYaw: OCEAN_DRIVE_SIXT_BAYS[0].yaw,
+    spawnPosition: [0, 0.94, 0],
+    spawnYaw: 0,
     physics: {
       mass: 2150, engineForce: 7900, reverseForce: 4100, maxBrakeForce: 185, handbrakeForce: 225,
       maxSpeedKmh: 144, maxSteerAngle: 0.49, highSpeedSteerAngle: 0.18, steerSpeed: 5.0,
@@ -369,8 +369,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#4c7397',
     accentColor: '#1b1d22',
     interiorColor: '#252830',
-    spawnPosition: [OCEAN_DRIVE_SIXT_BAYS[1].x, 0.90, OCEAN_DRIVE_SIXT_BAYS[1].z],
-    spawnYaw: OCEAN_DRIVE_SIXT_BAYS[1].yaw,
+    spawnPosition: [0, 0.90, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1720, engineForce: 6200, reverseForce: 3300, maxBrakeForce: 155, handbrakeForce: 195,
       maxSpeedKmh: 136, maxSteerAngle: 0.51, highSpeedSteerAngle: 0.19, steerSpeed: 5.5,
@@ -399,8 +399,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#25406b',
     accentColor: '#14161b',
     interiorColor: '#262320',
-    spawnPosition: [OCEAN_DRIVE_SIXT_BAYS[2].x, 0.82, OCEAN_DRIVE_SIXT_BAYS[2].z],
-    spawnYaw: OCEAN_DRIVE_SIXT_BAYS[2].yaw,
+    spawnPosition: [0, 0.82, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1740, engineForce: 7200, reverseForce: 3600, maxBrakeForce: 160, handbrakeForce: 200,
       maxSpeedKmh: 158, maxSteerAngle: 0.51, highSpeedSteerAngle: 0.18, steerSpeed: 6.0,
@@ -429,8 +429,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#b7c0cc',
     accentColor: '#1d2028',
     interiorColor: '#25272e',
-    spawnPosition: [OCEAN_DRIVE_SIXT_BAYS[3].x, 0.88, OCEAN_DRIVE_SIXT_BAYS[3].z],
-    spawnYaw: OCEAN_DRIVE_SIXT_BAYS[3].yaw,
+    spawnPosition: [0, 0.88, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1620, engineForce: 5600, reverseForce: 3100, maxBrakeForce: 150, handbrakeForce: 185,
       maxSpeedKmh: 128, maxSteerAngle: 0.53, highSpeedSteerAngle: 0.19, steerSpeed: 5.4,
@@ -459,8 +459,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     primaryColor: '#2aa198',
     accentColor: '#191b22',
     interiorColor: '#24262d',
-    spawnPosition: [OCEAN_DRIVE_SIXT_BAYS[4].x, 0.88, OCEAN_DRIVE_SIXT_BAYS[4].z],
-    spawnYaw: OCEAN_DRIVE_SIXT_BAYS[4].yaw,
+    spawnPosition: [0, 0.88, 0],
+    spawnYaw: 0,
     physics: {
       mass: 1360, engineForce: 5100, reverseForce: 2900, maxBrakeForce: 140, handbrakeForce: 175,
       maxSpeedKmh: 126, maxSteerAngle: 0.56, highSpeedSteerAngle: 0.20, steerSpeed: 6.2,

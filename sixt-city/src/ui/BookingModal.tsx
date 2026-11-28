@@ -53,18 +53,25 @@ import { BookedItemSummary, BookingSuccessPayload } from '../types/booking';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { KIND_COLORS, shortPrice } from '../upsell/upsellCatalog';
+import {
+  addonImageUrl,
+  mileageImageUrl,
+  protectionImageUrl,
+  upsellIconImageUrl,
+} from '../upsell/upsellIcons';
 import { upsellStore } from '../upsell/upsellStore';
 import { useUpsellVersion } from './UpsellHud';
+
+export type BookingStep = 0 | 1 | 2 | 3;
 
 interface BookingModalProps {
   vehicle: VehicleConfig;
   mcpFleet: McpFleetState;
+  initialStep?: BookingStep;
   onCameraAngleChange: (angle: BookingCameraAngle) => void;
   onConfirmed: (payload: BookingSuccessPayload) => void;
   onClose: () => void;
 }
-
-type BookingStep = 0 | 1 | 2 | 3;
 
 const STEP_TABS: Array<{ id: BookingStep; num: string; label: string; angle: BookingCameraAngle }> = [
   { id: 0, num: '01', label: 'EXTRAS', angle: 'hero' },
@@ -112,14 +119,17 @@ function formatShortDate(iso: string): string {
 export const BookingModal: React.FC<BookingModalProps> = ({
   vehicle,
   mcpFleet,
+  initialStep = 0,
   onCameraAngleChange,
   onConfirmed,
   onClose,
 }) => {
   const mcpOffer = mcpFleet.offersByVehicleId[vehicle.id] ?? null;
 
-  const [step, setStep] = useState<BookingStep>(0);
-  const [cameraAngle, setCameraAngle] = useState<BookingCameraAngle>('hero');
+  const [step, setStep] = useState<BookingStep>(initialStep);
+  const [cameraAngle, setCameraAngle] = useState<BookingCameraAngle>(
+    () => STEP_TABS.find((t) => t.id === initialStep)?.angle ?? 'hero'
+  );
   const [showMoreCatalog, setShowMoreCatalog] = useState(false);
 
   const [pickupDate, setPickupDate] = useState(mcpFleet.pickupDate);
@@ -432,8 +442,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     const qty = addon.is_selected ? Math.max(1, addon.quantity ?? 1) : 0;
     const maxQty = Math.max(1, addon.max_quantity ?? 1);
     const busy = updatingConfig || syncingLoot;
+    const imgSrc = addonImageUrl(addon.charge_code, name);
     return (
       <div key={addon.charge_code} className={`deal-opt-row ${addon.is_selected ? 'on' : ''}`}>
+        {imgSrc && (
+          <div className="deal-opt-thumb" aria-hidden="true">
+            <img src={imgSrc} alt="" draggable={false} />
+          </div>
+        )}
         <div className="deal-opt-text">
           <strong>{name}</strong>
           <span>
@@ -879,6 +895,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       {draft.packages.map((pkg) => {
                         const stars = pkg.stars ?? 0;
                         const zeroDed = /no deductible|€0/i.test(pkg.deductible_text || '');
+                        const shieldSrc = protectionImageUrl(stars, pkg.name);
                         return (
                           <button
                             key={pkg.id}
@@ -887,29 +904,37 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                             className={`deal-armor-card ${pkg.is_selected ? 'on' : ''}`}
                             onClick={() => void handleSelectProtection(pkg.id)}
                           >
-                            <div className="deal-armor-top">
-                              <div className="deal-armor-name-wrap">
-                                <strong>{pkg.name}</strong>
-                                <div className="deal-armor-stars">
-                                  {Array.from({ length: 3 }, (_, idx) => (
-                                    <Star
-                                      key={idx}
-                                      size={11}
-                                      fill={idx < stars ? '#ff5f00' : 'none'}
-                                      color={idx < stars ? '#ff5f00' : 'rgba(255,255,255,0.22)'}
-                                    />
-                                  ))}
+                            <div className="deal-armor-body">
+                              {shieldSrc && (
+                                <div className="deal-armor-thumb-wrap" aria-hidden="true">
+                                  <img src={shieldSrc} alt="" className="deal-armor-thumb" draggable={false} />
                                 </div>
+                              )}
+                              <div className="deal-armor-content">
+                                <div className="deal-armor-top">
+                                  <div className="deal-armor-name-wrap">
+                                    <strong>{pkg.name}</strong>
+                                    <div className="deal-armor-stars">
+                                      {Array.from({ length: 3 }, (_, idx) => (
+                                        <Star
+                                          key={idx}
+                                          size={11}
+                                          fill={idx < stars ? '#ff5f00' : 'none'}
+                                          color={idx < stars ? '#ff5f00' : 'rgba(255,255,255,0.22)'}
+                                        />
+                                      ))}
+                                    </div>
+                                  </div>
+                                  <span className="deal-armor-price">{pkg.price_label}</span>
+                                </div>
+
+                                {pkg.deductible_text && (
+                                  <span className={`deal-deductible ${zeroDed ? 'zero' : ''}`}>
+                                    {pkg.deductible_text}
+                                  </span>
+                                )}
                               </div>
-                              <span className="deal-armor-price">{pkg.price_label}</span>
                             </div>
-
-                            {pkg.deductible_text && (
-                              <span className={`deal-deductible ${zeroDed ? 'zero' : ''}`}>
-                                {pkg.deductible_text}
-                              </span>
-                            )}
-
                           </button>
                         );
                       })}
@@ -929,21 +954,34 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                           <span>MILEAGE</span>
                         </div>
                         <div className="deal-mileage-grid">
-                          {draft.mileagePlans.map((plan) => (
-                            <button
-                              key={plan.plan_number}
-                              type="button"
-                              disabled={updatingConfig}
-                              className={`deal-mileage-card ${plan.is_selected ? 'on' : ''}`}
-                              onClick={() => void handleSelectMileage(plan.plan_number)}
-                            >
-                              <div className="deal-mileage-top">
-                                <strong>{plan.title}</strong>
-                                <span>{plan.price_label || 'Included'}</span>
-                              </div>
-                              {plan.description && <p>{plan.description}</p>}
-                            </button>
-                          ))}
+                          {draft.mileagePlans.map((plan) => {
+                            const milSrc = mileageImageUrl(plan.title);
+                            return (
+                              <button
+                                key={plan.plan_number}
+                                type="button"
+                                disabled={updatingConfig}
+                                className={`deal-mileage-card ${plan.is_selected ? 'on' : ''}`}
+                                onClick={() => void handleSelectMileage(plan.plan_number)}
+                              >
+                                <div className="deal-mileage-top">
+                                  <span className="deal-mileage-title">
+                                    {milSrc && (
+                                      <img
+                                        src={milSrc}
+                                        alt=""
+                                        className="deal-mileage-thumb"
+                                        draggable={false}
+                                      />
+                                    )}
+                                    <strong>{plan.title}</strong>
+                                  </span>
+                                  <span>{plan.price_label || 'Included'}</span>
+                                </div>
+                                {plan.description && <p>{plan.description}</p>}
+                              </button>
+                            );
+                          })}
                         </div>
                       </>
                     )}
@@ -975,22 +1013,34 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                         ded: 'Zero deductible · Full 24/7 cover',
                       },
                     ] as const
-                  ).map((tier) => (
-                    <button
-                      key={tier.id}
-                      type="button"
-                      className={`deal-armor-card ${fallbackProtection === tier.id ? 'on' : ''}`}
-                      onClick={() => setFallbackProtection(tier.id)}
-                    >
-                      <div className="deal-armor-top">
-                        <strong>{tier.name}</strong>
-                        <span className="deal-armor-price">{tier.price}</span>
-                      </div>
-                      <span className={`deal-deductible ${tier.stars >= 2 ? 'zero' : ''}`}>
-                        {tier.ded}
-                      </span>
-                    </button>
-                  ))}
+                  ).map((tier) => {
+                    const shieldSrc = protectionImageUrl(tier.stars, tier.name);
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        className={`deal-armor-card ${fallbackProtection === tier.id ? 'on' : ''}`}
+                        onClick={() => setFallbackProtection(tier.id)}
+                      >
+                        <div className="deal-armor-body">
+                          {shieldSrc && (
+                            <div className="deal-armor-thumb-wrap" aria-hidden="true">
+                              <img src={shieldSrc} alt="" className="deal-armor-thumb" draggable={false} />
+                            </div>
+                          )}
+                          <div className="deal-armor-content">
+                            <div className="deal-armor-top">
+                              <strong>{tier.name}</strong>
+                              <span className="deal-armor-price">{tier.price}</span>
+                            </div>
+                            <span className={`deal-deductible ${tier.stars >= 2 ? 'zero' : ''}`}>
+                              {tier.ded}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1144,15 +1194,22 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
               {selectedAddons.length > 0 && (
                 <div className="deal-manifest" style={{ marginTop: 10 }}>
-                  {selectedAddons.map((a) => (
-                    <div key={a.charge_code} className="deal-manifest-row">
-                      <span>
-                        {(a.quantity ?? 1) > 1 ? `${a.quantity}× ` : ''}
-                        {a.name || a.title || a.charge_code}
-                      </span>
-                      <strong>{a.price_label}</strong>
-                    </div>
-                  ))}
+                  {selectedAddons.map((a) => {
+                    const title = a.name || a.title || a.charge_code;
+                    const imgSrc = addonImageUrl(a.charge_code, title);
+                    return (
+                      <div key={a.charge_code} className="deal-manifest-row">
+                        <span className="deal-manifest-item">
+                          {imgSrc && (
+                            <img src={imgSrc} alt="" className="deal-manifest-ico" draggable={false} />
+                          )}
+                          {(a.quantity ?? 1) > 1 ? `${a.quantity}× ` : ''}
+                          {title}
+                        </span>
+                        <strong>{a.price_label}</strong>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1160,7 +1217,15 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               {roadVoucher > 0 && (
                 <div className="deal-manifest" style={{ marginTop: 10 }}>
                   <div className="deal-manifest-row ux-voucher-row">
-                    <span>ROAD VOUCHER</span>
+                    <span className="deal-manifest-item">
+                      <img
+                        src={upsellIconImageUrl('voucher')}
+                        alt=""
+                        className="deal-manifest-ico"
+                        draggable={false}
+                      />
+                      ROAD VOUCHER
+                    </span>
                     <strong>−{roadVoucher.toFixed(2)} €</strong>
                   </div>
                   {Number.isFinite(parsedTotal) && (

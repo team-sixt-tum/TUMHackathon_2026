@@ -7,6 +7,7 @@ export class InputManager {
   private pointerLocked = false;
   private uiBlocked = false;
   private suppressedKeys = new Set<string>();
+  private blockedKeys = new Set<string>();
   private readonly targetElement: HTMLElement;
 
   private readonly onKeyDown: (e: KeyboardEvent) => void;
@@ -129,21 +130,32 @@ export class InputManager {
     this.suppressedKeys = new Set(codes);
   }
 
+  /**
+   * Completely block these keys from both held (isDown) and edge (consumePress) game queries,
+   * e.g. Space while push-to-talk is active during an advisor phone call.
+   */
+  public setBlockedKeys(codes: string[]): void {
+    this.blockedKeys = new Set(codes);
+    for (const c of codes) {
+      this.justPressed.delete(c);
+    }
+  }
+
   public isDown(code: string): boolean {
-    if (this.uiBlocked || this.suppressedKeys.has(code)) return false;
+    if (this.uiBlocked || this.suppressedKeys.has(code) || this.blockedKeys.has(code)) return false;
     return this.keysDown.has(code);
   }
 
   public isAnyDown(codes: string[]): boolean {
     if (this.uiBlocked) return false;
     for (const c of codes) {
-      if (this.keysDown.has(c) && !this.suppressedKeys.has(c)) return true;
+      if (this.keysDown.has(c) && !this.suppressedKeys.has(c) && !this.blockedKeys.has(c)) return true;
     }
     return false;
   }
 
   public consumePress(code: string): boolean {
-    if (this.uiBlocked) return false;
+    if (this.uiBlocked || this.blockedKeys.has(code)) return false;
     if (this.justPressed.has(code)) {
       this.justPressed.delete(code);
       return true;

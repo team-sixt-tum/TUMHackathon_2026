@@ -41,12 +41,13 @@ interface HudProps {
   onChangeQuality: (quality: GraphicsQuality) => void;
   onToggleDebug: () => void;
   onToggleCamera: () => void;
-  onResetVehicle: () => void;
   onDebugCrash?: () => void;
   onDebugExplode?: () => void;
   onDebugRepair?: () => void;
   /** crossed the upgrade-run finish: fade the driving HUD out before the booking opens */
   finishing?: boolean;
+  /** true while the in-game AI voice advisor call is active */
+  advisorActive?: boolean;
 }
 
 function formatShortDateRange(pickupDate: string, returnDate: string): string {
@@ -66,11 +67,11 @@ export const Hud: React.FC<HudProps> = ({
   onChangeQuality,
   onToggleDebug,
   onToggleCamera,
-  onResetVehicle,
   onDebugCrash,
   onDebugExplode,
   onDebugRepair,
   finishing = false,
+  advisorActive = false,
 }) => {
   const [controlsOpen, setControlsOpen] = useState(true);
   const [showCarInfo, setShowCarInfo] = useState(false);
@@ -281,9 +282,10 @@ export const Hud: React.FC<HudProps> = ({
                   ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
                   ['E', 'Aussteigen'],
                   ['F', 'SIXT Reparatur'],
-                  ['X', 'Auto zurücksetzen'],
                   ['Q', 'Upgrade abwerfen'],
                   ['B', 'Buchen'],
+                  ['T', 'Cara anrufen'],
+                  ['P', advisorActive ? 'Anruf beenden' : 'SIXT Beraterin'],
                   ['R', 'Radio-Rad'],
                   ['N', 'Nächster Song'],
                   ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],
@@ -296,6 +298,8 @@ export const Hud: React.FC<HudProps> = ({
                   ['E', 'Einsteigen'],
                   ['I', 'Auto-Infos'],
                   ['B', 'Buchen'],
+                  ['T', 'Cara anrufen'],
+                  ['P', advisorActive ? 'Anruf beenden' : 'SIXT Beraterin'],
                   ['R', 'Radio ' + (hud.radioOn ? 'an' : 'aus')],
                   ['N', 'Nächster Song'],
                   ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],

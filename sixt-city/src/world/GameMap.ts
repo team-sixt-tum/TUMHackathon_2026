@@ -2,20 +2,11 @@ import * as THREE from 'three';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'miami';
-
-export const MAP_IDS: MapId[] = ['munich', 'miami'];
+export type MapId = 'munich';
 
 export const MAP_LABELS: Record<MapId, { name: string; subtitle: string }> = {
   munich: { name: 'München', subtitle: 'MÜNCHEN INNENSTADT • OPEN WORLD' },
-  miami: { name: 'Miami Beach', subtitle: 'MIAMI BEACH • OPEN WORLD' },
 };
-
-/** Reads `?map=` from the URL; Munich is the default. */
-export function getMapIdFromUrl(): MapId {
-  const id = new URLSearchParams(window.location.search).get('map');
-  return id === 'miami' ? 'miami' : 'munich';
-}
 
 export interface SpawnPose {
   x: number;
@@ -51,7 +42,7 @@ export interface GameMap {
   /** one parking spot per fleet car (VEHICLE_REGISTRY order) */
   readonly vehicleSpawns: SpawnPose[];
   readonly minimap: MinimapSource;
-  /** Lighting mood: Miami golden hour or a clear Munich afternoon */
+  /** Lighting mood */
   readonly atmosphere: 'sunset' | 'daylight';
   /** The sun shadow frustum must follow the player on large maps */
   readonly followShadows: boolean;

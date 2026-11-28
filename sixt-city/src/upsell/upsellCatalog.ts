@@ -18,11 +18,14 @@ export type UpsellIcon =
   | 'pet'
   | 'roadside'
   | 'interior'
+  | 'shieldBasic'
   | 'shield'
   | 'shieldPlus'
   | 'voucher'
   | 'fuel'
-  | 'priority';
+  | 'priority'
+  | 'terminal'
+  | 'mileage';
 
 export interface UpsellItemDef {
   /** 'addon:CS' | 'pkg:2' (protection tier) | 'voucher:10' */
@@ -71,6 +74,7 @@ const ADDONS: Record<string, AddonMeta> = {
   BQ: { title: 'Interior cover', icon: 'interior', price: '6.28 EUR / day', max: 1, protection: true },
   FF: { title: 'Refuel service', icon: 'fuel', price: '35.24 EUR / one-time', max: 1 },
   M1: { title: 'Priority service', icon: 'priority', price: '44.04 EUR / one-time', max: 1 },
+  C2: { title: 'Terminal drop-off', icon: 'terminal', price: '112.05 EUR / one-time', max: 1 },
 };
 
 const PACKAGES: Record<number, { title: string; id: string; price: string }> = {
@@ -159,7 +163,7 @@ export function fallbackCatalog(): Map<string, UpsellItemDef> {
       code: p.id,
       title: p.title,
       priceLabel: p.price,
-      icon: t === 3 ? 'shieldPlus' : 'shield',
+      icon: t >= 3 ? 'shieldPlus' : t === 2 ? 'shield' : 'shieldBasic',
       tier: t,
       maxQty: 1,
     });
@@ -206,7 +210,7 @@ export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItem
       code: p.id,
       title: p.name || PACKAGES[t]?.title || 'Protection',
       priceLabel: p.price_label,
-      icon: t === 3 ? 'shieldPlus' : 'shield',
+      icon: t >= 3 ? 'shieldPlus' : t === 2 ? 'shield' : 'shieldBasic',
       tier: t,
       maxQty: 1,
     });

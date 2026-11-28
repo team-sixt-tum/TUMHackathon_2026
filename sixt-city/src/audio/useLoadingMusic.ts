@@ -1,5 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { LOADING_MUSIC_FADE_MS, LOADING_MUSIC_URL, LOADING_MUSIC_VOLUME } from '../config/radioConfig';
+import {
+  LOADING_MUSIC_FADE_MS,
+  LOADING_MUSIC_URL,
+  LOADING_MUSIC_VOLUME,
+  MUSIC_DUCK_CALL,
+  MUSIC_DUCK_RINGING,
+  MUSIC_DUCK_SPEAKING,
+} from '../config/radioConfig';
+import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
+
+function duckMultiplier(level: VoiceDuckLevel): number {
+  if (level === 'speaking') return MUSIC_DUCK_SPEAKING;
+  if (level === 'call') return MUSIC_DUCK_CALL;
+  if (level === 'ringing') return MUSIC_DUCK_RINGING;
+  return 1;
+}
 
 /**
  * Loops the loading-screen theme while the calling component is mounted and
@@ -14,18 +29,33 @@ import { LOADING_MUSIC_FADE_MS, LOADING_MUSIC_URL, LOADING_MUSIC_VOLUME } from '
 export function useLoadingMusic(fadingOut: boolean): boolean {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
+  const fadingRef = useRef(false);
+  const fadeFactorRef = useRef(1);
+  const removeGestureRef = useRef<(() => void) | null>(null);
   const [needsGesture, setNeedsGesture] = useState(false);
+
+  const applyVolume = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = Math.max(
+      0,
+      Math.min(1, LOADING_MUSIC_VOLUME * fadeFactorRef.current * duckMultiplier(voiceDucking.getLevel()))
+    );
+  };
 
   useEffect(() => {
     const audio = new Audio(LOADING_MUSIC_URL);
     audio.loop = true;
     audio.preload = 'auto';
-    audio.volume = LOADING_MUSIC_VOLUME;
     audioRef.current = audio;
+    fadeFactorRef.current = 1;
+    fadingRef.current = false;
+    applyVolume();
     // debug / tests: inspect the loading theme from the browser console
     (window as unknown as Record<string, unknown>).__SIXT_LOADING_MUSIC__ = audio;
 
     const tryPlay = () => {
+      if (fadingRef.current) return;
       audio
         .play()
         .then(() => {
@@ -42,6 +72,7 @@ export function useLoadingMusic(fadingOut: boolean): boolean {
       window.removeEventListener('pointerdown', onGesture);
       window.removeEventListener('keydown', onGesture);
     }
+    removeGestureRef.current = removeGestureListeners;
     window.addEventListener('pointerdown', onGesture);
     window.addEventListener('keydown', onGesture);
     audio.addEventListener('error', () => {
@@ -49,10 +80,13 @@ export function useLoadingMusic(fadingOut: boolean): boolean {
       setNeedsGesture(false);
       console.info(`[loading music] ${LOADING_MUSIC_URL} not found, loading screen stays silent`);
     });
+    const unsubscribeDuck = voiceDucking.subscribe(() => applyVolume());
     tryPlay();
 
     return () => {
+      unsubscribeDuck();
       removeGestureListeners();
+      removeGestureRef.current = null;
       if (fadeTimerRef.current !== null) window.clearInterval(fadeTimerRef.current);
       audio.pause();
       audio.removeAttribute('src');
@@ -63,13 +97,17 @@ export function useLoadingMusic(fadingOut: boolean): boolean {
   useEffect(() => {
     const audio = audioRef.current;
     if (!fadingOut || !audio) return;
-    const steps = 20;
+    fadingRef.current = true;
+    removeGestureRef.current?.();
+    if (audio.paused) return;
+    const steps = 16;
     const stepMs = LOADING_MUSIC_FADE_MS / steps;
-    const startVolume = audio.volume;
+    const startFactor = fadeFactorRef.current;
     let step = 0;
     fadeTimerRef.current = window.setInterval(() => {
       step++;
-      audio.volume = Math.max(0, startVolume * (1 - step / steps));
+      fadeFactorRef.current = Math.max(0, startFactor * (1 - step / steps));
+      applyVolume();
       if (step >= steps) {
         if (fadeTimerRef.current !== null) window.clearInterval(fadeTimerRef.current);
         fadeTimerRef.current = null;

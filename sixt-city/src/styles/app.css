@@ -1908,41 +1908,7 @@ body,
   gap: 4px;
 }
 
-/* ---------- Map switch (splash) & map data attribution ---------- */
-.splash-map-switch {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 4px 0 14px;
-}
-
-.splash-map-btn {
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.splash-map-btn:hover {
-  color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.splash-map-btn.active {
-  background: var(--sixt-orange);
-  border-color: var(--sixt-orange);
-  color: #fff;
-  cursor: default;
-}
-
+/* ---------- Map data attribution ---------- */
 .map-attribution {
   position: fixed;
   right: 10px;
@@ -1981,21 +1947,6 @@ body,
   font-size: 12px;
   color: var(--text-muted);
   text-align: center;
-}
-
-/* ---------- Map switch & progress on the slide-show loader ---------- */
-.gta-map-switch {
-  position: absolute;
-  left: clamp(22px, 2.8vw, 38px);
-  bottom: clamp(20px, 3vh, 34px);
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 999px;
-  background: rgba(10, 11, 14, 0.62);
-  backdrop-filter: blur(10px);
 }
 
 /* ==================== MINIMAL / FUTURISTIC HUD ==================== */
@@ -3107,13 +3058,14 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   color: #fff;
-  background: radial-gradient(circle at 40% 35%, #2b2f38, #0b0d12);
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
   border: 2px solid var(--ux-c);
-  box-shadow: 0 0 14px var(--ux-c);
+  box-shadow: 0 0 16px var(--ux-c);
+  overflow: hidden;
 }
 
 .ux-feed-item.reject .ux-feed-chip {
@@ -5559,8 +5511,9 @@ body,
 }
 
 .ux-tray-chips .ux-chip {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
+  background: radial-gradient(circle at 46% 40%, #3a4250, #12161f 75%, #0b0d12);
 }
 
 .ux-tray-chips .ux-chip svg {
@@ -5568,25 +5521,140 @@ body,
   height: 12px;
 }
 
+.ux-chip-img {
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
+}
+
+.ux-tray-chips .ux-chip .ux-chip-img {
+  width: 22px !important;
+  height: 22px !important;
+}
+
 .deal-opt-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .deal-opt-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px 9px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  gap: 12px;
+  padding: 7px 10px 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.deal-opt-row:hover {
+  border-color: rgba(255, 95, 0, 0.35);
+  background: rgba(255, 255, 255, 0.055);
 }
 
 .deal-opt-row.on {
-  border-color: rgba(255, 95, 0, 0.55);
-  background: rgba(255, 95, 0, 0.08);
+  border-color: rgba(255, 95, 0, 0.6);
+  background: linear-gradient(135deg, rgba(255, 95, 0, 0.14), rgba(255, 95, 0, 0.04));
+}
+
+/* SIXT-style photorealistic studio product showcase thumbnail */
+.deal-opt-thumb {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 72%, transparent);
+}
+
+.deal-opt-thumb img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+  transition: transform 180ms ease;
+}
+
+.deal-opt-row:hover .deal-opt-thumb img,
+.deal-opt-row.on .deal-opt-thumb img {
+  transform: scale(1.06);
+}
+
+.deal-armor-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.deal-armor-thumb-wrap {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.01) 75%, transparent);
+}
+
+.deal-armor-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.65));
+}
+
+.deal-armor-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.deal-mileage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.deal-mileage-thumb {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+}
+
+.deal-manifest-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.deal-manifest-ico {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.outro-gear-img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6));
 }
 
 .deal-opt-text {
@@ -5944,4 +6012,1142 @@ body,
 .ux-cover-timer {
   min-width: 34px;
   text-align: right;
+}
+
+/* ==================== CARA: IN-GAME PHONE CALL ==================== */
+
+.cara-root {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  font-family: var(--fx-mono);
+  color: var(--fx-text);
+}
+
+/* --- the phone slides up from the bottom edge, everything of the call lives inside it */
+.cara-phone {
+  position: absolute;
+  left: 22px;
+  bottom: 268px;
+  width: 214px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 26px 13px 14px;
+  background: linear-gradient(180deg, rgba(20, 23, 30, 0.94), rgba(8, 10, 14, 0.94));
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 28px;
+  box-shadow:
+    0 0 0 4px rgba(0, 0, 0, 0.55),
+    0 22px 60px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(16px) saturate(1.2);
+  animation: cara-phone-up 520ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.cara-phone.ringing {
+  animation:
+    cara-phone-up 520ms cubic-bezier(0.2, 0.9, 0.2, 1) both,
+    cara-buzz 2s 600ms linear infinite;
+}
+
+.cara-phone.ended {
+  animation: cara-phone-down 700ms 350ms cubic-bezier(0.6, 0, 0.8, 0.3) both;
+}
+
+@keyframes cara-phone-up {
+  from { opacity: 0; transform: translateY(120%) rotate(-4deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+@keyframes cara-phone-down {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(130%) rotate(3deg); }
+}
+
+@keyframes cara-buzz {
+  0%, 22%, 100% { transform: translateX(0) rotate(0); }
+  3%, 9%, 15% { transform: translateX(-2px) rotate(-0.8deg); }
+  6%, 12%, 18% { transform: translateX(2px) rotate(0.8deg); }
+}
+
+.cara-notch {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 54px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.cara-statusbar {
+  position: absolute;
+  top: 7px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--fx-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.cara-id {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-top: 8px;
+}
+
+/* avatar: the SIXT logo, black wordmark on orange */
+.cara-avatar {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--sixt-orange);
+  box-shadow: 0 0 0 3px rgba(255, 95, 0, 0.25);
+}
+
+.cara-avatar span,
+.cara-offer-logo {
+  font: 400 22px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  color: #0b0c0f;
+  transform: skewX(-8deg);
+}
+
+.cara-phone.ringing .cara-avatar,
+.cara-phone.connecting .cara-avatar {
+  animation: cara-ring-pulse 1s ease-out infinite;
+}
+
+@keyframes cara-ring-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 95, 0, 0.65); }
+  100% { box-shadow: 0 0 0 16px rgba(255, 95, 0, 0); }
+}
+
+.cara-id b {
+  font: 400 26px/1 var(--fx-display);
+  letter-spacing: 0.06em;
+}
+
+.cara-role {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  color: var(--fx-dim);
+}
+
+.cara-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cara-wave {
+  justify-content: center;
+  gap: 3px;
+  height: 22px;
+}
+
+/* --- what she is asking about right now */
+.cara-offer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--fx-line);
+  border-left: 3px solid var(--ux-c);
+  border-radius: 9px;
+  animation: cara-offer-in 320ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+@keyframes cara-offer-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+.cara-offer-chip {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
+  border: 2px solid var(--ux-c);
+  box-shadow: 0 0 12px var(--ux-c);
+  overflow: hidden;
+}
+
+.cara-offer-chip img { width: 28px; height: 28px; object-fit: contain; }
+.cara-offer-chip .cara-offer-logo { font-size: 12px; color: #fff; }
+
+.cara-offer-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1;
+}
+
+.cara-offer-text b {
+  font: 400 17px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cara-offer-text span {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--ux-c);
+  text-transform: uppercase;
+}
+
+/* --- what is already on the booking */
+.cara-booked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cara-booked-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--fx-dim);
+}
+
+.cara-booked-label b {
+  color: var(--fx-text);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.cara-booked-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cara-booked-chip {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
+  border: 1.5px solid var(--ux-c);
+  overflow: hidden;
+  animation: cara-offer-in 320ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.cara-booked-chip img { width: 19px; height: 19px; object-fit: contain; }
+
+/* --- keys */
+.cara-keys {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+}
+
+.cara-phone.ringing .cara-keys {
+  flex-direction: row;
+  justify-content: space-around;
+}
+
+.cara-answer {
+  display: flex;
+  justify-content: space-around;
+  align-self: stretch;
+}
+
+.cara-btn {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.cara-btn.accept {
+  background: #22c55e;
+  animation: cara-accept-pulse 1s ease-out infinite;
+}
+
+.cara-btn.decline { background: #ef4444; }
+
+@keyframes cara-accept-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6); }
+  100% { box-shadow: 0 0 0 12px rgba(34, 197, 94, 0); }
+}
+
+.cara-talk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: var(--fx-dim);
+}
+
+.cara-talk kbd {
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  color: var(--fx-text);
+  font: 600 10px/1.2 var(--fx-mono);
+}
+
+.cara-talk.on { color: var(--fx-accent); }
+.cara-talk.on kbd { border-color: var(--fx-accent); color: var(--fx-accent); }
+
+/* --- HUD action item: incoming call (same glass card as the car card) */
+.cara-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 300px;
+  padding: 12px 16px 10px;
+  background: var(--fx-glass);
+  border: 1px solid var(--fx-line);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+  animation: cara-prompt-in 360ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+@keyframes cara-prompt-in {
+  from { opacity: 0; transform: translate(-50%, 14px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.cara-prompt-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cara-prompt-name {
+  font: 400 24px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.cara-prompt-actions {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+}
+
+/* --- subtitles as in the intro call, clear of the minimap and the speedometer */
+.intro-subtitle.cara-subtitle {
+  bottom: 34px;
+  width: min(720px, calc(100vw - 700px));
+}
+
+@media (max-height: 760px) {
+  .cara-phone { bottom: auto; top: 70px; }
+}
+
+.cara-ring-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ============================================================================
+ * IN-GAME iPHONE DISPLAY · AI VOICE ADVISOR (CLARA) — key P / auto-call @ 30s
+ * ========================================================================== */
+.advisor-root {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  perspective: 1100px;
+}
+
+.iphone-shell {
+  position: absolute;
+  right: 22px;
+  bottom: 24px;
+  width: 268px;
+  padding: 8px;
+  border-radius: 40px;
+  background: linear-gradient(145deg, #3c404a 0%, #16181e 48%, #2a2e38 100%);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1.5px rgba(0, 0, 0, 0.85);
+  pointer-events: auto;
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+  animation: iphone-unfold-in 520ms cubic-bezier(0.2, 1.15, 0.32, 1) both;
+  transition: bottom 240ms ease;
+}
+
+.iphone-shell.in-vehicle {
+  bottom: 162px;
+}
+
+.iphone-shell.incoming.opening {
+  animation:
+    iphone-unfold-in 520ms cubic-bezier(0.2, 1.15, 0.32, 1) both,
+    iphone-vibrate 2.6s ease-in-out 0.55s infinite;
+}
+
+.iphone-shell.active.opening .iphone-screen {
+  animation: iphone-screen-wake 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.iphone-shell.closing {
+  pointer-events: none;
+  animation: iphone-fold-out 360ms cubic-bezier(0.55, 0, 0.85, 0.35) forwards;
+}
+
+@keyframes iphone-unfold-in {
+  0% {
+    opacity: 0;
+    transform: translateY(110px) rotateX(46deg) scaleY(0.55) scaleX(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-6px) rotateX(-4deg) scaleY(1.02) scaleX(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg) scaleY(1) scaleX(1);
+  }
+}
+
+@keyframes iphone-fold-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg) scaleY(1) scaleX(1);
+  }
+  28% {
+    opacity: 1;
+    transform: translateY(-4px) rotateX(-6deg) scaleY(0.98) scaleX(0.99);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(120px) rotateX(48deg) scaleY(0.5) scaleX(0.84);
+  }
+}
+
+@keyframes iphone-screen-wake {
+  0% { filter: brightness(1.45); transform: scaleY(0.92); }
+  100% { filter: brightness(1); transform: scaleY(1); }
+}
+
+@keyframes iphone-vibrate {
+  0%, 76%, 100% { transform: translate(0, 0) rotate(0deg); }
+  79% { transform: translate(-2px, 0) rotate(-1.1deg); }
+  82% { transform: translate(2px, 0) rotate(1.1deg); }
+  85% { transform: translate(-2px, 0) rotate(-0.8deg); }
+  88% { transform: translate(2px, 0) rotate(0.8deg); }
+  91% { transform: translate(0, 0) rotate(0deg); }
+}
+
+.iphone-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 8px;
+  border-radius: 32px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(255, 95, 0, 0.24) 0%, rgba(16, 18, 26, 0.94) 52%, #0a0b10 100%);
+  backdrop-filter: blur(22px) saturate(1.35);
+  overflow: hidden;
+}
+
+.iphone-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 32px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, transparent 38%);
+  pointer-events: none;
+}
+
+/* Status bar + Dynamic Island */
+.iphone-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.iphone-time {
+  font: 600 10px/1 'Inter', -apple-system, sans-serif;
+  color: rgba(255, 255, 255, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.iphone-island {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 78px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #050507;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: min-width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iphone-island.expanded {
+  min-width: 118px;
+}
+
+.iphone-island-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fx-accent);
+}
+
+.iphone-island-dot.ok,
+.iphone-island-dot.ring {
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+
+.iphone-island-dot.warn {
+  background: #fbbf24;
+}
+
+.iphone-island-dot.bad {
+  background: #ef4444;
+}
+
+.iphone-island-timer {
+  font: 600 9px/1 var(--fx-mono);
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.iphone-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.iphone-wave i {
+  width: 2px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--fx-accent);
+  transform: scaleY(0.18);
+}
+
+.iphone-signals {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.iphone-battery {
+  display: inline-flex;
+  align-items: center;
+  width: 16px;
+  height: 8px;
+  padding: 1px;
+  border-radius: 2.5px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+}
+
+.iphone-battery i {
+  display: block;
+  width: 82%;
+  height: 100%;
+  border-radius: 1px;
+  background: #fff;
+}
+
+/* ---- Incoming call view ---- */
+.iphone-incoming {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 6px 10px;
+}
+
+.iphone-incoming-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.iphone-incoming-sub {
+  font: 600 9px/1 var(--fx-mono);
+  letter-spacing: 0.22em;
+  color: var(--fx-accent);
+}
+
+.iphone-ring-wrap {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  margin: 4px 0;
+}
+
+.iphone-ring-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 95, 0, 0.55);
+  animation: iphone-ripple 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+.iphone-ring-pulse.r2 {
+  animation-delay: 0.75s;
+}
+
+@keyframes iphone-ripple {
+  0% { transform: scale(0.76); opacity: 0.9; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+
+.iphone-avatar-lg {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #ff5f00, #ff9933);
+  color: #111216;
+  box-shadow: 0 8px 24px rgba(255, 95, 0, 0.45);
+}
+
+.iphone-caller-name {
+  margin: 0;
+  font: 600 22px/1.05 'Inter', -apple-system, sans-serif;
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+
+.iphone-caller-meta {
+  margin: 0;
+  font: 500 11px/1 'Inter', sans-serif;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.iphone-incoming-actions {
+  width: 100%;
+  display: flex;
+  justify-content: space-around;
+  padding: 2px 6px 4px;
+}
+
+.iphone-call-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.iphone-call-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.iphone-call-btn:hover .iphone-call-circle {
+  transform: scale(1.07);
+  filter: brightness(1.1);
+}
+
+.iphone-call-btn.decline .iphone-call-circle {
+  background: #ef4444;
+  box-shadow: 0 6px 18px rgba(239, 68, 68, 0.42);
+}
+
+.iphone-call-btn.accept .iphone-call-circle {
+  background: #22c55e;
+  box-shadow: 0 6px 20px rgba(34, 197, 94, 0.5);
+  animation: iphone-accept-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes iphone-accept-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+.iphone-call-btn small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 10px/1 'Inter', sans-serif;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.iphone-call-btn kbd {
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font: 600 8px/1 var(--fx-mono);
+}
+
+/* ---- Active call view ---- */
+.iphone-active {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.iphone-contact-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.iphone-avatar-sm {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #ff5f00, #ff8f32);
+  color: #111216;
+  box-shadow: 0 0 0 2px rgba(255, 95, 0, 0.28);
+  transition: box-shadow 160ms ease, transform 160ms ease;
+}
+
+.iphone-avatar-sm.speaking {
+  transform: scale(1.05);
+  box-shadow: 0 0 0 4px rgba(255, 95, 0, 0.45), 0 0 18px rgba(255, 95, 0, 0.55);
+}
+
+.iphone-contact-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.iphone-contact-text b {
+  font: 600 15px/1.1 'Inter', -apple-system, sans-serif;
+  color: #fff;
+}
+
+.iphone-contact-text span {
+  font: 600 8.5px/1 var(--fx-mono);
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.iphone-live-badge {
+  padding: 3px 6px;
+  border-radius: 999px;
+  font: 700 8px/1 var(--fx-mono);
+  letter-spacing: 0.12em;
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+}
+
+.iphone-live-badge.connecting {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+}
+
+.iphone-live-badge.offline {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
+.iphone-error {
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+  font: 500 10.5px/1.3 'Inter', sans-serif;
+}
+
+/* ---- Animated 3-Step Decision Cards ---- */
+.iphone-decisions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.iphone-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  transition: border-color 200ms ease, background 200ms ease;
+}
+
+.iphone-step.current {
+  background: rgba(255, 95, 0, 0.1);
+  border-color: rgba(255, 95, 0, 0.52);
+  box-shadow: 0 0 14px rgba(255, 95, 0, 0.14);
+}
+
+.iphone-step.done {
+  background: rgba(52, 211, 153, 0.1);
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+.iphone-step.pop {
+  animation: decision-pop 460ms cubic-bezier(0.2, 1.3, 0.35, 1) both;
+}
+
+.iphone-step.pop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+  transform: translateX(-120%);
+  animation: decision-shimmer 680ms ease-out both;
+  pointer-events: none;
+}
+
+@keyframes decision-pop {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  55% { transform: scale(1.035); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes decision-shimmer {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(130%); }
+}
+
+.iphone-step-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.iphone-step.current .iphone-step-icon {
+  background: rgba(255, 95, 0, 0.24);
+  color: var(--fx-accent);
+}
+
+.iphone-step.done .iphone-step-icon {
+  background: #22c55e;
+  color: #09130c;
+  animation: check-pop 380ms cubic-bezier(0.2, 1.45, 0.4, 1) both;
+}
+
+@keyframes check-pop {
+  0% { transform: scale(0.4) rotate(-24deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.iphone-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.iphone-step-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.iphone-step-label span {
+  font: 700 8px/1 var(--fx-mono);
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.iphone-step-label em {
+  font-style: normal;
+  font: 600 8.5px/1 var(--fx-mono);
+  color: var(--fx-accent);
+}
+
+.iphone-style-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #93c5fd !important;
+}
+
+.iphone-style-tag.wild {
+  background: rgba(255, 95, 0, 0.22);
+  color: #ffb070 !important;
+}
+
+.iphone-step-body strong {
+  font: 600 11.5px/1.2 'Inter', sans-serif;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iphone-addon-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.iphone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 95, 0, 0.22);
+  border: 1px solid rgba(255, 95, 0, 0.45);
+  color: #ffd6b8;
+  font: 600 9.5px/1.2 'Inter', sans-serif;
+  animation: check-pop 340ms cubic-bezier(0.2, 1.35, 0.4, 1) both;
+}
+
+.iphone-pill.muted {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.65);
+}
+
+/* Live total bar */
+.iphone-total-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 95, 0, 0.16);
+  border: 1px solid rgba(255, 95, 0, 0.42);
+  animation: decision-pop 360ms cubic-bezier(0.2, 1.25, 0.35, 1) both;
+}
+
+.iphone-total-bar.ready {
+  background: rgba(255, 95, 0, 0.26);
+  border-color: var(--fx-accent);
+  box-shadow: 0 0 18px rgba(255, 95, 0, 0.28);
+}
+
+.iphone-total-bar.done {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: #22c55e;
+}
+
+.iphone-total-bar span {
+  font: 700 8.5px/1 var(--fx-mono);
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.iphone-total-bar b {
+  font: 700 14px/1 'Inter', sans-serif;
+  color: #fff;
+}
+
+.iphone-text-form {
+  display: flex;
+  gap: 5px;
+}
+
+.iphone-text-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font: 500 11.5px/1.2 'Inter', sans-serif;
+  outline: none;
+  user-select: text;
+}
+
+.iphone-text-form input:focus {
+  border-color: var(--fx-accent);
+}
+
+.iphone-text-form button {
+  padding: 0 9px;
+  border-radius: 10px;
+  border: none;
+  background: var(--fx-accent);
+  color: #111216;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+/* Bottom iOS call dock */
+.iphone-dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.iphone-ptt {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.78);
+  font: 700 9px/1 var(--fx-mono);
+  letter-spacing: 0.12em;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.iphone-ptt kbd {
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font: 700 8.5px/1 var(--fx-mono);
+  color: #fff;
+}
+
+.iphone-ptt.talking {
+  background: var(--fx-accent);
+  border-color: var(--fx-accent);
+  color: #111216;
+  box-shadow: 0 0 18px rgba(255, 95, 0, 0.55);
+}
+
+.iphone-dock-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.iphone-dock-btn:hover {
+  transform: scale(1.06);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.iphone-dock-btn.on {
+  border-color: var(--fx-accent);
+  color: var(--fx-accent);
+}
+
+.iphone-dock-btn.hangup {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #fff;
+}
+
+.iphone-dock-btn.hangup:hover {
+  background: #dc2626;
+}
+
+.iphone-home-bar {
+  width: 92px;
+  height: 4px;
+  margin: 2px auto 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.advisor-subtitle {
+  position: absolute;
+  left: 50%;
+  bottom: 158px;
+  max-width: min(640px, calc(100vw - 380px));
+  transform: translateX(-50%);
+  text-align: center;
+  font: 500 clamp(15px, 1.35vw, 20px) / 1.32 'Inter', 'Helvetica Neue', Arial, sans-serif;
+  color: #fff;
+  text-shadow:
+    0 0 2px #000,
+    0 1px 2px #000,
+    0 0 6px rgba(0, 0, 0, 0.9),
+    0 2px 10px rgba(0, 0, 0, 0.65);
+  text-wrap: balance;
+  animation: intro-sub-in 140ms ease both;
+}
+
+.advisor-subtitle.player {
+  color: #ffc49a;
 }

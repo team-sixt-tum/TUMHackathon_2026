@@ -9,7 +9,7 @@ import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
-import { UpsellController } from '../upsell/UpsellController';
+import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
 import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
@@ -19,11 +19,9 @@ import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource } from '../world/GameMap';
-import { MiamiMap } from '../world/MiamiMap';
 import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
-import { ProceduralTextures } from './ProceduralTextures';
 import { RendererManager } from './RendererManager';
 
 /** Keys the radio wheel takes over from steering while it is open */
@@ -33,7 +31,7 @@ export type HudListener = (snapshot: HudSnapshot) => void;
 
 /**
  * Core SIXT City game engine orchestrator.
- * Owns Three.js renderer, Rapier physics world, procedural Miami city,
+ * Owns Three.js renderer, Rapier physics world, Munich city map,
  * fleet vehicles, player character, camera, and input loop completely outside React
  * so UI updates never trigger 3D scene reconstruction.
  */
@@ -43,9 +41,8 @@ export class GameEngine {
 
   private rendererManager!: RendererManager;
   private physics!: PhysicsWorld;
-  private textures!: ProceduralTextures;
   private gameMap!: GameMap;
-  private mapId: MapId = 'munich';
+  private readonly mapId: MapId = 'munich';
   private landmarkTimer = 0;
   private lastLandmark: string | null = null;
   private vehicleManager!: VehicleManager;
@@ -121,10 +118,8 @@ export class GameEngine {
     this.onResizeBound = () => this.rendererManager?.resize();
   }
 
-  public async init(initialQuality: GraphicsQuality = 'high', mapId: MapId = 'munich'): Promise<void> {
-    this.mapId = mapId;
+  public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
     this.rendererManager = new RendererManager(this.container, initialQuality);
-    this.textures = new ProceduralTextures();
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
@@ -150,18 +145,12 @@ export class GameEngine {
       return !v || v.getSpeedMs() < 0.5;
     });
 
-    if (mapId === 'miami') {
-      progress('Building Miami Beach');
-      this.gameMap = new MiamiMap(this.rendererManager.scene, this.physics, this.textures);
-      worldFraction = 1;
-    } else {
-      this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
-        worldFraction = p;
-        progress(stage);
-      });
-      if (this.disposed) return;
-      this.rendererManager.scene.add(this.gameMap.group);
-    }
+    this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
+      worldFraction = p;
+      progress(stage);
+    });
+    if (this.disposed) return;
+    this.rendererManager.scene.add(this.gameMap.group);
     progress('Preparing the SIXT fleet');
     setActiveMinimapSource(this.gameMap.minimap);
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
@@ -302,6 +291,38 @@ export class GameEngine {
           });
           return { id: v.config.id, inside: Math.round(inside / 1000), outside: Math.round(outside / 1000), meshes, visibleMeshes, transparent };
         }),
+      setParkedBatching: (on: boolean) => this.vehicleManager.setParkedBatching(on),
+      setPhysicsRestSkip: (on: boolean) => {
+        this.physics.restSkip = on;
+      },
+      setFixedResolution: (on: boolean) => this.rendererManager.setShowroomQuality(on),
+      getParkedStats: () => this.vehicleManager.getParkedStats(),
+      getPhysicsStats: () => {
+        const w = this.physics.world;
+        let dyn = 0, awake = 0, fixed = 0, kin = 0;
+        w.bodies.forEach((b) => {
+          if (b.isFixed()) fixed++;
+          else if (b.isKinematic()) kin++;
+          else {
+            dyn++;
+            if (!b.isSleeping()) awake++;
+          }
+        });
+        const cars = this.vehicleManager.vehicles.map((v) => (v.chassisBody.isSleeping() ? 0 : 1)).reduce((a: number, b: number) => a + b, 0);
+        let nodes = 0;
+        this.rendererManager.scene.traverse(() => nodes++);
+        let carNodes = 0;
+        for (const v of this.vehicleManager.vehicles) v.visuals.root.traverse(() => carNodes++);
+        const stepAvg = this.physics.stepCount ? this.physics.stepMs / this.physics.stepCount : 0;
+        const ranSteps = this.physics.stepCount;
+        this.physics.stepCount = 0;
+        const skipped = this.physics.skippedSteps;
+        this.physics.skippedSteps = 0;
+        this.physics.stepMs = 0;
+        this.physics.stepCount = 0;
+        const ran = ranSteps;
+        return { stepAvg: +stepAvg.toFixed(3), ran, skipped, bodies: w.bodies.len(), colliders: w.colliders.len(), dyn, awake, fixed, kin, carsAwake: cars, nodes, carNodes };
+      },
       setFleetHidden: (hidden: boolean, keepActive = false) => {
         const active = this.vehicleManager.getActiveVehicle();
         for (const v of this.vehicleManager.vehicles) v.visuals.root.visible = !hidden || (keepActive && v === active);
@@ -398,6 +419,10 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
+      this.vehicleManager.updateUpgradeAnimations(frameDt);
+      this.vehicleManager.setCockpitDriverHidden(
+        this.mode === 'vehicle' && this.cameraController.getPerspective() === 'cockpit'
+      );
       this.character.updateVisuals(alpha, frameDt);
 
       const charPos = this.character.getPosition(this.tempPlayerPos);
@@ -437,9 +462,13 @@ export class GameEngine {
     if (this.introCutscene) {
       this.introCutscene.update(frameDt);
     } else if (this.driveOffCutscene) {
+      // the finale seats its own driver: no second copy of the character in the same seat
+      this.vehicleManager.setCockpitDriverHidden(true);
       this.driveOffCutscene.update(frameDt);
       this.audio.update(this.driveOffCutscene.getAudioState());
     } else if (this.bookingShowroom) {
+      this.vehicleManager.setCockpitDriverHidden(false);
+      this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.bookingShowroom.update(frameDt);
     }
 
@@ -824,6 +853,35 @@ export class GameEngine {
     this.introCutscene = null;
   }
 
+  /** Cara (voice concierge) books an option for the car you drive; see UpsellController.addByVoice */
+  public voiceUpsellAdd(key: string): VoiceUpsellResult {
+    const res = this.upsell?.addByVoice(key) ?? { ok: false, reason: 'NO UPGRADES ON THIS MAP' };
+    this.publishHudSnapshot(true);
+    return res;
+  }
+
+  public voiceUpsellRemove(key: string): VoiceUpsellResult {
+    const res = this.upsell?.removeByVoice(key) ?? { ok: false, reason: 'NO UPGRADES ON THIS MAP' };
+    this.publishHudSnapshot(true);
+    return res;
+  }
+
+  /** Phone call running: engine, radio and effects step back behind the voice */
+  public setCallAudio(active: boolean): void {
+    this.audio.setDucked(active);
+  }
+
+  public playPhoneRing(): void {
+    this.audio.phoneRing();
+  }
+
+  /** Drive the 3D phone-to-ear pose (on foot), reserve Space for push-to-talk, and duck city audio */
+  public setAdvisorCallState(active: boolean, voiceLevel = 0, playerTalking = false): void {
+    this.character?.setPhoneCallState(active && this.mode === 'character', voiceLevel, playerTalking);
+    this.input?.setBlockedKeys(active ? ['Space'] : []);
+    this.audio.setCallDucking(active);
+  }
+
   /** Call from a user gesture: browsers only allow audio after interaction */
   public startAudio(): void {
     this.audio.start();
@@ -849,16 +907,6 @@ export class GameEngine {
     if (this.mode === 'vehicle') {
       this.cameraController.togglePerspective();
       this.publishHudSnapshot(true);
-    }
-  }
-
-  public resetActiveVehicle(): void {
-    const active = this.vehicleManager.getActiveVehicle();
-    if (!active) return;
-    if (active.damage.isWrecked()) {
-      this.repairVehicleInstance(active);
-    } else {
-      active.resetUpright();
     }
   }
 
@@ -1207,7 +1255,7 @@ export class GameEngine {
       this.syncFleetTelemetryNow(true);
       this.showToast(
         'Splash!',
-        this.mapId === 'munich' ? 'The Isar is not a parking spot — towing you back.' : 'The ocean is not a parking spot — towing you back.',
+        'The Isar is not a parking spot — towing you back.',
         3
       );
       this.publishHudSnapshot(true);
@@ -1369,7 +1417,6 @@ export class GameEngine {
     this.vehicleManager?.dispose();
     this.gameMap?.dispose();
     setActiveMinimapSource(null);
-    this.textures?.dispose();
     this.physics?.dispose();
     this.rendererManager?.dispose();
   }

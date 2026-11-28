@@ -1,8 +1,8 @@
 # SIXT City — Interactive Open-World Car Rental Experience
 
-A playable, GTA Vice City / Miami Beach-inspired open-world 3D web game built for the SIXT hackathon using **Three.js**, **TypeScript**, **Rapier (`@dimforge/rapier3d-compat`)**, **React**, and **Vite**.
+A playable, GTA-inspired open-world 3D web game built for the SIXT hackathon using **Three.js**, **TypeScript**, **Rapier (`@dimforge/rapier3d-compat`)**, **React**, and **Vite**.
 
-Explore a sunlit golden-hour coastal city on foot, walk up to any vehicle in the SIXT Flagship rental lot, test-drive it across interconnected Miami Beach streets with real physics, and complete a mock SIXT booking directly from the driver's seat.
+Explore Munich on foot, walk up to any vehicle in the SIXT fleet, test-drive it across Munich's Altstadt streets with real physics, and complete a SIXT booking directly from the driver's seat.
 
 ---
 
@@ -24,14 +24,31 @@ npm run preview
 
 ---
 
-## Maps
+### Deployment (Vercel, project root `sixt-city`)
 
-| Map | URL | What it is |
-| --- | --- | --- |
-| **München Altstadt** (default) | `http://localhost:3000/` or `?map=munich` | Detailed playable Altstadt inside the Altstadtring (Stachus, Marienplatz, Frauenkirche, Odeonsplatz, Isartor, Sendlinger Tor, south end of Ludwigstraße; ~1.6 × 1.5 km) built from OpenStreetMap: every building with facades and roofs, lane markings that stop at junctions, edge and stop lines, zebra crossings, street lamps, traffic lights, tram tracks, trees. The surrounding city is a non-collidable backdrop fading into haze; barriers mark where the playable area ends. SIXT pop-up station with the fleet on Ludwigstraße. GTA-style afternoon sky and colour grade. |
-| **Miami Beach** | `?map=miami` | The original hand-built golden-hour Miami block with the SIXT flagship lot. |
+The server routes live in `sixt-city/api/` (Vercel serverless functions) and the shared code in
+`sixt-city/lib/`. The browser cannot do their work itself: the SIXT MCP server sends no CORS
+headers, and the OpenAI key has to stay on the server.
 
-The start screen has a switch for both maps. Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
+| Route | What it does |
+| --- | --- |
+| `POST /api/sixt-mcp` | forwards JSON-RPC calls to the SIXT Customer MCP |
+| `POST /api/intro/realtime-session` | short-lived voice session for the intro call (Rico) |
+| `POST /api/cara/realtime-session` | short-lived voice session for the in-game calls (Cara) |
+
+- **Vercel**: create the project with Root Directory `sixt-city`. Vite is detected, `npm run build`
+  produces `dist/`, and `api/` is deployed as functions. Add `OPENAI_KEY` under Settings →
+  Environment Variables and redeploy. Without it the calls fall back to text.
+- **Local**: `npm run dev` or `npm run preview` serves the same routes. The key is read from
+  `sixt-city/.env` (gitignored, a line `OPENAI_KEY=...`) or the environment.
+- **Not on serverless**: the driving-telemetry and protection routes (`/api/telemetry`,
+  `/api/protection`) store files on disk and only run in dev and preview. The game works without them.
+
+## Map
+
+**München Altstadt** — Detailed playable Altstadt inside the Altstadtring (Stachus, Marienplatz, Frauenkirche, Odeonsplatz, Isartor, Sendlinger Tor, south end of Ludwigstraße; ~1.6 × 1.5 km) built from OpenStreetMap: every building with facades and roofs, lane markings that stop at junctions, edge and stop lines, zebra crossings, street lamps, traffic lights, tram tracks, trees. The surrounding city is a non-collidable backdrop fading into haze; barriers mark where the playable area ends. SIXT pop-up station with the fleet on Ludwigstraße. GTA-style afternoon sky and colour grade.
+
+Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
 
 ## Controls
 
@@ -52,7 +69,6 @@ The start screen has a switch for both maps. Munich map data © OpenStreetMap co
 | `A` `D` / `Left` `Right` | Steer (speed-sensitive) |
 | `Space` | Handbrake & controlled drifting |
 | `C` | Switch camera perspective (Chase / Cockpit) |
-| `X` | Reset vehicle upright |
 | `E` | Exit vehicle safely |
 | `B` | Open "Book this car" overlay |
 
@@ -76,22 +92,17 @@ The codebase separates 3D simulation, physics, procedural world generation, flee
 src/
 ├── types/game.ts                 # Shared domain types & HUD snapshot contracts
 ├── config/
-│   ├── worldLayout.ts            # Single source of truth for streets, blocks, bays & minimap
 │   ├── vehicleRegistry.ts        # Configurable SIXT fleet + GLB/glTF & physics profiles
 │   └── graphicsPresets.ts        # Low / Medium / High render presets
 ├── engine/
 │   ├── GameEngine.ts             # Fixed-timestep (60Hz) physics + interpolated render loop
-│   ├── RendererManager.ts        # Sunset sky shader, PMREM reflections, shadows & bloom
+│   ├── RendererManager.ts        # Sky shader, PMREM reflections, shadows & bloom
 │   ├── PhysicsWorld.ts           # Rapier3D-compat world, collision groups & raycasting
-│   ├── ProceduralTextures.ts     # Cached canvas textures (asphalt, stucco, sand, SIXT signs)
 │   └── InputManager.ts           # Keyboard & pointer-lock / drag mouse input
 ├── world/
-│   ├── WorldBuilder.ts           # Deterministic city orchestrator & animation updates
-│   ├── RoadNetwork.ts            # 3x3 continuous street loop, lane lines, crosswalks & curbs
-│   ├── Buildings.ts              # Art Deco & Miami Modern hotels + outer skyline
-│   ├── SixtStation.ts            # SIXT Flagship showroom, canopy, pylon, lot & dynamic cones
-│   ├── BeachAndOcean.ts          # Boardwalk, sandy beach, lifeguard tower & GLSL ocean shader
-│   └── VegetationAndProps.ts     # Instanced wind-swaying palms, streetlights, benches & signs
+│   ├── GameMap.ts                # Map contract & minimap source
+│   ├── RoadRouter.ts             # A* routing over the road network
+│   └── munich/                   # OpenStreetMap-based Munich Altstadt map & landmarks
 ├── vehicles/
 │   ├── VehicleAssetLoader.ts     # GLB/glTF loader with automatic procedural fallback
 │   ├── ProceduralVehicleBuilder.ts # Clearcoat multi-part procedural cars (5 body styles)
@@ -105,7 +116,7 @@ src/
 │   └── bookingService.ts         # Isolated mock SIXT booking calculator (ready for real API)
 └── ui/
     ├── Hud.tsx                   # SIXT-branded HUD, radial speedometer & interaction prompts
-    ├── Minimap.tsx               # Live HTML5 Canvas minimap synced to worldLayout.ts
+    ├── Minimap.tsx               # Live HTML5 Canvas minimap
     ├── BookingModal.tsx          # Mock reservation flow with extras & confirmation code
     └── LoadingScreen.tsx         # Splash / launch screen
 ```
@@ -153,32 +164,6 @@ arranged in a circle. The arrow keys step around it and tune in immediately; `R`
 driving. The radio pauses with the booking overlay and is muted by `M`.
 
 ---
-
-## Pedestrians (NPCs)
-
-People walk the sidewalks, pedestrian streets and park paths of the Munich map. They stop for
-you on foot, jump aside when a car comes at them fast and get knocked over when you hit them.
-Their number follows the graphics preset (10 / 18 / 26).
-
-Models: three rigged RenderPeople characters (CC BY 4.0, credits in
-`public/models/npc/CREDITS.md`). They are not in the repo; download them once with your
-Sketchfab token (same as for the cars):
-
-```bash
-SKETCHFAB_API_TOKEN="your_token_here" python3 models/download_characters.py
-```
-
-`npm run dev` then builds light copies (`tools/optimize-characters.mjs`, ~40% triangles,
-textures at most 1024 px). Without the files the player model stands in for every pedestrian.
-
-- `src/config/npcConfig.ts`: model list, counts, speeds, distances
-- `src/npc/NpcManager.ts`: spawning around the player, walking, reactions to cars and the player
-- `src/npc/retarget.ts`: puts the Mixamo idle / walk / run clips onto any humanoid rig (Mixamo,
-  Unreal, Biped, RenderPeople bone names)
-- Walkways: `MunichMap.pedestrianPaths` (OSM pedestrian streets and park paths, plus sidewalks
-  generated beside every drivable street)
-
-Debug (browser console): `__SIXT_CITY__.getNpcInfo()`, `__SIXT_CITY__.getNpcPositions()`.
 
 ## Police Patrols (Munich)
 
@@ -230,4 +215,4 @@ Missing or unplaced models never break startup — the loader checks availabilit
 
 - **Mock Booking Flow**: All reservations, pricing, and confirmation codes in `src/booking/bookingService.ts` are clearly labeled mock data. Replace `submitMockBooking()` with the real SIXT booking API when moving beyond hackathon demo scope.
 - **Procedural Assets**: All environment geometry, textures, ocean water, character, and fallback vehicles are generated procedurally in code so the project runs immediately out of the box with zero external binary dependencies.
-- **Audio & Traffic**: Ambient traffic AI is intentionally omitted (pedestrians exist, see above) to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.
+- **Audio & Traffic**: Ambient traffic AI and WebAudio engine synthesis are intentionally omitted to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.

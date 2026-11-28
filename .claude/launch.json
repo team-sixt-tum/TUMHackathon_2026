@@ -4,8 +4,28 @@
     {
       "name": "sixt-city",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "sixt-city", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "sixt-city",
+        "run",
+        "dev"
+      ],
       "port": 5173
+    },
+    {
+      "name": "sixt-city-cara",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "sixt-city",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5183",
+        "--strictPort"
+      ],
+      "port": 5183
     }
   ]
 }
