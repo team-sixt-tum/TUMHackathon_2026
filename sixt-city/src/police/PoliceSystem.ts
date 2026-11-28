@@ -555,9 +555,29 @@ export class PoliceSystem {
   }
 
   private playerPos: () => THREE.Vector3 | null = () => null;
+  private extraPedestrians: () => Array<{ x: number; z: number }> = () => [];
 
   public setPlayerSource(fn: () => THREE.Vector3 | null): void {
     this.playerPos = fn;
+  }
+
+  public setExtraPedestriansSource(fn: () => Array<{ x: number; z: number }>): void {
+    this.extraPedestrians = fn;
+  }
+
+  /** Live patrol car & foot patrol positions for civilian NPC collision avoidance */
+  public getObstacleList(): Array<{ x: number; z: number; r: number; isVehicle: boolean }> {
+    const out: Array<{ x: number; z: number; r: number; isVehicle: boolean }> = [];
+    for (const p of this.patrols) {
+      if (p.body) {
+        const pose = p.driver.getPose();
+        out.push({ x: pose.x, z: pose.z, r: 2.3, isVehicle: true });
+      }
+    }
+    for (const f of this.footPatrols) {
+      for (const r of f.roots) out.push({ x: r.position.x, z: r.position.z, r: 0.48, isVehicle: false });
+    }
+    return out;
   }
 
   private playerDistance(x: number, z: number): number {
@@ -579,6 +599,9 @@ export class PoliceSystem {
     if (player) obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5 });
     for (const f of this.footPatrols) {
       for (const r of f.roots) obstacles.push({ x: r.position.x, z: r.position.z, r: 0.5, hw: 0.5 });
+    }
+    for (const ped of this.extraPedestrians()) {
+      obstacles.push({ x: ped.x, z: ped.z, r: 0.5, hw: 0.5 });
     }
     for (const p of this.patrols) {
       if (p.body) {

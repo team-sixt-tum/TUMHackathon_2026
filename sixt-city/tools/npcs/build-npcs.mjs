@@ -699,28 +699,15 @@ async function buildNpc(spec) {
     }
   }
   if (spec.simplifyRatio < 0.99) {
-    await srcDoc.transform(weld({ tolerance: 0.002 }));
+    // Weld only vertices that share identical position AND UV so UV island borders stay intact
+    await srcDoc.transform(weld({ tolerance: 0.0005 }));
     for (const prim of bakedPrims) {
       simplifyPrimitive(prim, {
         simplifier: MeshoptSimplifier,
         ratio: spec.simplifyRatio,
-        error: spec.splitGirl1Body ? 0.25 : 0.02,
-        lockBorder: false,
+        error: spec.splitGirl1Body ? 0.03 : 0.015,
+        lockBorder: true,
       });
-      // For scan meshes with thousands of tiny UV islands (e.g. NPCgirl1), regular simplify stalls
-      // on UV borders. Fall back to simplifySloppy so the runtime stays at ~20k tris / 60 FPS.
-      const idxAcc = prim.getIndices();
-      const posAcc = prim.getAttribute('POSITION');
-      if (spec.splitGirl1Body && idxAcc && posAcc && idxAcc.getCount() > 15000) {
-        const srcIdx = Uint32Array.from(idxAcc.getArray());
-        const srcPos = Float32Array.from(posAcc.getArray());
-        const target = Math.max(3000, Math.floor((idxAcc.getCount() * 0.22) / 3) * 3);
-        const [outIdx] = MeshoptSimplifier.simplifySloppy(srcIdx, srcPos, 3, target, 0.08);
-        if (outIdx.length >= 300) {
-          idxAcc.setArray(outIdx);
-          compactPrimitive(prim);
-        }
-      }
     }
   }
 

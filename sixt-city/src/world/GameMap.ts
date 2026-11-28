@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
@@ -13,6 +14,16 @@ export interface SpawnPose {
   z: number;
   /** heading; forward = (sin(yaw), cos(yaw)) in XZ */
   yaw: number;
+}
+
+/** Street-facing exterior building wall spot suitable for a decorative SIXT sticker */
+export interface StickerWallSpot {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  scale?: number;
 }
 
 /**
@@ -58,6 +69,12 @@ export interface GameMap {
    */
   getTrafficRoads?(edgeMargin: number): TrafficRoad[];
 
+  /**
+   * Walkway / obstacle data for pedestrian NPCs (sidewalks, pedestrian zones, park paths,
+   * building/water/carriageway queries). Maps without pedestrian NPCs leave this out.
+   */
+  getPedestrianData?(edgeMargin: number): PedestrianMapInput;
+
   /** Drivable route (flat [x0, z0, ...]) between two points, for the minimap navigation */
   findRoute?(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null;
   /** Point `dist` metres down the road ahead of (x, z) in drive direction (hx, hz) */
@@ -72,6 +89,8 @@ export interface GameMap {
   landmarkNear(x: number, z: number): string | null;
   /** Optional clear scenic road polyline for the post-booking drive-off cutscene */
   getDriveOffRoute?(): Array<{ x: number; z: number }>;
+  /** Optional curated street-facing building wall spots for decorative stickers */
+  getStickerWallSpots?(): StickerWallSpot[];
 
   update(elapsedTime: number, camera: THREE.Camera): void;
   dispose(): void;

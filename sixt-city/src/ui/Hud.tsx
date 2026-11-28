@@ -292,6 +292,7 @@ export const Hud: React.FC<HudProps> = ({
                   ['SPACE', 'Springen'],
                   ['MAUS', 'Umschauen'],
                   ['E', 'Einsteigen'],
+                  ['K', 'Sticker kleben'],
                   ['I', 'Auto-Infos'],
                   ['B', 'Buchen'],
                   ['T', 'Cara anrufen'],

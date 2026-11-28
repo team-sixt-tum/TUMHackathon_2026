@@ -13,6 +13,7 @@ import { Hud } from './ui/Hud';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { RadioWheel } from './ui/RadioWheel';
+import { StickerWheel } from './ui/StickerWheel';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -31,6 +32,9 @@ const INITIAL_HUD: HudSnapshot = {
   radioTrackIndex: 0,
   radioWheelOpen: false,
   radioWheelSelected: 0,
+  stickerWheelOpen: false,
+  stickerWheelSelected: 0,
+  stickerTargetLabel: null,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -296,6 +300,13 @@ export const App: React.FC = () => {
           selected={hud.radioWheelSelected}
           playingIndex={hud.radioTrackIndex}
           radioOn={hud.radioOn}
+        />
+      )}
+
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && hud.stickerWheelOpen && hud.mode === 'character' && (
+        <StickerWheel
+          selected={hud.stickerWheelSelected}
+          targetLabel={hud.stickerTargetLabel}
         />
       )}
 

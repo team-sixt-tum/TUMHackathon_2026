@@ -215,6 +215,12 @@ export interface HudSnapshot {
   radioWheelOpen: boolean;
   /** Highlighted song in the radio wheel */
   radioWheelSelected: number;
+  /** On-foot sticker wheel (K while walking) is open */
+  stickerWheelOpen: boolean;
+  /** Highlighted sticker index in STICKER_CATALOG */
+  stickerWheelSelected: number;
+  /** Surface currently targeted for sticker placement (e.g. "Hauswand", "BMW M4 Competition") */
+  stickerTargetLabel: string | null;
   playerX: number;
   playerZ: number;
   playerYaw: number;

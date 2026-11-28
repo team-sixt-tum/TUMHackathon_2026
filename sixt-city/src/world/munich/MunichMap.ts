@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
+import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
-import { GameMap, MinimapSource, SpawnPose } from '../GameMap';
+import { GameMap, MinimapSource, SpawnPose, StickerWallSpot } from '../GameMap';
 import { RoadRouter } from '../RoadRouter';
 import { createBuildingMaterial } from './buildingMaterial';
 import {
@@ -160,6 +161,7 @@ export class MunichMap implements GameMap {
   private readonly palmWind = { value: 0 };
   private updateViceProps: ((elapsedTime: number) => void) | null = null;
   private sixtArea: { x: number; z: number; r: number } | null = null;
+  private sixtStandSpot: { x: number; z: number; r: number } | null = null;
   private sixtPopup: THREE.Group | null = null;
   private driveOffRoute: Array<{ x: number; z: number }> = [];
   private updateLandmarks: ((elapsedTime: number) => void) | null = null;
@@ -240,6 +242,9 @@ export class MunichMap implements GameMap {
         const rd = this.roadAt(x, z, 14);
         return !!rd && rd.road.c <= 3 && rd.dist < rd.road.w / 2 + 0.3;
       },
+    });
+    bespoke.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.userData.isLandmark = true;
     });
     this.group.add(bespoke.group);
     this.updateLandmarks = bespoke.update;
@@ -488,6 +493,16 @@ export class MunichMap implements GameMap {
             const bk = gx * 100003 + gz;
             let list = this.bldgGrid.get(bk);
             if (!list) this.bldgGrid.set(bk, (list = []));
+            list.push(ring);
+          }
+        }
+        const cx0 = Math.floor(bMinX / this.BCELL), cx1 = Math.floor(bMaxX / this.BCELL);
+        const cz0 = Math.floor(bMinZ / this.BCELL), cz1 = Math.floor(bMaxZ / this.BCELL);
+        for (let bx = cx0; bx <= cx1; bx++) {
+          for (let bz = cz0; bz <= cz1; bz++) {
+            const k = bx * 100003 + bz;
+            let list = this.bldgGrid.get(k);
+            if (!list) this.bldgGrid.set(k, (list = []));
             list.push(ring);
           }
         }
@@ -741,6 +756,7 @@ export class MunichMap implements GameMap {
       m.castShadow = playableChunks.has(g);
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
+      m.userData.isBuilding = true;
       this.group.add(m);
     }
 
@@ -802,6 +818,7 @@ export class MunichMap implements GameMap {
     }
     const standX = c.x + rx * standOffset;
     const standZ = c.z + rz * standOffset;
+    this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
     const facing = Math.atan2(-rx, -rz); // stand faces the street
     this.sixtPopup = buildSixtPopup(this.physics, {
       x: standX,
@@ -809,6 +826,9 @@ export class MunichMap implements GameMap {
       yaw: facing,
       along: { x: c.dx, z: c.dz },
       bays: this.vehicleSpawns,
+    });
+    this.sixtPopup.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.userData.isSixtPopup = true;
     });
     this.group.add(this.sixtPopup);
 
@@ -1479,6 +1499,58 @@ export class MunichMap implements GameMap {
     return out;
   }
 
+  /** Walkway & obstacle queries for Munich pedestrian NPCs (sidewalks, pedestrian zones, parks) */
+  public getPedestrianData(edgeMargin: number): PedestrianMapInput {
+    const bounds = {
+      minX: PLAY.minX + edgeMargin,
+      maxX: PLAY.maxX - edgeMargin,
+      minZ: PLAY.minZ + edgeMargin,
+      maxZ: PLAY.maxZ - edgeMargin,
+    };
+    const inside = (x: number, z: number) =>
+      x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
+    const roads: PedestrianRoad[] = [];
+    for (const r of this.map.roads) {
+      if (r.c < 1 || r.c > 4 || r.b) continue;
+      let cur: number[] = [];
+      const flush = () => {
+        if (cur.length >= 4) roads.push({ p: cur, w: r.w, c: r.c, o: r.o === 1, n: r.n });
+        cur = [];
+      };
+      for (let i = 0; i < r.p.length; i += 2) {
+        if (inside(r.p[i], r.p[i + 1])) cur.push(r.p[i], r.p[i + 1]);
+        else flush();
+      }
+      flush();
+    }
+
+    const keepClear: KeepClearDisc[] = [];
+    if (this.sixtStandSpot) keepClear.push(this.sixtStandSpot);
+    for (const v of this.vehicleSpawns) keepClear.push({ x: v.x, z: v.z, r: 2.5 });
+    for (const zc of this.landmarkKeepClear) {
+      // Only include small monument/fountain footprints (skip the wide 4.5 m upsell corridor discs)
+      if (zc.r <= 4.0) keepClear.push(zc);
+    }
+
+    return {
+      roads,
+      bounds,
+      isClearOfBuildings: (x, z, r) => this.isFree(x, z, r),
+      isInWater: (x, z) => this.isInWater(x, 0, z),
+      isOnCarriageway: (x, z, pad = 0.35) => {
+        const rd = this.roadAt(x, z, 14);
+        return !!rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + pad;
+      },
+      carriagewayDirAt: (x, z, maxDist = 14) => {
+        const rd = this.roadAt(x, z, maxDist);
+        if (!rd || rd.road.c > 2) return null;
+        const l = Math.hypot(rd.dx, rd.dz) || 1;
+        return { dx: rd.dx / l, dz: rd.dz / l, w: rd.road.w };
+      },
+      keepClear,
+    };
+  }
+
   public findRoute(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {
     return this.getRouter().findRoute(fromX, fromZ, toX, toZ);
   }
@@ -1559,6 +1631,118 @@ export class MunichMap implements GameMap {
 
   public getDriveOffRoute(): Array<{ x: number; z: number }> {
     return this.driveOffRoute;
+  }
+
+  /**
+   * Selects a tasteful, well-spaced set of street-facing Munich building walls
+   * (especially around the SIXT station on Ludwigstraße, LMU/Siegestor, Odeonsplatz,
+   * and the Altstadt) for decorative SIXT stickers.
+   */
+  public getStickerWallSpots(): StickerWallSpot[] {
+    interface Candidate {
+      x: number;
+      y: number;
+      z: number;
+      nx: number;
+      nz: number;
+      distSpawn: number;
+      score: number;
+      scale: number;
+    }
+
+    const candidates: Candidate[] = [];
+    const sx = this.playerSpawn.x;
+    const sz = this.playerSpawn.z;
+
+    for (const b of this.buildings) {
+      if (b.p || b.x || b.k === 'roof' || (b.mh && b.mh > 0.2)) continue;
+      if (REPLACED_BUILDING_IDS.has(b.i)) continue;
+      const ov = MUNICH_BUILDING_OVERRIDES[b.i];
+      const effH = ov?.h ?? b.h;
+      if (effH < 5.5) continue;
+
+      const ring = b.ro ?? b.o;
+      const sA = Math.sign(ringArea(ring)) || 1;
+      const [cx, cz] = ringCentroid(ring);
+      if (!inBox(cx, cz, PLAY, -30)) continue;
+
+      for (let i = 0, n = ring.length; i < n; i += 2) {
+        const j = (i + 2) % n;
+        const x1 = ring[i];
+        const z1 = ring[i + 1];
+        const x2 = ring[j];
+        const z2 = ring[j + 1];
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        if (len < 5.5) continue;
+
+        // Outward normal (matches buildBuildings doRing)
+        const nx = (dz / len) * sA;
+        const nz = (-dx / len) * sA;
+
+        // Sample wall midpoint (slightly offset by building hash so stickers aren't all dead-center)
+        const hRnd = hash(b.i * 31 + i * 7);
+        const t = 0.35 + hRnd * 0.3;
+        const mx = x1 + dx * t;
+        const mz = z1 + dz * t;
+
+        // Verify outward side is open sidewalk/street air (not facing an inner courtyard or neighboring wall)
+        if (!this.isFree(mx + nx * 1.1, mz + nz * 1.1, 0.35)) continue;
+        if (!this.isFree(mx + nx * 2.6, mz + nz * 2.6, 0.5)) continue;
+
+        // Must face a real street / boulevard within ~18m
+        const rd = this.roadAt(mx + nx * 4.0, mz + nz * 4.0, 18);
+        if (!rd || rd.road.c > 3) continue;
+
+        const distSpawn = Math.hypot(mx - sx, mz - sz);
+        // Prefer prominent streets: Ludwigstraße near SIXT station, LMU/Siegestor corridor, and Altstadt
+        const onLudwig = rd.road.n === SIXT_STREET || rd.road.n === 'Leopoldstraße';
+        const score =
+          (distSpawn < 95 ? 100 - distSpawn * 0.5 : 0) +
+          (onLudwig ? 35 : 0) +
+          (rd.road.c <= 2 ? 15 : 0) +
+          Math.min(12, len * 0.4);
+
+        const y = 1.9 + hash(b.i * 13 + i) * 0.85;
+        const scale = 0.92 + hash(b.i * 19 + i) * 0.25;
+        candidates.push({ x: mx, y, z: mz, nx, nz, distSpawn, score, scale });
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+
+    const chosen: StickerWallSpot[] = [];
+    const pickZone = (
+      filter: (c: Candidate) => boolean,
+      maxCount: number,
+      minSpacing: number
+    ) => {
+      let added = 0;
+      for (const c of candidates) {
+        if (added >= maxCount) break;
+        if (!filter(c)) continue;
+        let tooClose = false;
+        for (const p of chosen) {
+          if (Math.hypot(p.x - c.x, p.z - c.z) < minSpacing) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        chosen.push({ x: c.x, y: c.y, z: c.z, nx: c.nx, nz: c.nz, scale: c.scale });
+        added++;
+      }
+    };
+
+    // 1. Immediately visible near the SIXT station & player spawn on Ludwigstraße (7 tasteful spots)
+    pickZone((c) => c.distSpawn >= 8 && c.distSpawn <= 95, 7, 20);
+    // 2. Along the Ludwigstraße corridor (Odeonsplatz <-> LMU <-> Siegestor) (7 spots)
+    pickZone((c) => c.distSpawn > 95 && c.distSpawn <= 420, 7, 48);
+    // 3. Scattered landmarks / Altstadt / Marienplatz / Stachus (8 spots)
+    pickZone((c) => c.distSpawn > 420 && c.distSpawn <= 950, 8, 95);
+
+    return chosen;
   }
 
   public update(elapsedTime: number, camera: THREE.Camera): void {
