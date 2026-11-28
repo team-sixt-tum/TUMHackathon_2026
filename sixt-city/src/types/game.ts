@@ -244,6 +244,8 @@ export interface HudSnapshot {
   ready: boolean;
   /** the opening call can start while the rest of the world still loads */
   introReady: boolean;
+  /** the insurance gates are standing on the road (slow motion) */
+  insuranceGates: boolean;
   mode: ControlMode;
   cameraPerspective: CameraPerspective;
   speedKmh: number;

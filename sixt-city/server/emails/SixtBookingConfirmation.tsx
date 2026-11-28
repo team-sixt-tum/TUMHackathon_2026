@@ -32,8 +32,14 @@ export interface SixtBookingEmailProps {
   specs: string[];
   pickupLocation: string;
   returnLocation: string;
+  pickupAddress?: string;
+  returnAddress?: string;
+  pickupHours?: string;
+  returnHours?: string;
   pickupDateText: string;
   returnDateText: string;
+  pickupTimeText?: string;
+  returnTimeText?: string;
   daysLabel: string;
   protectionName: string;
   protectionStarsLabel: string;
@@ -253,12 +259,18 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                 <Column
                   style={{ ...cell, borderRight: `1px solid ${BORDER}`, borderBottom: `1px solid ${BORDER}` }}
                 >
-                  <Text style={eyebrow()}>Abholung</Text>
+                  <Text style={eyebrow()}>Abholstation (Pickup Point)</Text>
                   <Text style={text({ fontSize: 14, fontWeight: 700, marginTop: 5 })}>
                     {props.pickupLocation}
                   </Text>
+                  {props.pickupAddress ? (
+                    <Text style={text({ fontSize: 12, color: MUTED, marginTop: 2 })}>
+                      {props.pickupAddress}
+                    </Text>
+                  ) : null}
                   <Text style={text({ color: '#4b515d', marginTop: 3 })}>
-                    {props.pickupDateText} · 10:00 Uhr
+                    {props.pickupDateText} · {props.pickupTimeText || '10:00'} Uhr
+                    {props.pickupHours ? ` · Geöffnet ${props.pickupHours}` : ''}
                   </Text>
                 </Column>
                 <Column style={{ ...cell, borderBottom: `1px solid ${BORDER}` }}>
@@ -266,8 +278,14 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                   <Text style={text({ fontSize: 14, fontWeight: 700, marginTop: 5 })}>
                     {props.returnLocation}
                   </Text>
+                  {props.returnAddress ? (
+                    <Text style={text({ fontSize: 12, color: MUTED, marginTop: 2 })}>
+                      {props.returnAddress}
+                    </Text>
+                  ) : null}
                   <Text style={text({ color: '#4b515d', marginTop: 3 })}>
-                    {props.returnDateText} · 10:00 Uhr
+                    {props.returnDateText} · {props.returnTimeText || '10:00'} Uhr
+                    {props.returnHours ? ` · Geöffnet ${props.returnHours}` : ''}
                   </Text>
                 </Column>
               </Row>

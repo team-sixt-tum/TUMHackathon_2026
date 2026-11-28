@@ -38,6 +38,10 @@ export function sendBookingConfirmationEmail(
       }))
     );
 
+  const resolvedCurrency =
+    lineItems.find((l) => l.currency)?.currency ||
+    (/\bUSD\b|\$/.test(payload.totalPriceLabel) ? 'USD' : 'EUR');
+
   const body = {
     reservationCode: payload.reservationCode,
     vehicleTitle: payload.vehicleTitle,
@@ -50,8 +54,14 @@ export function sendBookingConfirmationEmail(
     bags: payload.bags,
     pickupLocation: payload.pickupLocation,
     returnLocation: payload.returnLocation,
+    pickupAddress: payload.pickupAddress,
+    returnAddress: payload.returnAddress,
+    pickupHours: payload.pickupHours,
+    returnHours: payload.returnHours,
     pickupDate: payload.pickupDate,
     returnDate: payload.returnDate,
+    pickupTime: payload.pickupTime,
+    returnTime: payload.returnTime,
     days: payload.days,
     driverName: payload.driverName,
     driverEmail: payload.driverEmail,
@@ -77,7 +87,7 @@ export function sendBookingConfirmationEmail(
     lineItems,
     roadVoucherEur: payload.roadVoucherEur,
     totalPriceLabel: payload.totalPriceLabel,
-    currency: 'EUR',
+    currency: resolvedCurrency,
     paymentPlan: payload.paymentPlan,
     isLiveMcp: payload.isLiveMcp,
   };

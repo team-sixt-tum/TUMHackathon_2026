@@ -187,7 +187,7 @@ function flareTexture(draw: (ctx: CanvasRenderingContext2D, s: number) => void, 
   return t;
 }
 
-/** Warm sun glare + hexagonal ghosts (positioned far along the sun direction each frame) */
+/** Warm sun glare (positioned far along the sun direction each frame) */
 export function createSunFlare(): Lensflare {
   const glow = flareTexture((ctx, s) => {
     const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
@@ -198,36 +198,11 @@ export function createSunFlare(): Lensflare {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
   });
-  const hex = flareTexture((ctx, s) => {
-    ctx.translate(s / 2, s / 2);
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-      ctx.lineTo(Math.cos(a) * s * 0.45, Math.sin(a) * s * 0.45);
-    }
-    ctx.closePath();
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 0.45);
-    g.addColorStop(0, 'rgba(255,255,255,0.10)');
-    g.addColorStop(0.8, 'rgba(255,255,255,0.28)');
-    g.addColorStop(1, 'rgba(255,255,255,0.05)');
-    ctx.fillStyle = g;
-    ctx.fill();
-  }, 128);
-  const ring = flareTexture((ctx, s) => {
-    const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.32, s / 2, s / 2, s / 2);
-    g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.5, 'rgba(255,230,200,0.22)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, s, s);
-  });
 
   const flare = new Lensflare();
-  flare.addElement(new LensflareElement(glow, 660, 0, new THREE.Color(1.0, 0.78, 0.82)));
-  flare.addElement(new LensflareElement(hex, 78, 0.52, new THREE.Color(1.0, 0.48, 0.76)));
-  flare.addElement(new LensflareElement(hex, 118, 0.68, new THREE.Color(0.38, 0.88, 1.0)));
-  flare.addElement(new LensflareElement(ring, 240, 0.85, new THREE.Color(1.0, 0.68, 0.78)));
-  flare.addElement(new LensflareElement(hex, 60, 1.0, new THREE.Color(0.78, 0.52, 1.0)));
+  // only the warm glow: the hexagonal ghosts and the ring read as floating blobs in the street
+  // whenever the sun is in front of the camera, so they are gone
+  flare.addElement(new LensflareElement(glow, 560, 0, new THREE.Color(0.85, 0.66, 0.7)));
   flare.frustumCulled = false;
   return flare;
 }

@@ -52,6 +52,8 @@ interface VehicleRecord {
   /** add-ons explicitly selected in the booking dialog (combined with road pickups for 3D car visuals) */
   draftAddons: Record<string, number>;
   draftProtectionTier: number;
+  /** the player picked a protection on the road (maybe a downgrade or none): the booking default must not lift it again */
+  tierPinned: boolean;
   syncing: boolean;
   dirty: boolean;
   timer: number | null;
@@ -104,6 +106,7 @@ class UpsellStore {
         roadCodes: new Set(),
         draftAddons: {},
         draftProtectionTier: 0,
+        tierPinned: false,
         syncing: false,
         dirty: false,
         timer: null,
@@ -205,7 +208,7 @@ class UpsellStore {
       .then((draft) => {
         const live = catalogFromDraft(draft);
         r.catalog = live;
-        r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(draft));
+        if (!r.tierPinned) r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(draft));
         // options this offer does not have are dropped
         const entries = r.loadout.entries.filter((e) => live.has(e.key));
         this.patch(r, {
@@ -248,7 +251,7 @@ class UpsellStore {
       .then((draft) => {
         const live = catalogFromDraft(draft);
         r.catalog = live;
-        r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(draft));
+        if (!r.tierPinned) r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(draft));
         const entries = r.loadout.entries.filter((e) => live.has(e.key));
         this.patch(r, {
           catalog: 'live',
@@ -411,6 +414,36 @@ class UpsellStore {
     };
   }
 
+  /**
+   * The insurance choice on the road: this package replaces whatever protection is held, also a
+   * lower one; null removes the protection altogether.
+   */
+  public setProtection(vehicle: VehicleConfig, tokenId: number, key: string | null): CollectOutcome | null {
+    const r = this.record(vehicle.id);
+    const def = key ? r.catalog.get(key) : undefined;
+    if (key && !def) return null;
+    const items = this.getItems(vehicle.id);
+    const drop = new Set<LoadoutEntry>();
+    for (const i of items) {
+      if (i.def.kind === 'protection' && i.def.tier) drop.add(i.entry);
+      // All Inclusive covers the single protection add-ons
+      if (def?.tier === 3 && i.def.isProtectionAddon) drop.add(i.entry);
+    }
+    const entries = r.loadout.entries.filter((e) => !drop.has(e));
+    if (key) entries.push({ tokenId, key, at: Date.now() });
+    r.draftProtectionTier = 0;
+    r.tierPinned = true;
+    this.patch(r, { entries });
+    this.emit();
+    this.scheduleSync(vehicle.id);
+    return {
+      ok: true,
+      def: def ?? ({ key: 'none', title: 'No protection', kind: 'protection' } as unknown as UpsellItemDef),
+      replaced: [...drop].map((e) => r.catalog.get(e.key)).filter((d): d is UpsellItemDef => !!d),
+      note: null,
+    };
+  }
+
   /** Drops the most recent pickup (Q while driving) */
   public discardLast(vehicleId: string): UpsellItemDef | null {
     const r = this.record(vehicleId);
@@ -466,6 +499,7 @@ class UpsellStore {
     r.draftAddons = nextDraftAddons;
     const selPkgObj = draft.packages.find((p) => p.is_selected);
     r.draftProtectionTier = Math.max(selPkgObj?.stars ?? 0, getDefaultProtectionTier(draft));
+    r.tierPinned = false;
     r.catalog = catalogFromDraft(draft);
     this.patch(r, { entries: keep, totalPrice: draft.totalPrice, sync: 'synced', error: null });
     this.emit();
@@ -551,7 +585,7 @@ class UpsellStore {
       }
       // prices can change with the configuration (e.g. per-day rates under a package)
       r.catalog = catalogFromDraft(next);
-      r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(next));
+      if (!r.tierPinned) r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(next));
       r.pushedPackage = Boolean(pkg);
       r.roadCodes = new Set(want.keys());
       this.patch(r, { sync: 'synced', totalPrice: next.totalPrice, error: null, catalog: 'live' });

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getSelectedMapId, switchMap } from './world/GameMap';
 import { BookingCameraAngle } from './booking/BookingShowroomScene';
+import { CITIES, getDefaultCity } from './config/cities';
 import {
   isOnlyMcpAvailableModelsEnabled,
   setOnlyMcpAvailableModels,
@@ -18,6 +19,8 @@ import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
 import { CaraCall } from './ui/CaraCall';
 import { Hud } from './ui/Hud';
 import { InsuranceOptionsModal } from './ui/InsuranceOptionsModal';
+import { InsuranceGateHint } from './ui/InsuranceGateHint';
+import { buildInsuranceGateRequest } from './upsell/insuranceGateData';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { MobileControls } from './ui/MobileControls';
@@ -27,6 +30,7 @@ import { StickerWheel } from './ui/StickerWheel';
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
   introReady: false,
+  insuranceGates: false,
   mode: 'character',
   cameraPerspective: 'chase',
   speedKmh: 0,
@@ -109,16 +113,27 @@ export const App: React.FC = () => {
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
   const [bookingInitialStep, setBookingInitialStep] = useState<BookingStep>(0);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
+  const [insuranceSummary, setInsuranceSummary] = useState<string | null>(null);
   const [insurancePrompt, setInsurancePrompt] = useState<{
     vehicle: VehicleConfig;
     rawDamageEur: number;
     mode: 'repair' | 'nextTime' | 'checkpoint';
   } | null>(null);
 
-  // Load live Sixt Munich MCP offers in background right on startup
+  // Load live city-wide SIXT MCP offers in background right on startup (matching pending city switch or active map)
   useEffect(() => {
     const unsubscribe = sixtMcpStore.subscribe(setMcpFleet);
-    void sixtMcpStore.ensureMunichLoaded();
+    const pending = takePendingTrip();
+    if (pending) {
+      void sixtMcpStore.loadMunichOffers({
+        city: pending.city,
+        pickupDate: pending.pickupDate,
+        returnDate: pending.returnDate,
+      });
+    } else {
+      const mapCity = CITIES.find((c) => c.mapId === getSelectedMapId()) ?? getDefaultCity();
+      void sixtMcpStore.ensureMunichLoaded(mapCity);
+    }
     return unsubscribe;
   }, []);
 
@@ -235,6 +250,19 @@ export const App: React.FC = () => {
     if (!picker || picker.seq === lastInsurancePickerSeq.current) return;
     lastInsurancePickerSeq.current = picker.seq;
     if (!vehicle || bookingVehicle || bookingSuccess || hud.wasted) return;
+    if (!isMobile) {
+      // desktop: the options stand in the world as gates while the game runs in slow motion
+      void buildInsuranceGateRequest(vehicle, mcpFleet, hud.drivingStyle, picker.rawDamageEur, picker.mode).then((request) => {
+        const eur = (v: number) => `€${Math.round(v).toLocaleString('de-DE')}`;
+        setInsuranceSummary(
+          request.hasRealDamage
+            ? `${request.crashes} ${request.crashes === 1 ? 'crash' : 'crashes'} · damage ${eur(request.compareDamageEur)} · you pay ${eur(request.currentCostEur)} today`
+            : `Example crash ${eur(request.compareDamageEur)} · you pay ${eur(request.currentCostEur)} today`
+        );
+        engineRef.current?.startInsuranceGates(request);
+      });
+      return;
+    }
     setInsurancePrompt({
       vehicle,
       rawDamageEur: picker.rawDamageEur,
@@ -345,15 +373,11 @@ export const App: React.FC = () => {
       return;
     }
     if (trip) {
-      // The trip is the picked city's: its stations and prices. Its playable map plugs in here
-      // once it exists (trip.city.mapId); until then every city is driven in the default world.
+      // Load live offers across all SIXT pickup points in the chosen city and pick the best price per car.
       void sixtMcpStore.loadMunichOffers({
         city: trip.city,
         pickupDate: trip.pickupDate,
         returnDate: trip.returnDate,
-        locationId: trip.locationId,
-        station: trip.station,
-        returnStation: trip.returnStation,
       });
     }
     engineRef.current?.stopIntroCutscene();
@@ -562,6 +586,8 @@ export const App: React.FC = () => {
           onClose={handleCloseInsurancePrompt}
         />
       )}
+
+      {hud.insuranceGates && <InsuranceGateHint summary={insuranceSummary} />}
 
       {finishing && (
         <div className="finish-tx" key={finishing.seq}>

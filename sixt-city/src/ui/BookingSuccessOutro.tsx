@@ -265,7 +265,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
                 <i className="outro-route-node" />
                 <div className="outro-route-body">
                   <span className="outro-micro-label">
-                    <MapPin size={10} /> PICKUP
+                    <MapPin size={10} /> PICKUP POINT
                   </span>
                   <strong>{payload.pickupLocation}</strong>
                   {payload.pickupAddress && <span className="outro-route-addr">{payload.pickupAddress}</span>}
