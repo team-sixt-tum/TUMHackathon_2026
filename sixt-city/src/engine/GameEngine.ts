@@ -53,6 +53,9 @@ export type HudListener = (snapshot: HudSnapshot) => void;
 const CARA_CALL_SPEED_CAP_KMH = 25;
 const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
+/** What the finale needs of a donut area (a turnaround plaza, or open street) */
+type DonutPlazaLike = NonNullable<ReturnType<NonNullable<GameMap['getDonutPlaza']>>>;
+
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: HudListener;
@@ -507,6 +510,7 @@ export class GameEngine {
       },
       startFinishFinale: (id?: string) => this.debugStartFinishFinale(id),
       startDriveOff: (id: string) => this.startDriveOffCutscene(id),
+      groundHeightAt: (x: number, z: number, nearY = 0.5) => this.groundHeightAt(x, z, nearY),
       stepFinale: (seconds: number) => this.debugStepFinale(seconds),
       getCameraPose: () => {
         const c = this.rendererManager.camera;
@@ -1319,7 +1323,9 @@ export class GameEngine {
   /** Height of the driveable surface at a point: the first static geometry below nearY + 1 m */
   private groundHeightAt(x: number, z: number, nearY: number): number | null {
     const hit = this.physics.raycastWorld(this.groundRayOrigin.set(x, nearY + 1, z), GROUND_RAY_DOWN, 6);
-    return hit ? hit.point.y : null;
+    // a ray that starts inside solid geometry (a wall the car drove into) is no ground: taking it
+    // would lift the car one metre per frame up the wall
+    return hit && hit.distance > 0.02 ? hit.point.y : null;
   }
 
   /** Puts the car on the road just before the finish gate, facing through it. False: the map has no gate */
@@ -1360,7 +1366,15 @@ export class GameEngine {
 
     const axis = (d: number) => ({ x: fg.x + nx * d, z: fg.z + nz * d });
     // stop at most this far behind the gate: the road carries on, the map does not for long
-    const endD = Math.max(ahead + 14, Math.min(ahead + 45, 55));
+    let endD = Math.max(ahead + 14, Math.min(ahead + 45, 55));
+    // ... and short of any building across the road behind the gate (a border block ends the street)
+    const wallStart = axis(ahead);
+    const wall = this.physics.raycastWorld(
+      this.groundRayOrigin.set(wallStart.x, (this.groundHeightAt(wallStart.x, wallStart.z, 0.5) ?? 0) + 1.2, wallStart.z),
+      new THREE.Vector3(nx, 0, nz),
+      endD - ahead + 12
+    );
+    if (wall && wall.distance > 0.02) endD = Math.max(ahead + 10, Math.min(endD, ahead + wall.distance - 10));
     const joinD = ahead + Math.min(18, (endD - ahead) * 0.5);
     const p0 = { x: pos.x, z: pos.z };
     const c1 = { x: pos.x + fwd.x * 7, z: pos.z + fwd.z * 7 };
@@ -1396,6 +1410,51 @@ export class GameEngine {
     exit: { x: number; z: number }
   ): DonutCircle | null {
     const plaza = this.gameMap.getDonutPlaza?.(exit.x + dir.nx * 80, exit.z + dir.nz * 80, 220);
+    return (
+      (plaza ? this.fitFinishDonut(vehicle, route, dir, exit, plaza) : null) ??
+      // no turnaround plaza behind the gate (most cities): drift on open street instead
+      this.fitFinishDonut(vehicle, route, dir, exit, this.findOpenDonutSpace(exit, dir))
+    );
+  }
+
+  /**
+   * An island-less donut area on the street behind the gate: the nearest point on the gate axis
+   * with a clear disc round it (nothing solid within reach at car height, flat ground).
+   */
+  private findOpenDonutSpace(exit: { x: number; z: number }, dir: { nx: number; nz: number }): DonutPlazaLike | null {
+    const NEED = 17;
+    const dirV = new THREE.Vector3();
+    for (let d = 28; d <= 100; d += 4) {
+      const cx = exit.x + dir.nx * d;
+      const cz = exit.z + dir.nz * d;
+      const g0 = this.groundHeightAt(cx, cz, 0.5);
+      if (g0 === null || Math.abs(g0) > 0.4) continue;
+      let free = Infinity;
+      let flat = true;
+      for (let k = 0; k < 24 && flat; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        dirV.set(Math.cos(a), 0, Math.sin(a));
+        const hit = this.physics.raycastWorld(this.groundRayOrigin.set(cx, g0 + 1.2, cz), dirV, NEED + 4);
+        if (hit && hit.distance > 0.02) free = Math.min(free, hit.distance);
+        else if (hit) free = 0;
+        // the ground ring must be as level as the centre (no kerbs, steps, planters)
+        for (const r of [8, 14]) {
+          const g = this.groundHeightAt(cx + dirV.x * r, cz + dirV.z * r, g0 + 0.3);
+          if (g === null || Math.abs(g - g0) > 0.4) flat = false;
+        }
+      }
+      if (flat && free >= NEED) return { x: cx, z: cz, islandRadius: 0, clearRadius: Math.min(free, 15), obstacles: [] };
+    }
+    return null;
+  }
+
+  private fitFinishDonut(
+    vehicle: VehicleController,
+    route: Array<{ x: number; z: number }>,
+    dir: { nx: number; nz: number },
+    exit: { x: number; z: number },
+    plaza: DonutPlazaLike | null
+  ): DonutCircle | null {
     if (!plaza) return null;
 
     // Footprint of the car sliding at the donut's drift angle: how far its corners reach
