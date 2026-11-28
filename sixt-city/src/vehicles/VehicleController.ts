@@ -28,6 +28,7 @@ export interface VehicleTelemetry {
 const GEAR_RATIOS = [3.6, 2.25, 1.55, 1.18, 0.95, 0.78];
 const IDLE_RPM = 850;
 const REDLINE_RPM = 6800;
+const DOWN = new THREE.Vector3(0, -1, 0);
 
 /**
  * Physics-driven arcade vehicle controller powered by Rapier's DynamicRayCastVehicleController.
@@ -86,6 +87,7 @@ export class VehicleController {
   private readonly tempUp = new THREE.Vector3();
   private readonly tempVel = new THREE.Vector3();
   private readonly tempEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly resetRayOrigin = new THREE.Vector3();
 
   private readonly wheelRayFilterGroups = makeCollisionGroups(
     COLLISION_GROUP_VEHICLE,
@@ -700,7 +702,17 @@ export class VehicleController {
     const pos = this.chassisBody.translation();
     const yaw = this.getYaw();
     const half = yaw * 0.5;
-    this.chassisBody.setTranslation({ x: pos.x, y: Math.max(pos.y + 0.9, 1.0), z: pos.z }, true);
+    // Put the car back on the ground below it instead of lifting it relative to where it is now,
+    // otherwise tapping X repeatedly stacks the lift and the car climbs into the sky.
+    const p = this.config.physics;
+    const rideHeight = p.suspensionRestLength + p.wheelRadius - this.config.wheelPositions[0][1];
+    const hit = this.physics.raycastWorld(
+      this.resetRayOrigin.set(pos.x, pos.y + 0.6, pos.z),
+      DOWN,
+      60
+    );
+    const y = hit ? hit.point.y + rideHeight + 0.25 : Math.max(pos.y + 0.9, 1.0);
+    this.chassisBody.setTranslation({ x: pos.x, y, z: pos.z }, true);
     this.chassisBody.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
     this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
