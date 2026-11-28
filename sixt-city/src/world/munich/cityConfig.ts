@@ -69,4 +69,8 @@ export interface CityConfig {
   archBanner?: CityArchBanner;
   /** flag on the welcome arch pylons (default: Bavarian Rautenflagge) */
   drawFlag?: FlagDrawer;
+  /** zones where overly dense OSM tree clusters are thinned to at least `minSpacing` metres */
+  treeThinZones?: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; minSpacing: number }>;
+  /** extra palms and leafy trees for otherwise bare green lawns */
+  extraTrees?: Array<{ x: number; z: number; kind: 'palm' | 'tree' }>;
 }
