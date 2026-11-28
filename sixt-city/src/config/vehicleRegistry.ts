@@ -499,4 +499,83 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
       lateralGripBias: 1.0, rearGripRatio: 1.08, redlineRpm: 5800, gearCount: 7, bodyRollFactor: 1.7,
     },
   },
+  {
+    id: 'mercedes-amg-g63',
+    displayName: 'Mercedes-AMG G 63',
+    brand: 'Mercedes-AMG',
+    category: 'Luxury SUV',
+    // offline fallback = live SIXT price of the closest bookable car (Mercedes-AMG GLS 63, MUC airport)
+    dailyPrice: 292,
+    tagline: 'Iconic hand-built V8 off-road legend that glides through the city on soft, relaxed springs.',
+    specs: { horsepower: 585, zeroToHundred: '4.5 s', seats: 5, transmission: '9G-TRONIC', fuel: 'Petrol' },
+    modelPath: '/models/vehicles/2020_mercedes_g63_amg.glb',
+    scale: [1, 1, 1],
+    rotation: [0, 0, 0],
+    positionOffset: [0, 0, 0],
+    // GLB is real size (1.0 at 4.92 m incl. spare wheel). Chassis space = raw GLB metres with
+    // y - 0.99 (tyre bottom on the resting road) and z - 0.01 (bounding-box centre).
+    cockpitEyeOffset: [0.395, 0.54, -0.08],
+    // AMG flat-bottom wheel: rim, grips, carbon trims and buttons are separate index islands of the
+    // batched interior meshes. maxZ sits between the wheel's back cover (0.505) and the stalks
+    // (0.537) so the column stalks stay put and the rim is extracted whole.
+    steeringWheelZone: { center: [0.395, 0.29, 0.40], radius: 0.20, maxZ: 0.51 },
+    chassisDimensions: [1.99, 1.18, 4.92],
+    wheelPositions: [[-0.835, -0.24, 1.515], [0.835, -0.24, 1.515], [-0.835, -0.24, -1.368], [0.835, -0.24, -1.368]],
+    bodyStyle: 'boxySuv',
+    primaryColor: '#1c1d21',
+    accentColor: '#c0c4cc',
+    interiorColor: '#3b2a20',
+    spawnPosition: [0, 1.0, 0],
+    spawnYaw: 0,
+    // Relaxed cruiser: gentle throttle, calm steering with a comfortable turning circle, soft long-travel springs
+    physics: {
+      mass: 2560, engineForce: 10400, reverseForce: 4600, maxBrakeForce: 205, handbrakeForce: 240,
+      maxSpeedKmh: 155, maxSteerAngle: 0.40, highSpeedSteerAngle: 0.15, steerSpeed: 3.3,
+      suspensionStiffness: 22, suspensionDamping: 3.4, suspensionCompression: 2.9,
+      suspensionRestLength: 0.46, maxSuspensionTravel: 0.34, wheelRadius: 0.40, wheelWidth: 0.30,
+      frictionSlip: 2.85, driftFrictionSlip: 1.4, centerOfMassYOffset: -0.24, antiRollStrength: 950,
+      frontDriveRatio: 0.40, throttleResponse: 6.0, powerCurveExp: 2.1,
+      lateralGripBias: 0.98, rearGripRatio: 1.06, redlineRpm: 6200, gearCount: 8, bodyRollFactor: 2.3,
+    },
+  },
+  {
+    id: 'porsche-911-gt3',
+    displayName: 'Porsche 911 GT3 (992)',
+    brand: 'Porsche',
+    category: 'Sports',
+    // offline fallback = live SIXT price of the closest bookable car (Porsche 911 Carrera, MUC airport)
+    dailyPrice: 293,
+    tagline: 'Naturally aspirated 9,000 rpm flat-six with motorsport steering precision for the city.',
+    specs: { horsepower: 510, zeroToHundred: '3.4 s', seats: 2, transmission: '7-Speed PDK', fuel: 'Petrol' },
+    modelPath: '/models/vehicles/porsche_911_gt3.glb',
+    scale: [1, 1, 1],
+    rotation: [0, 0, 0],
+    positionOffset: [0, 0, 0],
+    // GLB is real size (1.0 at 4.57 m). Chassis space = raw GLB metres with
+    // y - 0.785 (tyre bottom on the resting road) and z + 0.044 (bounding-box centre).
+    cockpitEyeOffset: [0.34, 0.165, -0.32],
+    // GT3 wheel: rim, spokes, hub, back cover and PDK paddles are separate index islands of the
+    // batched interior mesh. radius 0.176 keeps the stalk tip caps (x 0.151 / 0.529) out, maxZ sits
+    // between the back cover (0.353) and the column stalks (0.395) so the stalks stay put.
+    steeringWheelZone: { center: [0.34, -0.013, 0.25], radius: 0.176, maxZ: 0.355 },
+    chassisDimensions: [1.86, 0.76, 4.57],
+    // tyre centres (front 255/35 R20 r 0.346, rear 315/30 R21 r 0.366)
+    wheelPositions: [[-0.788, -0.14, 1.24], [0.788, -0.14, 1.24], [-0.771, -0.14, -1.212], [0.771, -0.14, -1.212]],
+    bodyStyle: 'coupe',
+    primaryColor: '#e8e9eb',
+    accentColor: '#141519',
+    interiorColor: '#16171a',
+    spawnPosition: [0, 0.8, 0],
+    spawnYaw: 0,
+    // Sharp but controllable rear-drive track car: light, quick steering, firm low springs, strong rear traction
+    physics: {
+      mass: 1480, engineForce: 9300, reverseForce: 3800, maxBrakeForce: 215, handbrakeForce: 225,
+      maxSpeedKmh: 205, maxSteerAngle: 0.58, highSpeedSteerAngle: 0.19, steerSpeed: 7.9,
+      suspensionStiffness: 64, suspensionDamping: 6.1, suspensionCompression: 5.1,
+      suspensionRestLength: 0.33, maxSuspensionTravel: 0.17, wheelRadius: 0.355, wheelWidth: 0.29,
+      frictionSlip: 3.3, driftFrictionSlip: 1.0, centerOfMassYOffset: -0.31, antiRollStrength: 2650,
+      frontDriveRatio: 0.0, throttleResponse: 10.4, powerCurveExp: 2.7,
+      lateralGripBias: 1.52, rearGripRatio: 0.94, redlineRpm: 9000, gearCount: 7, bodyRollFactor: 0.25,
+    },
+  },
 ];

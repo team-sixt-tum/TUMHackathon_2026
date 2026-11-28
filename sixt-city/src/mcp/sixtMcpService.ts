@@ -253,6 +253,19 @@ const VEHICLE_MATCH_RULES: Record<string, MatchRule[]> = {
     { patterns: ['vw t-cross'] },
     { patterns: ['vw t-roc', 'vw taigo', 'audi q2'] },
   ],
+  'mercedes-amg-g63': [
+    { patterns: ['mercedes-amg g 63', 'mercedes-amg g63', 'mercedes g 63', 'mercedes g63'], preferredGroupTypes: ['SUV'] },
+    { patterns: ['mercedes-benz g-class', 'mercedes g-class', 'mercedes-benz g '], preferredGroupTypes: ['SUV'] },
+    // SIXT rents no G-Class (live check 2026-11-28, MUC/BER/HAM/FRA/CGN): closest is the AMG GLS 63
+    { patterns: ['mercedes-amg gls 63'], preferredGroupTypes: ['SUV'] },
+    { patterns: ['mercedes-benz gls', 'porsche cayenne'], preferredGroupTypes: ['SUV'] },
+  ],
+  'porsche-911-gt3': [
+    { patterns: ['porsche 911 gt3', 'porsche gt3'] },
+    // SIXT rents no GT3 (live check 2026-11-28): this picks the 911 Carrera coupé
+    { patterns: ['porsche 911'], exclude: ['cabrio', 'targa'] },
+    { patterns: ['porsche 911', 'porsche 718', 'porsche cayman'] },
+  ],
   // Extra GLBs present in repo/models/ in case they are added to VEHICLE_REGISTRY
   'tesla-model-y': [{ patterns: ['tesla model y'] }],
   'mazda-mx5': [{ patterns: ['mazda mx-5', 'mazda mx5'] }],
@@ -384,8 +397,14 @@ export function matchOfferForVehicle(
 
   let bestGeneric: McpRawOffer | null = null;
   let bestScore = 0;
+  // A stand-in must cost roughly what the car is worth: a brand-only hit (e.g. any "Mercedes" for
+  // the G 63) or the cheapest car of the class would show a 33 €/day Kona price for a 290 € car.
+  const listPrice = vehicle.dailyPrice;
+  const perDay = (o: McpRawOffer) => o.price_per_day?.display_amount?.value ?? 0;
+  const plausiblePrice = (o: McpRawOffer) => perDay(o) >= listPrice * 0.5 && perDay(o) <= listPrice * 2;
 
   for (const offer of allOffers) {
+    if (!plausiblePrice(offer)) continue;
     const offerText = normalizeText(`${offer.title} ${offer.subtitle ?? ''}`);
     let score = 0;
     for (const token of tokens) {
@@ -416,7 +435,15 @@ export function matchOfferForVehicle(
   const desiredGroups = categoryToGroups[vehicle.category] ?? [];
   const sameCategoryPool = allOffers.filter((o) => desiredGroups.includes(o.group_type));
   const fallbackPool = sameCategoryPool.length > 0 ? sameCategoryPool : allOffers;
-  const fallbackBest = chooseBestCandidate(fallbackPool, preferAutomatic);
+  // closest to the car's list price (automatic first), not simply the cheapest of the class
+  const fallbackBest = [...fallbackPool].sort((a, b) => {
+    if (preferAutomatic) {
+      const aAuto = a.transmission_type === 'automatic' ? 0 : 1;
+      const bAuto = b.transmission_type === 'automatic' ? 0 : 1;
+      if (aAuto !== bAuto) return aAuto - bAuto;
+    }
+    return Math.abs(perDay(a) - listPrice) - Math.abs(perDay(b) - listPrice);
+  })[0];
   return toMcpVehicleOffer(fallbackBest, meta, false, fallbackPool.length);
 }
 

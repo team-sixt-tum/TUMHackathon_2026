@@ -208,6 +208,8 @@ const PLATE_MOUNT_HEIGHTS: Record<string, { frontHeight: number; rearHeight: num
   'bmw-m340i-g20': { frontHeight: 0.42, rearHeight: 0.80 },
   'vw-touran': { frontHeight: 0.50, rearHeight: 0.72 },
   'vw-t-cross': { frontHeight: 0.42, rearHeight: 0.78 },
+  'mercedes-amg-g63': { frontHeight: 0.52, rearHeight: 0.55 },
+  'porsche-911-gt3': { frontHeight: 0.40, rearHeight: 0.50 },
 };
 
 const EXISTING_PLATE_RE = /plate|nomera/i;

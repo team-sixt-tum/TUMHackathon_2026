@@ -3,7 +3,7 @@ import { BookingCameraAngle } from './booking/BookingShowroomScene';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
 import { sixtMcpStore } from './mcp/sixtMcpService';
-import { useMobileMode } from './mobile/isMobileDevice';
+import { detectMobileDevice, useMobileMode } from './mobile/isMobileDevice';
 import { BookingSuccessPayload } from './types/booking';
 import { HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
@@ -97,8 +97,10 @@ export const App: React.FC = () => {
     });
     engineRef.current = engine;
 
+    // Phones get the medium preset: lower pixel ratio, 1024 px shadow map and a shorter draw
+    // distance keep GPU memory and fill rate in a phone's budget (desktop stays on high)
     engine
-      .init('high')
+      .init(detectMobileDevice() ? 'medium' : 'high')
       .then(() => {
         if (!cancelled) {
           engine.setPausedForMenu(true);

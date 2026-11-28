@@ -151,11 +151,29 @@ export class GameEngine {
   private readonly tempVehPos = new THREE.Vector3();
   private readonly tempVehQuat = new THREE.Quaternion();
   private readonly onResizeBound: () => void;
+  private containerResizeObserver: ResizeObserver | null = null;
 
   constructor(container: HTMLElement, onHudUpdate: HudListener) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
-    this.onResizeBound = () => this.rendererManager?.resize();
+    this.onResizeBound = () => {
+      if (!this.disposed) this.rendererManager?.resize();
+    };
+  }
+
+  /**
+   * Keep the canvas matched to its container. Window / orientation events alone are not enough on
+   * phones: iOS fires orientationchange before the new layout exists, so the container itself is
+   * observed too.
+   */
+  private watchViewportSize(): void {
+    window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onResizeBound);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.containerResizeObserver = new ResizeObserver(this.onResizeBound);
+      this.containerResizeObserver.observe(this.container);
+    }
   }
 
   public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
@@ -164,6 +182,9 @@ export class GameEngine {
     CharacterController.prefetchAssets();
 
     this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
+    // Follow the viewport from the very first frame: phones are often turned to landscape while
+    // the world still loads, and a canvas stuck at the portrait size hides the player off-screen
+    this.watchViewportSize();
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
@@ -381,10 +402,6 @@ export class GameEngine {
     this.rendererManager.scene.add(this.cabinLight);
     this.tireEffects = new TireEffects();
     this.rendererManager.scene.add(this.tireEffects.group);
-
-    window.addEventListener('resize', this.onResizeBound);
-    window.addEventListener('orientationchange', this.onResizeBound);
-    window.visualViewport?.addEventListener('resize', this.onResizeBound);
 
     // Warm up a few physics steps so cars settle smoothly on their suspension immediately
     for (let i = 0; i < 20; i++) {
@@ -2343,6 +2360,8 @@ export class GameEngine {
     window.removeEventListener('resize', this.onResizeBound);
     window.removeEventListener('orientationchange', this.onResizeBound);
     window.visualViewport?.removeEventListener('resize', this.onResizeBound);
+    this.containerResizeObserver?.disconnect();
+    this.containerResizeObserver = null;
     this.input?.dispose();
     this.audio.dispose();
     this.tireEffects?.dispose();

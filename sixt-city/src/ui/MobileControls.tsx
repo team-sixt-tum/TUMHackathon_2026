@@ -234,8 +234,10 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
   const heldUpgradesCount = hud.activeVehicle ? upsellStore.getItems(hud.activeVehicle.id).length : 0;
 
   return (
-    <div className="mob-controls-root">
-      {/* Full-screen invisible touch-look surface (sits behind controls & interactive HUD) */}
+    <>
+      {/* Full-screen invisible touch-look surface. It lives outside .mob-controls-root on purpose:
+          that root (z 11) is a stacking context above .hud-root (z 10), so a surface inside it
+          would swallow every tap meant for the HUD (ENTER / INFO / BOOK on the nearby car card). */}
       <div
         className="mob-look-surface"
         onPointerDown={handleLookDown}
@@ -243,200 +245,202 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
         onPointerUp={handleLookUp}
         onPointerCancel={handleLookUp}
       />
+      <div className="mob-controls-root">
 
-      {/* COMPACT RIGHT-SIDE UTILITY BAR (Audio, Radio, Camera, Repair, Exit) */}
-      <div className="mob-quick-rail" onPointerDown={(e) => e.stopPropagation()}>
-        {inVehicle && (
+        {/* COMPACT RIGHT-SIDE UTILITY BAR (Audio, Radio, Camera, Repair, Exit) */}
+        <div className="mob-quick-rail" onPointerDown={(e) => e.stopPropagation()}>
+          {inVehicle && (
+            <>
+              <button
+                type="button"
+                className="mob-rail-btn accent"
+                aria-label="Exit car"
+                onClick={() => engine?.pressVirtualKey('KeyE')}
+              >
+                <DoorOpen size={17} />
+                <span>EXIT</span>
+              </button>
+              <button
+                type="button"
+                className={`mob-rail-btn ${hud.cameraPerspective === 'cockpit' ? 'on' : ''}`}
+                aria-label="Toggle camera"
+                onClick={() => engine?.pressVirtualKey('KeyC')}
+              >
+                <Camera size={17} />
+                <span>{hud.cameraPerspective === 'cockpit' ? 'IN' : 'OUT'}</span>
+              </button>
+              {needsRepair && (
+                <button
+                  type="button"
+                  className="mob-rail-btn warn"
+                  aria-label="SIXT Repair"
+                  onClick={() => engine?.pressVirtualKey('KeyF')}
+                >
+                  <Wrench size={17} />
+                  <span>FIX</span>
+                </button>
+              )}
+              {heldUpgradesCount > 0 && (
+                <button
+                  type="button"
+                  className="mob-rail-btn"
+                  aria-label="Drop last upgrade"
+                  onClick={() => engine?.pressVirtualKey('KeyQ')}
+                >
+                  <X size={17} />
+                  <span>DROP</span>
+                </button>
+              )}
+            </>
+          )}
+
+          <button
+            type="button"
+            className={`mob-rail-btn ${hud.radioOn || hud.radioWheelOpen ? 'on' : ''}`}
+            aria-label="Radio"
+            onClick={() => {
+              engine?.startAudio();
+              engine?.pressVirtualKey('KeyR');
+            }}
+          >
+            <Radio size={17} />
+            <span>FM</span>
+          </button>
+
+          {hud.radioOn && (
+            <button
+              type="button"
+              className="mob-rail-btn"
+              aria-label="Next song"
+              onClick={() => engine?.pressVirtualKey('KeyN')}
+            >
+              <SkipForward size={17} />
+              <span>NEXT</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`mob-rail-btn ${hud.audioMuted ? 'muted' : ''}`}
+            aria-label={hud.audioMuted ? 'Unmute audio' : 'Mute audio'}
+            onClick={() => engine?.pressVirtualKey('KeyM')}
+          >
+            {hud.audioMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+          </button>
+        </div>
+
+        {/* ==================== ON-FOOT TOUCH CONTROLS ==================== */}
+        {!inVehicle && (
           <>
-            <button
-              type="button"
-              className="mob-rail-btn accent"
-              aria-label="Exit car"
-              onClick={() => engine?.pressVirtualKey('KeyE')}
+            {/* Bottom-Left: 360° Virtual Analog Joystick */}
+            <div
+              ref={joyBaseRef}
+              className={`mob-joystick ${joyKnob.active ? 'active' : ''} ${
+                joyKnob.autoSprint || sprintLocked ? 'sprinting' : ''
+              }`}
+              onPointerDown={handleJoyDown}
+              onPointerMove={handleJoyMove}
+              onPointerUp={handleJoyUp}
+              onPointerCancel={handleJoyUp}
             >
-              <DoorOpen size={17} />
-              <span>EXIT</span>
-            </button>
-            <button
-              type="button"
-              className={`mob-rail-btn ${hud.cameraPerspective === 'cockpit' ? 'on' : ''}`}
-              aria-label="Toggle camera"
-              onClick={() => engine?.pressVirtualKey('KeyC')}
-            >
-              <Camera size={17} />
-              <span>{hud.cameraPerspective === 'cockpit' ? 'IN' : 'OUT'}</span>
-            </button>
-            {needsRepair && (
+              <div className="mob-joystick-ring" />
+              <div
+                className="mob-joystick-knob"
+                style={{ transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)` }}
+              />
+              {(joyKnob.autoSprint || sprintLocked) && <span className="mob-joystick-tag">SPRINT</span>}
+            </div>
+
+            {/* Bottom-Right: Jump, Sprint & Sticker (ENTER lives cleanly on the Nearby Car Card above) */}
+            <div className="mob-foot-actions" onPointerDown={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                className="mob-rail-btn warn"
-                aria-label="SIXT Repair"
-                onClick={() => engine?.pressVirtualKey('KeyF')}
+                className={`mob-action-btn sticker ${hud.stickerWheelOpen ? 'on' : ''}`}
+                onClick={() => engine?.pressVirtualKey('KeyK')}
               >
-                <Wrench size={17} />
-                <span>FIX</span>
+                <Sparkles size={18} />
+                <span>{hud.stickerWheelOpen ? 'CLOSE' : 'STICKER'}</span>
               </button>
-            )}
-            {heldUpgradesCount > 0 && (
+
               <button
                 type="button"
-                className="mob-rail-btn"
-                aria-label="Drop last upgrade"
-                onClick={() => engine?.pressVirtualKey('KeyQ')}
+                className={`mob-action-btn sprint ${sprintLocked ? 'on' : ''}`}
+                onClick={() => setSprintLocked((v) => !v)}
               >
-                <X size={17} />
-                <span>DROP</span>
+                <Footprints size={18} />
+                <span>RUN</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                className="mob-action-btn jump"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  engine?.startAudio();
+                  engine?.pressVirtualKey('Space');
+                }}
+              >
+                <ArrowUp size={22} strokeWidth={2.6} />
+                <span>JUMP</span>
+              </button>
+            </div>
           </>
         )}
 
-        <button
-          type="button"
-          className={`mob-rail-btn ${hud.radioOn || hud.radioWheelOpen ? 'on' : ''}`}
-          aria-label="Radio"
-          onClick={() => {
-            engine?.startAudio();
-            engine?.pressVirtualKey('KeyR');
-          }}
-        >
-          <Radio size={17} />
-          <span>FM</span>
-        </button>
-
-        {hud.radioOn && (
-          <button
-            type="button"
-            className="mob-rail-btn"
-            aria-label="Next song"
-            onClick={() => engine?.pressVirtualKey('KeyN')}
-          >
-            <SkipForward size={17} />
-            <span>NEXT</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          className={`mob-rail-btn ${hud.audioMuted ? 'muted' : ''}`}
-          aria-label={hud.audioMuted ? 'Unmute audio' : 'Mute audio'}
-          onClick={() => engine?.pressVirtualKey('KeyM')}
-        >
-          {hud.audioMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-        </button>
-      </div>
-
-      {/* ==================== ON-FOOT TOUCH CONTROLS ==================== */}
-      {!inVehicle && (
-        <>
-          {/* Bottom-Left: 360° Virtual Analog Joystick */}
-          <div
-            ref={joyBaseRef}
-            className={`mob-joystick ${joyKnob.active ? 'active' : ''} ${
-              joyKnob.autoSprint || sprintLocked ? 'sprinting' : ''
-            }`}
-            onPointerDown={handleJoyDown}
-            onPointerMove={handleJoyMove}
-            onPointerUp={handleJoyUp}
-            onPointerCancel={handleJoyUp}
-          >
-            <div className="mob-joystick-ring" />
+        {/* ==================== DRIVING TOUCH CONTROLS ==================== */}
+        {inVehicle && !hud.radioWheelOpen && (
+          <>
+            {/* Bottom-Left: Responsive Dual Steering Pad */}
             <div
-              className="mob-joystick-knob"
-              style={{ transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)` }}
-            />
-            {(joyKnob.autoSprint || sprintLocked) && <span className="mob-joystick-tag">SPRINT</span>}
-          </div>
-
-          {/* Bottom-Right: Jump, Sprint & Sticker (ENTER lives cleanly on the Nearby Car Card above) */}
-          <div className="mob-foot-actions" onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={`mob-action-btn sticker ${hud.stickerWheelOpen ? 'on' : ''}`}
-              onClick={() => engine?.pressVirtualKey('KeyK')}
+              ref={steerPadRef}
+              className="mob-steer-pad"
+              onPointerDown={handleSteerDown}
+              onPointerMove={handleSteerMove}
+              onPointerUp={handleSteerUp}
+              onPointerCancel={handleSteerUp}
             >
-              <Sparkles size={18} />
-              <span>{hud.stickerWheelOpen ? 'CLOSE' : 'STICKER'}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`mob-action-btn sprint ${sprintLocked ? 'on' : ''}`}
-              onClick={() => setSprintLocked((v) => !v)}
-            >
-              <Footprints size={18} />
-              <span>RUN</span>
-            </button>
-
-            <button
-              type="button"
-              className="mob-action-btn jump"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                engine?.startAudio();
-                engine?.pressVirtualKey('Space');
-              }}
-            >
-              <ArrowUp size={22} strokeWidth={2.6} />
-              <span>JUMP</span>
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* ==================== DRIVING TOUCH CONTROLS ==================== */}
-      {inVehicle && !hud.radioWheelOpen && (
-        <>
-          {/* Bottom-Left: Responsive Dual Steering Pad */}
-          <div
-            ref={steerPadRef}
-            className="mob-steer-pad"
-            onPointerDown={handleSteerDown}
-            onPointerMove={handleSteerMove}
-            onPointerUp={handleSteerUp}
-            onPointerCancel={handleSteerUp}
-          >
-            <div className={`mob-steer-btn left ${steerDir === 'left' ? 'pressed' : ''}`}>
-              <ChevronLeft size={30} strokeWidth={2.8} />
+              <div className={`mob-steer-btn left ${steerDir === 'left' ? 'pressed' : ''}`}>
+                <ChevronLeft size={30} strokeWidth={2.8} />
+              </div>
+              <div className={`mob-steer-btn right ${steerDir === 'right' ? 'pressed' : ''}`}>
+                <ChevronRight size={30} strokeWidth={2.8} />
+              </div>
             </div>
-            <div className={`mob-steer-btn right ${steerDir === 'right' ? 'pressed' : ''}`}>
-              <ChevronRight size={30} strokeWidth={2.8} />
-            </div>
-          </div>
 
-          {/* Bottom-Right: Drift / Brake / Gas Pedals */}
-          <div className="mob-pedals" onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={`mob-drift-btn ${driftPressed ? 'pressed' : ''}`}
-              {...makeHoldHandlers('Space', setDriftPressed)}
-            >
-              <Flame size={15} />
-              <span>DRIFT</span>
-            </button>
-
-            <div className="mob-pedal-row">
+            {/* Bottom-Right: Drift / Brake / Gas Pedals */}
+            <div className="mob-pedals" onPointerDown={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                className={`mob-pedal brake ${brakePressed ? 'pressed' : ''}`}
-                {...makeHoldHandlers('KeyS', setBrakePressed)}
+                className={`mob-drift-btn ${driftPressed ? 'pressed' : ''}`}
+                {...makeHoldHandlers('Space', setDriftPressed)}
               >
-                <span className="mob-pedal-tread" />
-                <span className="mob-pedal-label">BRAKE</span>
+                <Flame size={15} />
+                <span>DRIFT</span>
               </button>
 
-              <button
-                type="button"
-                className={`mob-pedal gas ${gasPressed ? 'pressed' : ''}`}
-                {...makeHoldHandlers('KeyW', setGasPressed)}
-              >
-                <span className="mob-pedal-tread" />
-                <span className="mob-pedal-label">GAS</span>
-              </button>
+              <div className="mob-pedal-row">
+                <button
+                  type="button"
+                  className={`mob-pedal brake ${brakePressed ? 'pressed' : ''}`}
+                  {...makeHoldHandlers('KeyS', setBrakePressed)}
+                >
+                  <span className="mob-pedal-tread" />
+                  <span className="mob-pedal-label">BRAKE</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`mob-pedal gas ${gasPressed ? 'pressed' : ''}`}
+                  {...makeHoldHandlers('KeyW', setGasPressed)}
+                >
+                  <span className="mob-pedal-tread" />
+                  <span className="mob-pedal-label">GAS</span>
+                </button>
+              </div>
             </div>
-          </div>
-        </>
-      )}
-    </div>
+          </>
+        )}
+      </div>
+    </>
   );
 };

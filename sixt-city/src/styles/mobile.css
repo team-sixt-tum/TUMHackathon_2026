@@ -45,12 +45,13 @@ html.mobile-mode #root,
   touch-action: none;
 }
 
+/* Above the canvas, below .hud-root (z 10): taps on HUD cards reach them, the rest looks around */
 .mob-look-surface {
   position: fixed;
   inset: 0;
   pointer-events: auto;
   touch-action: none;
-  z-index: 0;
+  z-index: 2;
 }
 
 /* ---- Right-Edge Quick Utility Rail (Exit, Cam, Fix, Drop, FM, Next, Mute) ---- */
