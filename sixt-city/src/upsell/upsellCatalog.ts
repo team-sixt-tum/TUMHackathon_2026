@@ -45,6 +45,8 @@ export interface UpsellItemDef {
   deductibleText?: string;
   /** MCP price label, e.g. "16.99 EUR / day" (vouchers: "-10 €") */
   priceLabel: string;
+  /** True when this protection package is already included for €0 in the car's base MCP offer */
+  included?: boolean;
   icon: UpsellIcon;
   /** Protection packages: 1 basic, 2 smart, 3 all inclusive */
   tier?: number;
@@ -239,16 +241,14 @@ const PACKAGES: Record<
 const VOUCHERS = [5, 10];
 
 /**
- * The Item Drive: every unique SIXT upgrade appears ONCE along Ludwigstraße (no duplicates,
- * no off-road courtyard items). Two items share a row only when they exclude each other
- * (protection tiers; All Inclusive already contains the interior cover).
- * UpsellRun distributes whichever rows are available for the current car evenly from Start Gate to End Gate.
+ * The Item Drive: every unique SIXT extra, protection add-on (green), and voucher (yellow)
+ * appears ONCE along Ludwigstraße. Full protection packages (Basic / Smart / All Inclusive)
+ * live at the dedicated blue Insurance Point right behind the Item Drive end gate.
  */
 export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   ['addon:CS', null],
   [null, 'addon:NG'],
   ['addon:BS', null],
-  ['pkg:1', 'pkg:2'],
   [null, 'addon:AD'],
   ['voucher:5', null],
   [null, 'addon:SR'],
@@ -258,10 +258,10 @@ export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   [null, 'addon:VB'],
   ['addon:BC', null],
   [null, 'addon:UF'],
-  ['pkg:3', 'addon:BQ'],
-  ['addon:FF', null],
-  [null, 'voucher:10'],
-  ['addon:M1', null],
+  ['addon:BQ', null],
+  [null, 'addon:FF'],
+  ['voucher:10', null],
+  [null, 'addon:M1'],
 ];
 
 /**
@@ -299,7 +299,7 @@ export function fallbackCatalog(): Map<string, UpsellItemDef> {
   for (const [code, a] of Object.entries(ADDONS)) {
     out.set(`addon:${code}`, {
       key: `addon:${code}`,
-      kind: a.protection ? 'protection' : 'extra',
+      kind: 'extra',
       code,
       title: a.title,
       officialTitle: a.officialTitle,
@@ -330,15 +330,44 @@ export function fallbackCatalog(): Map<string, UpsellItemDef> {
   return out;
 }
 
+function isNoProtectionPackage(p: McpBookingDraft['packages'][number]): boolean {
+  if (p.id === '999999') return true;
+  if ((!p.stars || p.stars <= 0) && p.price <= 0 && /no\s+(extra\s+)?protection|\bnone\b/i.test(p.name || '')) {
+    return true;
+  }
+  return false;
+}
+
+function isPackageIncluded(p: McpBookingDraft['packages'][number]): boolean {
+  if (isNoProtectionPackage(p)) return false;
+  return p.price <= 0.001 || /\bincluded\b/i.test(p.price_label || '');
+}
+
 /** Protection tier of an MCP package (stars, or price order when the stars are missing) */
 function packageTiers(draft: McpBookingDraft): Map<number, McpBookingDraft['packages'][number]> {
   const tiers = new Map<number, McpBookingDraft['packages'][number]>();
-  const paid = draft.packages.filter((p) => p.price > 0).sort((a, b) => a.price - b.price);
-  for (const p of paid) {
-    const t = p.stars && p.stars >= 1 && p.stars <= 3 ? p.stars : Math.min(3, paid.indexOf(p) + 1);
+  const real = draft.packages
+    .filter((p) => !isNoProtectionPackage(p))
+    .sort((a, b) => (a.stars ?? 0) - (b.stars ?? 0) || a.price - b.price);
+  for (const p of real) {
+    const t = p.stars && p.stars >= 1 && p.stars <= 3 ? p.stars : Math.min(3, real.indexOf(p) + 1);
     if (!tiers.has(t)) tiers.set(t, p);
   }
   return tiers;
+}
+
+/**
+ * Highest protection tier already included for free (or pre-selected) in a car's base MCP draft.
+ * Ensures the player always starts with the best included protection as their default tariff.
+ */
+export function getDefaultProtectionTier(draft: McpBookingDraft): number {
+  let best = 0;
+  for (const [tier, p] of packageTiers(draft)) {
+    if (isPackageIncluded(p) || p.is_selected) {
+      best = Math.max(best, tier);
+    }
+  }
+  return best;
 }
 
 /**
@@ -352,7 +381,7 @@ export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItem
     if (!meta) continue;
     out.set(`addon:${a.charge_code}`, {
       key: `addon:${a.charge_code}`,
-      kind: a.is_protection || meta.protection ? 'protection' : 'extra',
+      kind: 'extra',
       code: a.charge_code,
       title: meta.title,
       officialTitle: a.title || a.name || meta.officialTitle,
@@ -365,6 +394,7 @@ export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItem
   }
   for (const [t, p] of packageTiers(draft)) {
     const fb = PACKAGES[t];
+    const included = isPackageIncluded(p);
     out.set(`pkg:${t}`, {
       key: `pkg:${t}`,
       kind: 'protection',
@@ -373,7 +403,8 @@ export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItem
       officialTitle: p.name || fb?.title || 'Protection',
       deductibleText: p.deductible_text || fb?.deductibleText,
       features: p.features?.length ? p.features : fb?.features,
-      priceLabel: p.price_label,
+      priceLabel: included ? 'Included' : p.price_label,
+      included,
       icon: t >= 3 ? 'shieldPlus' : t === 2 ? 'shield' : 'shieldBasic',
       tier: t,
       maxQty: 1,
@@ -385,11 +416,11 @@ export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItem
 
 /** Estimates the trip cost for a rental duration from an MCP price_label ("16.99 EUR / day") */
 export function estimateItemTripCost(def: UpsellItemDef, rentalDays: number): { amount: number; perDay: boolean; currency: string } | null {
-  if (def.kind === 'voucher') return null;
+  if (def.kind === 'voucher' || def.included) return null;
   const m = def.priceLabel.match(/([\d]+(?:[.,]\d+)?)\s*([A-Z]{3})?\s*(?:\/\s*(.+))?/);
   if (!m) return null;
   const unitVal = Number(m[1].replace(',', '.'));
-  if (!Number.isFinite(unitVal)) return null;
+  if (!Number.isFinite(unitVal) || unitVal <= 0) return null;
   const currency = m[2] || 'EUR';
   const perDay = Boolean(m[3] && /day/i.test(m[3]));
   const days = Math.max(1, rentalDays || 1);
@@ -400,14 +431,57 @@ export function estimateItemTripCost(def: UpsellItemDef, rentalDays: number): { 
   };
 }
 
-/** "16.99 EUR / day" -> "+16.99 €/DAY" (compact HUD price) */
+/** "16.99 EUR / day" -> "+16.99 €/DAY" (compact HUD price), or "Included" for €0 included packages */
 export function shortPrice(def: UpsellItemDef): string {
   if (def.kind === 'voucher') return def.priceLabel;
+  if (def.included || /^\s*included\s*$/i.test(def.priceLabel)) return 'Included';
   const m = def.priceLabel.match(/([\d.,]+)\s*([A-Z]{3})?\s*(?:\/\s*(.+))?/);
   if (!m) return def.priceLabel;
+  const numVal = Number(m[1].replace(',', '.'));
+  if (Number.isFinite(numVal) && numVal <= 0) return 'Included';
   const cur = !m[2] || m[2] === 'EUR' ? '€' : ` ${m[2]}`;
   const unit = m[3] ? (/day/i.test(m[3]) ? '/day' : /one/i.test(m[3]) ? ' once' : `/${m[3]}`) : '';
   return `+${m[1]}${cur}${unit}`;
+}
+
+/** Parses a SIXT MCP deductible_text (e.g. "No deductible", "Deductible: up to €1,100.00") */
+export function parseDeductibleEur(deductibleText?: string, tier?: number): number | null {
+  if (deductibleText) {
+    if (/no deductible|€\s*0(?:[.,]00)?\b|\b0(?:[.,]00)?\s*(?:€|eur)/i.test(deductibleText)) {
+      return 0;
+    }
+    const m =
+      deductibleText.match(/(?:€|EUR\s*)\s*([\d.,]+)/i) ??
+      deductibleText.match(/([\d.,]+)\s*(?:€|EUR)/i);
+    if (m) {
+      let s = m[1];
+      if (s.includes(',') && s.includes('.')) {
+        s =
+          s.lastIndexOf('.') > s.lastIndexOf(',')
+            ? s.replace(/,/g, '')
+            : s.replace(/\./g, '').replace(',', '.');
+      } else if (s.includes(',')) {
+        s = /,\d{2}$/.test(s) ? s.replace(',', '.') : s.replace(/,/g, '');
+      }
+      const val = Number(s);
+      if (Number.isFinite(val)) return val;
+    }
+  }
+  if (tier !== undefined && tier >= 2) return 0;
+  if (tier === 1) return 1100;
+  return null;
+}
+
+/** What a crash with raw damage `rawDamageEur` costs the driver under a given deductible/tier */
+export function crashCostWithProtection(
+  rawDamageEur: number,
+  deductibleText?: string,
+  tier?: number
+): number {
+  const raw = Math.max(0, Math.round(rawDamageEur));
+  if (raw <= 0) return 0;
+  const cap = parseDeductibleEur(deductibleText, tier);
+  return cap === null ? raw : Math.min(raw, Math.round(cap));
 }
 
 /** Category colour (HUD + 3D glow) */

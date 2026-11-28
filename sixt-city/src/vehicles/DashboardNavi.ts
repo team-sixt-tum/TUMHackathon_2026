@@ -6,8 +6,8 @@ export interface DashboardNaviTarget {
   label: string;
   targetX: number;
   targetZ: number;
-  /** 'approach' = heading to Item Drive start, 'drive' = on Item Drive, 'finish' = Level 3 Siegestor */
-  phase: 'approach' | 'drive' | 'finish';
+  /** 'approach' = heading to Item Drive start, 'drive' = on Item Drive, 'insurance' = Level 4 Insurance Point, 'finish' = Level 5 Siegestor */
+  phase: 'approach' | 'drive' | 'insurance' | 'finish';
 }
 
 interface SharedNaviAssets {
@@ -83,8 +83,8 @@ function drawNaviCanvas(
   ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
   ctx.fillRect(0, 0, W, 26);
 
-  // Accent bar color: SIXT orange for Item Drive, emerald for Finish Line
-  const accent = phase === 'finish' ? '#34d399' : '#ff6a00';
+  // Accent bar color: SIXT orange for Item Drive, protection blue for Insurance Point, emerald for Finish Line
+  const accent = phase === 'finish' ? '#34d399' : phase === 'insurance' ? '#2fd2ff' : '#ff6a00';
   ctx.fillStyle = accent;
   ctx.fillRect(0, 0, W, 3);
 

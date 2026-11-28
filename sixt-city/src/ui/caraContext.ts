@@ -112,10 +112,10 @@ export function readContext(hud: HudSnapshot): CaraContext | null {
     cover: !cover
       ? null
       : cover.state === 'wreck'
-        ? 'Total loss: the car cannot drive. The player presses F for a replacement car.'
+        ? 'Total loss: the car cannot drive. The player presses Enter to respawn.'
         : cover.state === 'offer'
-          ? `A "${cover.title}" token floats on the road ${Math.round(cover.dist)} m ${cover.ahead ? 'ahead' : 'behind'}: driving through it ${
-              cover.claim ? 'repairs the car for free (already covered)' : 'books that cover and repairs the car'
+          ? `A blue "${cover.title}" bubble floats on the road ${Math.round(cover.dist)} m ${cover.ahead ? 'ahead' : 'behind'}: driving through it ${
+              cover.claim ? 'repairs the car for free (already covered)' : 'opens the insurance options comparison screen'
             }.`
           : null,
   };

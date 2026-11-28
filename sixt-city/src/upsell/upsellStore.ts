@@ -1,7 +1,7 @@
 import { configureMcpAddOns, sixtMcpStore } from '../mcp/sixtMcpService';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft } from '../types/mcp';
-import { SEAT_CODES, UpsellItemDef, catalogFromDraft, fallbackCatalog } from './upsellCatalog';
+import { SEAT_CODES, UpsellItemDef, catalogFromDraft, fallbackCatalog, getDefaultProtectionTier } from './upsellCatalog';
 
 /** One picked-up token of the upgrade run */
 export interface LoadoutEntry {
@@ -181,7 +181,10 @@ class UpsellStore {
     const def = this.record(vehicleId).catalog.get(key);
     if (!def) return false;
     const items = this.getItems(vehicleId);
-    const heldTier = items.find((i) => i.def.tier)?.def.tier ?? 0;
+    const heldTier = Math.max(
+      items.find((i) => i.def.tier)?.def.tier ?? 0,
+      this.record(vehicleId).draftProtectionTier
+    );
     if (def.tier) return heldTier >= def.tier;
     if (def.isProtectionAddon) return heldTier === 3;
     if (def.kind === 'voucher') return items.some((i) => i.def.kind === 'voucher' && (i.def.value ?? 0) >= (def.value ?? 0));
@@ -202,6 +205,7 @@ class UpsellStore {
       .then((draft) => {
         const live = catalogFromDraft(draft);
         r.catalog = live;
+        r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(draft));
         // options this offer does not have are dropped
         const entries = r.loadout.entries.filter((e) => live.has(e.key));
         this.patch(r, {
@@ -244,6 +248,7 @@ class UpsellStore {
       .then((draft) => {
         const live = catalogFromDraft(draft);
         r.catalog = live;
+        r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(draft));
         const entries = r.loadout.entries.filter((e) => live.has(e.key));
         this.patch(r, {
           catalog: 'live',
@@ -272,7 +277,7 @@ class UpsellStore {
     if (!def) return null;
     const items = this.getItems(vehicle.id);
     const heldPkg = items.find((i) => i.def.kind === 'protection' && i.def.tier);
-    const heldTier = heldPkg?.def.tier ?? 0;
+    const heldTier = Math.max(heldPkg?.def.tier ?? 0, r.draftProtectionTier);
 
     if (def.tier) {
       if (heldTier >= def.tier) {
@@ -353,7 +358,7 @@ class UpsellStore {
     let note: string | null = null;
 
     const heldPkg = items.find((i) => i.def.kind === 'protection' && i.def.tier);
-    const heldTier = heldPkg?.def.tier ?? 0;
+    const heldTier = Math.max(heldPkg?.def.tier ?? 0, r.draftProtectionTier);
 
     if (def.tier) {
       if (heldTier >= def.tier) return { ok: false, def, reason: heldTier === 3 ? 'ALL INCLUSIVE ALREADY' : 'ALREADY COVERED' };
@@ -460,7 +465,7 @@ class UpsellStore {
     }
     r.draftAddons = nextDraftAddons;
     const selPkgObj = draft.packages.find((p) => p.is_selected);
-    r.draftProtectionTier = selPkgObj?.stars ?? 0;
+    r.draftProtectionTier = Math.max(selPkgObj?.stars ?? 0, getDefaultProtectionTier(draft));
     r.catalog = catalogFromDraft(draft);
     this.patch(r, { entries: keep, totalPrice: draft.totalPrice, sync: 'synced', error: null });
     this.emit();
@@ -546,6 +551,7 @@ class UpsellStore {
       }
       // prices can change with the configuration (e.g. per-day rates under a package)
       r.catalog = catalogFromDraft(next);
+      r.draftProtectionTier = Math.max(r.draftProtectionTier, getDefaultProtectionTier(next));
       r.pushedPackage = Boolean(pkg);
       r.roadCodes = new Set(want.keys());
       this.patch(r, { sync: 'synced', totalPrice: next.totalPrice, error: null, catalog: 'live' });

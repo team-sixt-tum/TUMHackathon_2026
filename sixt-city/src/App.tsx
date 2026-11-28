@@ -11,6 +11,7 @@ import { BookingModal, BookingStep } from './ui/BookingModal';
 import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
 import { CaraCall } from './ui/CaraCall';
 import { Hud } from './ui/Hud';
+import { InsuranceOptionsModal } from './ui/InsuranceOptionsModal';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { MobileControls } from './ui/MobileControls';
@@ -76,6 +77,11 @@ export const App: React.FC = () => {
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
   const [bookingInitialStep, setBookingInitialStep] = useState<BookingStep>(0);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
+  const [insurancePrompt, setInsurancePrompt] = useState<{
+    vehicle: VehicleConfig;
+    rawDamageEur: number;
+    mode: 'repair' | 'nextTime' | 'checkpoint';
+  } | null>(null);
 
   // Load live Sixt Munich MCP offers in background right on startup
   useEffect(() => {
@@ -120,6 +126,7 @@ export const App: React.FC = () => {
   const handleOpenBooking = useCallback((vehicle: VehicleConfig, initialStep: BookingStep = 0) => {
     // police cars can be driven off the kerb, but SIXT does not rent them out
     if (vehicle.isPolice) return;
+    setInsurancePrompt(null);
     setBookingInitialStep(initialStep);
     setBookingVehicle(vehicle);
     engineRef.current?.setPausedForMenu(true);
@@ -168,6 +175,50 @@ export const App: React.FC = () => {
   }, [finishSeq]);
   useEffect(() => () => finishTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
+  // Blue crash bubble pickup -> open full insurance options comparison modal
+  const lastInsurancePickerSeq = useRef(0);
+  const insurancePickerSeq = hud.upsell?.insurancePicker?.seq ?? 0;
+  useEffect(() => {
+    const picker = hud.upsell?.insurancePicker;
+    const vehicle = hud.activeVehicle;
+    if (!picker || picker.seq === lastInsurancePickerSeq.current) return;
+    lastInsurancePickerSeq.current = picker.seq;
+    if (!vehicle || bookingVehicle || bookingSuccess || hud.wasted) return;
+    setInsurancePrompt({
+      vehicle,
+      rawDamageEur: picker.rawDamageEur,
+      mode: picker.mode,
+    });
+    engineRef.current?.setPausedForMenu(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insurancePickerSeq]);
+
+  const handleCloseInsurancePrompt = useCallback(() => {
+    setInsurancePrompt(null);
+    engineRef.current?.setPausedForMenu(false);
+    if (!isMobile) {
+      engineRef.current?.requestPointerLock();
+    }
+  }, [isMobile]);
+
+  const handleSelectInsuranceOption = useCallback(
+    (pkgKey: string) => {
+      if (insurancePrompt) {
+        engineRef.current?.applyInsuranceChoice(
+          pkgKey,
+          insurancePrompt.mode,
+          insurancePrompt.rawDamageEur
+        );
+      }
+      setInsurancePrompt(null);
+      engineRef.current?.setPausedForMenu(false);
+      if (!isMobile) {
+        engineRef.current?.requestPointerLock();
+      }
+    },
+    [insurancePrompt, isMobile]
+  );
+
   // "Book another car": the booked car stays behind, the player starts over on foot at
   // a random spot in the SIXT car park
   const handleBookAnother = useCallback(() => {
@@ -184,7 +235,7 @@ export const App: React.FC = () => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
-      if (e.code === 'KeyB' && hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
+      if (e.code === 'KeyB' && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !insurancePrompt) {
         if (hud.mode === 'vehicle' && hud.activeVehicle) {
           e.preventDefault();
           handleOpenBooking(hud.activeVehicle);
@@ -206,6 +257,7 @@ export const App: React.FC = () => {
     hasEnteredWorld,
     bookingVehicle,
     bookingSuccess,
+    insurancePrompt,
     hud.mode,
     hud.activeVehicle,
     hud.nearbyVehicle,
@@ -242,13 +294,13 @@ export const App: React.FC = () => {
   }, [isMobile]);
 
   const handleCanvasClick = useCallback(() => {
-    if (hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
+    if (hasEnteredWorld && !bookingVehicle && !bookingSuccess && !insurancePrompt) {
       engineRef.current?.startAudio();
       if (!isMobile) {
         engineRef.current?.requestPointerLock();
       }
     }
-  }, [hasEnteredWorld, bookingVehicle, bookingSuccess, isMobile]);
+  }, [hasEnteredWorld, bookingVehicle, bookingSuccess, insurancePrompt, isMobile]);
 
   const handleChangeQuality = useCallback((quality: GraphicsQuality) => {
     engineRef.current?.setQuality(quality);
@@ -329,7 +381,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {isMobile && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !finishing && !hud.wasted && (
+      {isMobile && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !finishing && !hud.wasted && !insurancePrompt && (
         <MobileControls engine={engineRef.current} hud={hud} />
       )}
 
@@ -352,7 +404,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && hud.radioWheelOpen && hud.mode === 'vehicle' && (
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && !insurancePrompt && hud.radioWheelOpen && hud.mode === 'vehicle' && (
         <RadioWheel
           selected={hud.radioWheelSelected}
           playingIndex={hud.radioTrackIndex}
@@ -363,7 +415,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && hud.stickerWheelOpen && hud.mode === 'character' && (
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && !insurancePrompt && hud.stickerWheelOpen && hud.mode === 'character' && (
         <StickerWheel
           selected={hud.stickerWheelSelected}
           targetLabel={hud.stickerTargetLabel}
@@ -380,8 +432,20 @@ export const App: React.FC = () => {
           engine={engineRef.current}
           hud={hud}
           isMobile={isMobile}
-          enabled={!bookingVehicle && !bookingSuccess && !finishing && !hud.wasted}
+          enabled={!bookingVehicle && !bookingSuccess && !finishing && !hud.wasted && !insurancePrompt}
           onOpenBooking={handleOpenBooking}
+        />
+      )}
+
+      {insurancePrompt && !bookingVehicle && !bookingSuccess && (
+        <InsuranceOptionsModal
+          vehicle={insurancePrompt.vehicle}
+          mcpFleet={mcpFleet}
+          drivingStyle={hud.drivingStyle}
+          rawDamageEur={insurancePrompt.rawDamageEur}
+          mode={insurancePrompt.mode}
+          onSelect={handleSelectInsuranceOption}
+          onClose={handleCloseInsurancePrompt}
         />
       )}
 

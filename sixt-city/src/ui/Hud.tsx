@@ -13,9 +13,11 @@ import {
   Package,
   RefreshCw,
   RotateCcw,
+  Shield,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Users,
   Wifi,
   WifiOff,
@@ -30,6 +32,7 @@ import {
 import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
+import { crashCostWithProtection, shortPrice } from '../upsell/upsellCatalog';
 import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
 import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersion } from './UpsellHud';
@@ -97,15 +100,18 @@ export const Hud: React.FC<HudProps> = ({
   const runTotal = hud.upsell?.total ?? 0;
   const runRemaining = hud.upsell?.remaining ?? 0;
   const allItemsCollected = Boolean(hud.upsell && runTotal > 0 && runRemaining === 0);
-  const currentLevel: 1 | 2 | 3 | 4 = !inVehicle
+  const pastItemDrive = Boolean(
+    allItemsCollected || (hud.upsell?.itemDriveCompleted && !hud.upsell?.inItemDrive)
+  );
+  const currentLevel: 1 | 2 | 3 | 4 | 5 = !inVehicle
     ? 1
-    : allItemsCollected
-      ? 4
-      : hud.upsell?.inItemDrive
-        ? 3
-        : hud.upsell?.itemDriveCompleted
-          ? 4
-          : 2;
+    : hud.upsell?.inItemDrive
+      ? 3
+      : pastItemDrive
+        ? hud.upsell?.insurancePointCompleted
+          ? 5
+          : 4
+        : 2;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
@@ -191,6 +197,24 @@ export const Hud: React.FC<HudProps> = ({
 
   const activeCond = hud.activeVehicleCondition;
   const activeCondPct = activeCond ? Math.round(activeCond.conditionPercent) : 100;
+  const wastedLossEur =
+    hud.upsell?.cover?.state === 'wreck'
+      ? hud.upsell.cover.cost
+      : activeCond?.estimatedRepairCostEur ?? 0;
+  const activeProtectionTier = hud.activeVehicle
+    ? upsellStore.getVisualLoadout(hud.activeVehicle.id).protectionTier
+    : 0;
+  const activeProtectionDef = hud.activeVehicle
+    ? upsellStore.getItems(hud.activeVehicle.id).find((i) => i.def.tier)?.def ??
+      (activeProtectionTier > 0
+        ? upsellStore.getDef(hud.activeVehicle.id, `pkg:${activeProtectionTier}`)
+        : undefined)
+    : undefined;
+  const wastedCostEur = crashCostWithProtection(
+    wastedLossEur,
+    activeProtectionDef?.deductibleText,
+    activeProtectionTier
+  );
   const activeCondTone =
     activeCondPct <= 0
       ? 'wrecked'
@@ -225,8 +249,29 @@ export const Hud: React.FC<HudProps> = ({
               onClaimWasted?.();
             }}
           >
-            <span className="wasted-key">{isMobile ? 'TAP' : 'ENTER'}</span>
-            <span>Continue with <b>SIXT Insurance</b></span>
+            <div className="wasted-respawn">RESPAWN</div>
+            <div className="wasted-press">
+              {isMobile ? (
+                <span>Tap to respawn</span>
+              ) : (
+                <>
+                  <span>Press</span>
+                  <kbd className="wasted-key">ENTER</kbd>
+                </>
+              )}
+            </div>
+            {wastedCostEur > 0 && (
+              <div className="wasted-sub">Think about insurance for the next time</div>
+            )}
+            {wastedLossEur > 0 && (
+              <div className={`wasted-loss${wastedCostEur === 0 ? ' covered' : ''}`}>
+                Such an accident costs you{' '}
+                <strong>€{Math.round(wastedCostEur).toLocaleString('de-DE')}</strong> with your current insurance
+              </div>
+            )}
+            {wastedCostEur > 0 && (
+              <div className="wasted-cta">Check out other options for better tariffs</div>
+            )}
           </div>
         </div>
       )}
@@ -247,13 +292,16 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* TOP CENTER: 4-LEVEL OBJECTIVE HUD */}
+      {/* TOP CENTER: 5-LEVEL OBJECTIVE HUD */}
       {!hud.wasted && (
-        <div key={`lvl-${currentLevel}`} className="fx-level-hud single">
+        <div
+          key={`lvl-${currentLevel}`}
+          className={`fx-level-hud single${currentLevel === 4 ? ' insurance' : ''}`}
+        >
           <div className="fx-level-step active">
             <div className="fx-level-eyebrow">
               <span className="fx-level-tag">
-                <span className="fx-dot accent" />
+                <span className={`fx-dot ${currentLevel === 4 ? 'insurance' : 'accent'}`} />
                 LEVEL {currentLevel}
               </span>
               <span className="fx-level-right">
@@ -268,7 +316,8 @@ export const Hud: React.FC<HudProps> = ({
                   <span className={`pip ${currentLevel === 1 ? 'active' : 'done'}`} />
                   <span className={`pip ${currentLevel === 2 ? 'active' : currentLevel > 2 ? 'done' : ''}`} />
                   <span className={`pip ${currentLevel === 3 ? 'active' : currentLevel > 3 ? 'done' : ''}`} />
-                  <span className={`pip ${currentLevel === 4 ? 'active' : ''}`} />
+                  <span className={`pip ${currentLevel === 4 ? 'active' : currentLevel > 4 ? 'done' : ''}`} />
+                  <span className={`pip ${currentLevel === 5 ? 'active' : ''}`} />
                 </span>
               </span>
             </div>
@@ -303,6 +352,13 @@ export const Hud: React.FC<HudProps> = ({
             )}
 
             {currentLevel === 4 && (
+              <>
+                <div className="fx-level-title">INSURANCE POINT</div>
+                <div className="fx-level-sub">Drive through the blue point ahead to choose your protection</div>
+              </>
+            )}
+
+            {currentLevel === 5 && (
               <>
                 <div className="fx-level-title">FINISH TO BOOK</div>
                 <div className="fx-level-sub">Take your time to cruise · follow the nav arrow to the finish line</div>
@@ -651,7 +707,7 @@ export const Hud: React.FC<HudProps> = ({
       {hud.mode === 'vehicle' && hud.activeVehicle && hud.upsell && (
         <>
           <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
-          <DamageCoverCard state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+          {!hud.wasted && <DamageCoverCard state={hud.upsell} vehicleId={hud.activeVehicle.id} />}
           <NearbyItemCard
             state={hud.upsell}
             vehicle={hud.activeVehicle}
@@ -678,6 +734,55 @@ export const Hud: React.FC<HudProps> = ({
                     : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
               </div>
             )}
+
+            {/* Current insurance tariff & price/day (same standard HUD card in blue) */}
+            <div
+              className={`fx-insurance-pill${activeProtectionTier > 0 ? ' active' : ' none'}`}
+              title={
+                activeProtectionDef?.deductibleText ||
+                (activeProtectionTier === 0 ? 'No insurance tariff selected' : undefined)
+              }
+            >
+              <div className="fx-ins-eyebrow">
+                <span className="fx-ins-tag">
+                  {activeProtectionTier > 0 ? (
+                    <ShieldCheck size={11} className="fx-ins-icon" />
+                  ) : (
+                    <Shield size={11} className="fx-ins-icon" />
+                  )}
+                  INSURANCE
+                </span>
+                {activeProtectionTier > 0 && (
+                  <span className="fx-ins-stars" aria-label={`${activeProtectionTier} of 3 stars`}>
+                    {[1, 2, 3].map((s) => (
+                      <Star
+                        key={s}
+                        size={9}
+                        fill={s <= activeProtectionTier ? 'currentColor' : 'none'}
+                        strokeWidth={2.2}
+                      />
+                    ))}
+                  </span>
+                )}
+              </div>
+              <div className="fx-ins-row">
+                <span className="fx-ins-name">
+                  {activeProtectionTier > 0
+                    ? activeProtectionDef?.title ||
+                      (activeProtectionTier >= 3
+                        ? 'All inclusive'
+                        : activeProtectionTier === 2
+                          ? 'Smart protection'
+                          : 'Basic protection')
+                    : 'No tariff'}
+                </span>
+                <span className="fx-ins-price">
+                  {activeProtectionTier > 0 && activeProtectionDef
+                    ? shortPrice(activeProtectionDef)
+                    : '€0/day'}
+                </span>
+              </div>
+            </div>
 
             {/* Slim active car strip */}
             <div className="fx-drive-strip">

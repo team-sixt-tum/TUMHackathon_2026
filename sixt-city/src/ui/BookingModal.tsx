@@ -268,9 +268,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     const productOptions: Array<{ charge_code: string; quantity: number }> = [];
 
     for (const item of equippedLoot) {
-      const mcpAddon = draft.addons.find(
-        (a) => a.charge_code === item.chargeCode && !a.is_protection
-      );
+      const mcpAddon = draft.addons.find((a) => a.charge_code === item.chargeCode);
       if (!mcpAddon) continue;
       const desiredQty = Math.min(item.quantity, mcpAddon.max_quantity ?? 3);
       if (!mcpAddon.is_selected || (mcpAddon.quantity ?? 1) !== desiredQty) {
@@ -432,11 +430,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     ...list.filter((a) => !a.is_selected),
   ];
   const extraAddons = useMemo(
-    () => sortSelectedFirst((draft?.addons ?? []).filter((a) => !a.is_protection)),
-    [draft?.addons]
-  );
-  const protectionAddons = useMemo(
-    () => sortSelectedFirst((draft?.addons ?? []).filter((a) => a.is_protection)),
+    () => sortSelectedFirst(draft?.addons ?? []),
     [draft?.addons]
   );
   const selectedAddons = useMemo(
@@ -974,12 +968,6 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                         );
                       })}
                     </div>
-
-                    {protectionAddons.length > 0 && (
-                      <div className="deal-opt-list" style={{ marginTop: 8 }}>
-                        {protectionAddons.map(renderAddonRow)}
-                      </div>
-                    )}
 
                     {/* Mileage Plans */}
                     {draft.mileagePlans.length > 0 && (

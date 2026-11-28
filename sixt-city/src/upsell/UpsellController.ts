@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { GameAudio } from '../audio/GameAudio';
 import type { PhysicsWorld } from '../engine/PhysicsWorld';
-import { NearbyUpsellItem, UpsellCover, UpsellFeedItem, UpsellHud, VehicleConfig } from '../types/game';
+import { InsurancePickerRequest, NearbyUpsellItem, UpsellCover, UpsellFeedItem, UpsellHud, VehicleConfig } from '../types/game';
 import type { VehicleConditionSnapshot } from '../types/damage';
 import type { GameMap } from '../world/GameMap';
-import { UpsellItemDef, fallbackCatalog, shortPrice } from './upsellCatalog';
+import { UpsellItemDef, crashCostWithProtection, fallbackCatalog, shortPrice } from './upsellCatalog';
 import { upsellStore } from './upsellStore';
 import { UpsellRun } from './UpsellRun';
 
@@ -16,8 +16,10 @@ const COVER_DELAY = 0.7;
 const COVER_CHECK = 0.4;
 /** cover token ids (loadout entries), far away from the run's own ids */
 const COVER_TOKEN_BASE = 2000;
-/** an insurance offer stays on the road this long (urgency), free claims do not expire */
-const OFFER_SECONDS = 10;
+/** an insurance offer stays on the road this long */
+const OFFER_SECONDS = 12;
+/** how long the green "€0 covered" top notice stays visible (no blue bubble spawned) */
+const COVERED_NOTICE_SECONDS = 4;
 /** the token blinks for the last seconds */
 const OFFER_BLINK = 3;
 /** proximity range (m) to show the [I] Info prompt when approaching an item */
@@ -62,8 +64,11 @@ export interface VoiceUpsellResult {
 export class UpsellController {
   public readonly run: UpsellRun;
   private readonly map: GameMap;
+  private readonly physics: PhysicsWorld;
   private readonly audio: GameAudio;
   private readonly toast: (title: string, text: string, seconds?: number) => void;
+  private readonly coverRayOrigin = new THREE.Vector3();
+  private readonly coverRayDir = new THREE.Vector3();
   private vehicle: VehicleConfig | null = null;
   private feed: Array<UpsellFeedItem & { until: number }> = [];
   private feedSeq = 0;
@@ -75,6 +80,7 @@ export class UpsellController {
   private onRun = false;
   private inItemDrive = false;
   private itemDriveCompleted = false;
+  private insurancePointCompleted = false;
   private finishedShown = false;
   /** the car has really driven the run (non-gate fallback) */
   private armed = false;
@@ -98,11 +104,14 @@ export class UpsellController {
   /** the token is in front of the car (HUD: "ahead" / "behind") */
   private coverAhead = true;
   private coverCost = 0;
+  private coverCurrentCost = 0;
   private coverDist = 0;
-  private coverDone: { seq: number; title: string; saved: number; mode: CoverOffer['mode']; until: number } | null = null;
+  private lastConditionPercent = 100;
+  private pickerSeq = 0;
+  private insurancePicker: InsurancePickerRequest | null = null;
   /** total losses seen per car (repair estimate), until the car is replaced */
   private readonly wrecks = new Map<string, number>();
-  private wreckInfo: { cost: number; offer: CoverOffer | null } | null = null;
+  private wreckCostEur: number | null = null;
   private nextTime: { cost: number } | null = null;
   /** the running offer runs out at this time */
   private coverUntil = 0;
@@ -121,6 +130,7 @@ export class UpsellController {
     repair: () => void
   ) {
     this.map = map;
+    this.physics = physics;
     this.audio = audio;
     this.toast = toast;
     this.repair = repair;
@@ -149,14 +159,15 @@ export class UpsellController {
     this.onRun = false;
     this.inItemDrive = false;
     this.itemDriveCompleted = false;
+    this.insurancePointCompleted = false;
     this.remainingCount = 0;
     this.armed = false;
     this.gateArmed = false;
     this.clearCover();
-    this.coverDone = null;
-    this.wreckInfo = null;
+    this.wreckCostEur = null;
     this.nextTime = null;
     this.declinedAt = null;
+    this.insurancePicker = null;
     this.nearby = null;
     this.run.focusedTokenId = null;
     this.run.setActive(vehicle !== null);
@@ -173,13 +184,17 @@ export class UpsellController {
     const v = this.vehicle;
     if (!v) {
       this.run.setCatalog(new Map(), () => true);
+      this.run.hideInsurancePoint();
       this.remainingCount = 0;
       return;
     }
+    const cat = upsellStore.getCatalog(v.id);
     this.run.setCatalog(
-      upsellStore.getCatalog(v.id),
+      cat,
       (id, key) => upsellStore.isCollected(v.id, id) || upsellStore.isCovered(v.id, key)
     );
+    const ipDef = cat.get('pkg:3') ?? cat.get('pkg:2') ?? cat.get('pkg:1') ?? fallbackCatalog().get('pkg:3')!;
+    this.run.showInsurancePoint(ipDef);
     this.remainingCount = this.run.remaining().length;
     this.routeTimer = ROUTE_INTERVAL;
   }
@@ -276,7 +291,6 @@ export class UpsellController {
   public update(dt: number, camera: THREE.Camera, carPos: THREE.Vector3 | null, car: UpsellCarState | null = null): void {
     this.time += dt;
     this.feed = this.feed.filter((f) => f.until > this.time);
-    if (this.coverDone && this.time > this.coverDone.until) this.coverDone = null;
     const v = this.vehicle;
     const pickups = this.run.update(dt, camera, v ? carPos : null, car ? this.carForward.set(car.fwdX, 0, car.fwdZ) : null);
     if (!v || !carPos) return;
@@ -284,6 +298,10 @@ export class UpsellController {
     for (const { token } of pickups) {
       if (token === this.run.cover) {
         this.collectCover(v);
+        continue;
+      }
+      if (token === this.run.insurancePoint) {
+        this.collectInsurancePoint(car);
         continue;
       }
       const res = upsellStore.collect(v, token.id, token.key);
@@ -301,6 +319,11 @@ export class UpsellController {
     }
 
     const loc = this.syncZoneState(carPos.x, carPos.z);
+    // If the player steered around the Insurance Point and drove well past it toward Siegestor, advance to Level 5
+    if (this.itemDriveCompleted && !this.insurancePointCompleted && loc.onRun && loc.s > this.run.insurancePointS + 26) {
+      this.insurancePointCompleted = true;
+      this.routeTimer = ROUTE_INTERVAL;
+    }
     const fg = this.map.upsellRun?.finishGate;
     if (fg) {
       // Allow entering the Siegestor finish gate cleanly from EITHER the front (south) OR the back (north)!
@@ -351,11 +374,22 @@ export class UpsellController {
     const m: number[] = [];
     for (const t of rem) m.push(t.x, t.z, KIND_INDEX[upsellStore.getDef(this.vehicle!.id, t.key)?.kind ?? 'extra']);
     const c = this.run.cover;
-    if (this.coverPlaced && c.state === 'idle') m.push(c.x, c.z, KIND_INDEX.protection);
+    if (this.coverPlaced && !this.coverOffer?.claim && c.state === 'idle') m.push(c.x, c.z, KIND_INDEX.protection);
+    const ip = this.run.insurancePoint;
+    if (ip.state === 'idle') m.push(ip.x, ip.z, KIND_INDEX.protection);
     this.markers = m;
     this.remainingCount = rem.length;
-    // Level 4: once past the Item Drive (and not currently back inside the Item Box) or all items collected, guide straight to the Siegestor finish line
+    // Level 4 (Insurance Point) & Level 5 (Siegestor Finish Line) once past the Item Drive or all items collected
     if (!rem.length || (this.itemDriveCompleted && !this.inItemDrive)) {
+      if (!this.insurancePointCompleted) {
+        if (loc.onRun && loc.s < this.run.insurancePointS) {
+          this.route = this.run.pathBetween(loc.s, this.run.insurancePointS);
+        } else {
+          const approach = this.map.findRoute?.(x, z, ip.x, ip.z) ?? null;
+          this.route = approach ? [x, z, ...approach] : [x, z, ip.x, ip.z];
+        }
+        return;
+      }
       if (loc.onRun && loc.s < this.run.endS) {
         this.route = this.run.pathBetween(loc.s, this.run.endS);
       } else if (this.map.upsellRun?.finishGate) {
@@ -397,12 +431,14 @@ export class UpsellController {
       onRun: this.onRun,
       inItemDrive: this.inItemDrive,
       itemDriveCompleted: this.itemDriveCompleted,
+      insurancePointCompleted: this.insurancePointCompleted,
       remaining: this.remainingCount,
       // options the car already has in a better form (not collected here) drop out of the count
       total: this.getTotalCount(),
       feed: this.feed.map(({ until: _u, ...f }) => f),
       finish: this.finishInfo ? { seq: this.finishInfo.seq, count: this.finishInfo.count } : null,
       cover: this.coverSnapshot(),
+      insurancePicker: this.insurancePicker,
       nearby: this.nearby,
     };
   }
@@ -450,7 +486,6 @@ export class UpsellController {
     };
 
     for (const tk of this.run.tokens) consider(tk, false);
-    if (this.coverPlaced) consider(this.run.cover, true);
 
     this.nearby = best;
     this.run.focusedTokenId = best ? (best as NearbyUpsellItem).tokenId : null;
@@ -460,16 +495,22 @@ export class UpsellController {
    * Live navigation target for the in-car dashboard compass screen:
    * - Level 2 (before Item Drive): points straight to the Item Drive Start Gate ("ITEM DRIVE")
    * - Level 3 (inside the invisible Item Box): points straight along Ludwigstraße to the End Gate ("ITEM DRIVE END")
-   * - Level 4 (completed Item Drive or all items collected): points straight to the Siegestor Finish Line ("FINISH LINE")
+   * - Level 4 (past Item Drive End, before Insurance Point): points straight to the blue Insurance Point ("INSURANCE POINT")
+   * - Level 5 (past Insurance Point): points straight to the Siegestor Finish Line ("FINISH LINE")
    */
   public getDashboardNaviTarget(carX: number, carZ: number): {
     label: string;
     targetX: number;
     targetZ: number;
-    phase: 'approach' | 'drive' | 'finish';
+    phase: 'approach' | 'drive' | 'insurance' | 'finish';
   } {
     const fg = this.map.upsellRun?.finishGate;
-    if ((this.isAllItemsCollected() || (this.itemDriveCompleted && !this.inItemDrive)) && fg) {
+    const pastItemDrive = this.isAllItemsCollected() || (this.itemDriveCompleted && !this.inItemDrive);
+    if (pastItemDrive && !this.insurancePointCompleted) {
+      const ip = this.run.insurancePoint;
+      return { label: 'INSURANCE POINT', targetX: ip.x, targetZ: ip.z, phase: 'insurance' };
+    }
+    if (pastItemDrive && fg) {
       return { label: 'FINISH LINE', targetX: fg.x, targetZ: fg.z, phase: 'finish' };
     }
     if (this.inItemDrive) {
@@ -492,54 +533,64 @@ export class UpsellController {
    */
   private updateCover(dt: number, v: VehicleConfig, carPos: THREE.Vector3, car: UpsellCarState): void {
     const cond = car.condition;
+    this.lastConditionPercent = cond.conditionPercent;
     if (cond.isWrecked) {
-      // total loss: no token (the car cannot drive), the card shows what it costs
+      // total loss: no token (the car cannot drive), wasted screen shows what it costs
       const cost = Math.max(this.wrecks.get(v.id) ?? 0, cond.estimatedRepairCostEur);
       this.wrecks.set(v.id, cost);
       this.nextTime = null;
       if (this.coverOffer) this.clearCover();
-      this.wreckInfo = { cost, offer: this.pickCoverOffer(v, cond, 'nextTime') };
+      this.wreckCostEur = cost;
       return;
     }
-    this.wreckInfo = null;
+    this.wreckCostEur = null;
     const wreckCost = this.wrecks.get(v.id);
     if (wreckCost !== undefined) {
-      // replaced / repaired after the total loss: insure the next one
+      // replaced / repaired after the total loss: offer insurance options for next time
       this.wrecks.delete(v.id);
       this.nextTime = { cost: wreckCost };
       this.declinedAt = null;
     }
 
-    // the offer ran out: the token vanishes, the next crash brings a new one
-    if (this.coverOffer && !this.coverOffer.claim && this.coverPlaced && this.time > this.coverUntil) {
+    // the offer (or €0 covered notice) ran out: vanishes quietly until the next crash
+    if (this.coverOffer && this.coverPlaced && this.time > this.coverUntil) {
       const o = this.coverOffer;
       this.clearCover();
       this.run.coverBlink = 0;
       if (o.mode === 'nextTime') this.nextTime = null;
       else this.declinedAt = cond.conditionPercent;
-      this.pushFeed({ icon: o.def.key, kind: 'protection', title: o.def.title, detail: 'OFFER EXPIRED', tone: 'drop' });
-      this.audio.pickup('reject');
     }
 
-    const damaged = cond.stage !== 'pristine' && cond.conditionPercent < 99.5;
+    const damaged = cond.stage !== 'pristine' && cond.conditionPercent < 92 && cond.estimatedRepairCostEur > 0;
     if (!damaged) this.declinedAt = null;
-    const declined = this.declinedAt !== null && cond.conditionPercent > this.declinedAt - 3;
+    const declined = this.declinedAt !== null && cond.conditionPercent > this.declinedAt - 12;
     const mode: CoverOffer['mode'] | null = damaged && !declined ? 'repair' : !damaged && this.nextTime ? 'nextTime' : null;
-    let offer = mode ? this.pickCoverOffer(v, cond, mode) : null;
-    // a free claim never runs out; after a declined offer only claims come back
-    if (offer && declined && !offer.claim) offer = null;
+    const rawCost = mode === 'repair' ? cond.estimatedRepairCostEur : mode === 'nextTime' ? this.nextTime!.cost : 0;
+    const offer = mode ? this.pickCoverOffer(v, rawCost, mode) : null;
     if (!mode || !offer) {
       this.damagedFor = 0;
-      if (mode === 'nextTime') this.nextTime = null; // already All Inclusive
+      if (mode === 'nextTime') this.nextTime = null; // already covered at €0
       if (this.coverOffer) this.clearCover();
       return;
     }
     this.damagedFor += dt;
-    this.coverCost = mode === 'repair' ? cond.estimatedRepairCostEur : this.nextTime!.cost;
+    this.coverCost = rawCost;
+    this.coverCurrentCost = this.currentCrashCost(v.id, rawCost);
     const c = this.run.cover;
-    if (this.coverPlaced) {
-      this.coverDist = Math.hypot(c.x - carPos.x, c.z - carPos.z);
-      this.coverAhead = (c.x - carPos.x) * car.fwdX + (c.z - carPos.z) * car.fwdZ > -3;
+    if (this.coverPlaced && !offer.claim) {
+      const dx = c.x - carPos.x;
+      const dz = c.z - carPos.z;
+      this.coverDist = Math.hypot(dx, dz);
+      const aheadDot = dx * car.fwdX + dz * car.fwdZ;
+      this.coverAhead = aheadDot > -3;
+      // Player deliberately steered past or drove away from an insurance offer: dismiss it cleanly instead of chasing them
+      if (c.state === 'idle' && ((aheadDot < -8 && this.coverDist > 16) || this.coverDist > 64)) {
+        this.clearCover();
+        this.run.coverBlink = 0;
+        if (offer.mode === 'nextTime') this.nextTime = null;
+        else this.declinedAt = cond.conditionPercent;
+        return;
+      }
     }
     this.run.coverBlink = this.coverPlaced && !offer.claim && this.coverUntil - this.time < OFFER_BLINK ? 1 : 0;
     if (this.damagedFor < COVER_DELAY) return;
@@ -550,32 +601,24 @@ export class UpsellController {
     const changed =
       !this.coverOffer || this.coverOffer.def.key !== offer.def.key || this.coverOffer.claim !== offer.claim || this.coverOffer.mode !== offer.mode;
     const fresh = !this.coverOffer;
-    // a new offer (or a bigger package after another crash) restarts the clock
-    if (fresh || changed) this.coverUntil = this.time + OFFER_SECONDS;
+    if (fresh || changed) {
+      this.coverUntil = this.time + (offer.claim ? COVERED_NOTICE_SECONDS : OFFER_SECONDS);
+    }
     this.coverOffer = offer;
 
-    // (re)place it ahead: first time, missed (behind the car) or left far behind
-    let place = !this.coverPlaced || c.state === 'hidden';
-    if (!place && c.state === 'idle') {
-      const dx = c.x - carPos.x;
-      const dz = c.z - carPos.z;
-      const d = Math.hypot(dx, dz);
-      const ahead = dx * car.fwdX + dz * car.fwdZ;
-      // missed it: only once the car has really driven on (a token placed behind at a dead end stays)
-      const drove = Math.hypot(carPos.x - this.placedFrom.x, carPos.z - this.placedFrom.z) > 25;
-      const behind = ahead < -8 && d > 14;
-      // turned around without driving on: move it only if there is a street spot in front now
-      const turned = behind && !drove && this.time - this.lastCoverMove > 2.5;
-      if (d > 170 || (behind && drove) || turned) place = this.time - this.lastCoverMove > 1.2;
+    // Already covered at €0: show only the brief green top notice, never spawn a blue road bubble
+    if (offer.claim) {
+      this.run.hideCover();
+      this.coverPlaced = true;
+      if (changed) this.routeTimer = ROUTE_INTERVAL;
+      return;
     }
+
+    // Place the blue options bubble once ahead of the car
+    const place = !this.coverPlaced || c.state === 'hidden';
     if (place) {
       const p = this.coverSpot(carPos, car);
       if (!p) return;
-      const inFront = (p.x - carPos.x) * car.fwdX + (p.z - carPos.z) * car.fwdZ > 0;
-      if (this.coverPlaced && c.state === 'idle' && !inFront && Math.hypot(c.x - carPos.x, c.z - carPos.z) <= 170) {
-        this.lastCoverMove = this.time;
-        return;
-      }
       this.run.placeCover(offer.def, p.x, p.z, offer.sub, offer.title);
       this.coverPlaced = true;
       this.lastCoverMove = this.time;
@@ -589,47 +632,79 @@ export class UpsellController {
   }
 
   /**
-   * Where the token goes: always on a street of the map. Down the road in drive direction; where
-   * that road ends at the map edge, back the other way; off the streets: the nearest street.
+   * Where the token goes: close and straight ahead in the car's drive direction so driving a few
+   * metres forward collects it automatically. Falls back to the nearest road point if the car is
+   * nose-first against a building or water.
    */
   private coverSpot(carPos: THREE.Vector3, car: UpsellCarState): { x: number; z: number } | null {
+    const targetDist = Math.min(38, Math.max(22, 20 + car.speed * 1.0));
+    this.coverRayOrigin.set(carPos.x, Math.max(0.9, carPos.y + 0.9), carPos.z);
+    this.coverRayDir.set(car.fwdX, 0, car.fwdZ).normalize();
+    const hit = this.physics.raycastWorld(this.coverRayOrigin, this.coverRayDir, targetDist + 2.5);
+    const placeDist = hit
+      ? hit.distance >= 8
+        ? Math.max(6.5, hit.distance - 2.2)
+        : null
+      : targetDist;
+    if (placeDist !== null) {
+      const tx = carPos.x + this.coverRayDir.x * placeDist;
+      const tz = carPos.z + this.coverRayDir.z * placeDist;
+      if (!this.map.isInWater(tx, 0, tz)) {
+        return { x: tx, z: tz };
+      }
+    }
     const ahead = this.map.roadPointAhead;
     if (!ahead) return null;
-    const dist = Math.min(75, Math.max(38, car.speed * 2.3));
     const along = (p: { x: number; z: number } | null) => (p ? (p.x - carPos.x) * car.fwdX + (p.z - carPos.z) * car.fwdZ : -Infinity);
-    const fwd = ahead.call(this.map, carPos.x, carPos.z, car.fwdX, car.fwdZ, dist, 260);
-    if (fwd && along(fwd) >= 12) return fwd;
-    const back = ahead.call(this.map, carPos.x, carPos.z, -car.fwdX, -car.fwdZ, Math.min(dist, 45), 260);
-    // the better of the two (a dead end right in front still beats a point behind the car)
-    if (fwd && back) return Math.hypot(fwd.x - carPos.x, fwd.z - carPos.z) >= 18 ? fwd : back;
+    const fwd = ahead.call(this.map, carPos.x, carPos.z, car.fwdX, car.fwdZ, targetDist, 260);
+    if (fwd && along(fwd) >= 6) return fwd;
+    const back = ahead.call(this.map, carPos.x, carPos.z, -car.fwdX, -car.fwdZ, Math.min(targetDist, 18), 260);
+    if (fwd && back) return Math.hypot(fwd.x - carPos.x, fwd.z - carPos.z) >= 8 ? fwd : back;
     return fwd ?? back;
   }
 
+  private currentCrashCost(vehicleId: string, rawDamageEur: number): number {
+    const { protectionTier } = upsellStore.getVisualLoadout(vehicleId);
+    const heldDef =
+      upsellStore.getItems(vehicleId).find((i) => i.def.tier)?.def ??
+      (protectionTier > 0 ? upsellStore.getDef(vehicleId, `pkg:${protectionTier}`) : undefined);
+    return crashCostWithProtection(rawDamageEur, heldDef?.deductibleText, protectionTier);
+  }
+
   /**
-   * repair: small dents -> Smart, heavy damage -> All Inclusive, insured enough -> free claim.
-   * nextTime (after a total loss): the best package above what the car has, null when it has it all.
+   * When the current insurance still leaves out-of-pocket cost (> €0), spawns a blue
+   * "Insurance options" bubble that opens the full comparison modal on pickup.
+   * When already covered at €0, spawns a direct free repair claim (or nothing for nextTime).
    */
-  private pickCoverOffer(v: VehicleConfig, cond: VehicleConditionSnapshot, mode: CoverOffer['mode']): CoverOffer | null {
+  private pickCoverOffer(v: VehicleConfig, rawDamageEur: number, mode: CoverOffer['mode']): CoverOffer | null {
     const cat = upsellStore.getCatalog(v.id);
-    const held = upsellStore.getItems(v.id).find((i) => i.def.tier)?.def;
-    const heldTier = held?.tier ?? 0;
-    const need = mode === 'nextTime' || cond.conditionPercent < 60 ? 3 : 2;
-    if (heldTier < need) {
-      const order = [need, 3, 2, 1].filter((t, i, a) => t > heldTier && a.indexOf(t) === i);
-      for (const t of order) {
-        const def = cat.get(`pkg:${t}`);
-        if (!def) continue;
-        const sub = mode === 'repair' ? 'FIXES DAMAGE' : 'NEXT CRASH €0';
-        return { def, claim: false, mode, title: def.title, sub: `${sub} · ${shortPrice(def).toUpperCase()}` };
+    const { protectionTier: heldTier } = upsellStore.getVisualLoadout(v.id);
+    const held =
+      upsellStore.getItems(v.id).find((i) => i.def.tier)?.def ??
+      (heldTier > 0 ? cat.get(`pkg:${heldTier}`) : undefined);
+    const currentCost = crashCostWithProtection(rawDamageEur, held?.deductibleText, heldTier);
+
+    if (currentCost > 0) {
+      const hasBetter = [1, 2, 3].some((t) => t > heldTier && cat.has(`pkg:${t}`));
+      if (hasBetter) {
+        const iconDef = cat.get('pkg:3') ?? cat.get('pkg:2') ?? cat.get('pkg:1') ?? fallbackCatalog().get('pkg:2')!;
+        return {
+          def: iconDef,
+          claim: false,
+          mode,
+          title: 'Insurance options',
+          sub: mode === 'repair' ? 'COMPARE & REPAIR' : 'CHECK OPTIONS',
+        };
       }
     }
+
     if (mode === 'nextTime') return null;
     const def = held ?? cat.get('pkg:2') ?? fallbackCatalog().get('pkg:2')!;
     return {
       def,
       claim: true,
       mode,
-      title: 'Claim repair',
+      title: 'Free repair',
       sub: 'COVERED · €0',
     };
   }
@@ -638,32 +713,75 @@ export class UpsellController {
     const offer = this.coverOffer;
     if (!offer) return;
     const saved = this.coverCost;
-    let title = offer.title;
-    let detail = offer.mode === 'repair' ? 'REPAIRED · €0' : 'NEXT CRASH €0';
-    if (!offer.claim) {
-      const res = upsellStore.collect(v, COVER_TOKEN_BASE + ++this.coverSeq, offer.def.key);
-      if (res?.ok) {
-        detail = offer.mode === 'repair' ? 'DAMAGE COVERED' : 'NEXT CRASH €0';
-      } else if (offer.mode === 'repair') {
-        title = 'Claim repair';
-      }
-    }
     this.run.collect(this.run.cover);
     this.run.coverBlink = 0;
     this.audio.pickup('protection');
+
+    if (!offer.claim) {
+      // Open the full insurance comparison modal so the player can review all packages in peace
+      if (offer.mode === 'nextTime') this.nextTime = null;
+      else this.declinedAt = this.lastConditionPercent;
+      this.coverOffer = null;
+      this.coverPlaced = false;
+      this.damagedFor = 0;
+      this.routeTimer = ROUTE_INTERVAL;
+      this.insurancePicker = {
+        seq: ++this.pickerSeq,
+        rawDamageEur: saved,
+        mode: offer.mode,
+      };
+      return;
+    }
+
     if (offer.mode === 'repair') this.repair();
-    this.pushFeed({ icon: offer.def.key, kind: 'protection', title, detail, tone: 'add' });
-    this.coverDone = {
-      seq: ++this.coverSeq,
-      title: offer.claim ? 'Claim repaired' : offer.def.title,
-      saved,
-      mode: offer.mode,
-      until: this.time + 3.2,
-    };
+    this.pushFeed({ icon: offer.def.key, kind: 'protection', title: 'Free repair', detail: 'REPAIRED · €0', tone: 'add' });
     if (offer.mode === 'nextTime') this.nextTime = null;
     this.coverOffer = null;
     this.coverPlaced = false;
     this.damagedFor = 0;
+    this.routeTimer = ROUTE_INTERVAL;
+  }
+
+  private collectInsurancePoint(car: UpsellCarState | null): void {
+    // Keep the Insurance Point permanently on the boulevard so the player can return anytime
+    this.run.pulseInsurancePoint();
+    this.audio.pickup('protection');
+    this.insurancePointCompleted = true;
+    this.itemDriveCompleted = true;
+    this.clearCover();
+    this.routeTimer = ROUTE_INTERVAL;
+    this.insurancePicker = {
+      seq: ++this.pickerSeq,
+      rawDamageEur: car?.condition.estimatedRepairCostEur ?? 0,
+      mode: 'checkpoint',
+    };
+  }
+
+  /** Called when the player selects a protection package inside the Insurance Options modal */
+  public applyInsuranceChoice(
+    pkgKey: string,
+    mode: 'repair' | 'nextTime' | 'checkpoint',
+    rawDamageEur: number
+  ): void {
+    const v = this.vehicle;
+    if (!v) return;
+    const def = upsellStore.getDef(v.id, pkgKey);
+    if (!def) return;
+    const res = upsellStore.collect(v, COVER_TOKEN_BASE + ++this.coverSeq, pkgKey);
+    const repaired = mode === 'repair' || (mode === 'checkpoint' && this.lastConditionPercent < 99.5);
+    if (repaired) this.repair();
+    this.audio.pickup('protection');
+    const detail = repaired ? 'DAMAGE COVERED' : 'PROTECTION ACTIVE';
+    this.pushFeed({
+      icon: def.key,
+      kind: 'protection',
+      title: def.title,
+      detail: res?.ok ? detail : shortPrice(def).toUpperCase(),
+      tone: 'add',
+    });
+    void rawDamageEur;
+    this.declinedAt = null;
+    this.nextTime = null;
     this.routeTimer = ROUTE_INTERVAL;
   }
 
@@ -675,23 +793,22 @@ export class UpsellController {
   }
 
   private coverSnapshot(): UpsellCover | null {
-    const base = { seq: this.coverSeq, price: null, dist: 0, ahead: true, claim: false, icon: 'pkg:3', left: null, total: OFFER_SECONDS };
-    if (this.coverDone) {
-      const d = this.coverDone;
-      return { ...base, state: 'done', seq: d.seq, reason: d.mode, title: d.title, cost: d.saved };
-    }
-    const w = this.wreckInfo;
-    if (w) {
-      // offer null: the car already has the top package, the total loss is covered
+    if (this.wreckCostEur !== null) {
+      const currentCost = this.vehicle
+        ? this.currentCrashCost(this.vehicle.id, this.wreckCostEur)
+        : this.wreckCostEur;
       return {
-        ...base,
         state: 'wreck',
         reason: 'nextTime',
-        title: w.offer?.def.title ?? 'All Inclusive',
-        cost: w.cost,
-        price: w.offer ? shortPrice(w.offer.def) : null,
-        claim: !w.offer,
-        icon: w.offer?.def.key ?? 'pkg:3',
+        seq: this.coverSeq,
+        title: 'Total loss',
+        cost: this.wreckCostEur,
+        currentCost,
+        dist: 0,
+        ahead: true,
+        claim: currentCost === 0,
+        left: null,
+        total: OFFER_SECONDS,
       };
     }
     const o = this.coverOffer;
@@ -700,15 +817,14 @@ export class UpsellController {
       state: 'offer',
       reason: o.mode,
       seq: this.coverSeq,
-      title: o.def.title,
+      title: o.title,
       cost: this.coverCost,
+      currentCost: this.coverCurrentCost,
       left: o.claim ? null : Math.max(0, this.coverUntil - this.time),
       total: OFFER_SECONDS,
-      price: o.claim ? null : shortPrice(o.def),
       dist: Math.round(this.coverDist),
       ahead: this.coverAhead,
       claim: o.claim,
-      icon: o.def.key,
     };
   }
 
@@ -716,8 +832,4 @@ export class UpsellController {
     this.unsubscribe();
     this.run.dispose();
   }
-}
-
-function euro(v: number): string {
-  return `€${Math.round(v).toLocaleString('de-DE')}`;
 }

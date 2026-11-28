@@ -871,7 +871,7 @@ export class GameEngine {
         this.wasted = false;
         this.audio.setWasted(false);
         this.repairVehicleInstance(activeCar, false);
-        this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
+        this.showToast('Respawn', `${activeCar.config.displayName} is back on the road.`, 2.6);
         this.publishHudSnapshot(true);
       }
       return;
@@ -1698,7 +1698,16 @@ export class GameEngine {
     this.wasted = false;
     this.audio.setWasted(false);
     this.repairVehicleInstance(activeCar, false);
-    this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
+    this.showToast('Respawn', `${activeCar.config.displayName} is back on the road.`, 2.6);
+    this.publishHudSnapshot(true);
+  }
+
+  public applyInsuranceChoice(
+    pkgKey: string,
+    mode: 'repair' | 'nextTime' | 'checkpoint',
+    rawDamageEur: number
+  ): void {
+    this.upsell?.applyInsuranceChoice(pkgKey, mode, rawDamageEur);
     this.publishHudSnapshot(true);
   }
 
@@ -1762,10 +1771,11 @@ export class GameEngine {
   }
 
   private repairVehicleInstance(vehicle: VehicleController, toast = true): void {
+    const repairedCostEur = vehicle.damage.getEstimatedRepairCostEur();
     vehicle.repair();
     const pos = vehicle.getPosition(this.tempVehPos);
     const street = this.gameMap.getLocationName(pos.x, pos.z);
-    this.drivingStyle.recordRepair(vehicle.config.id, street);
+    this.drivingStyle.recordRepair(vehicle.config.id, street, repairedCostEur);
     this.syncFleetTelemetryNow();
     if (toast) this.showToast('SIXT Assistance', `${vehicle.config.displayName} restored to 100% condition.`, 2.8);
     this.publishHudSnapshot(true);

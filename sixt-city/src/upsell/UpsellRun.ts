@@ -15,6 +15,8 @@ export interface UpsellRunPath {
   itemDriveStart?: { x: number; z: number };
   /** Optional exact end gate of the Item Drive (Munich: between the two LMU fountains, spanning full boulevard width) */
   itemDriveEnd?: { x: number; z: number; width?: number; dx?: number; dz?: number };
+  /** Optional exact boulevard-centered placement for the Level 4 Insurance Point behind the Item Drive */
+  insurancePoint?: { x: number; z: number; width?: number; dx?: number; dz?: number };
   /**
    * The finish line sits in a gateway the path drives through (Munich: the Siegestor's centre
    * arch) instead of under a free-standing arch. yaw: the gateway's local +Z points back down the run.
@@ -108,6 +110,10 @@ const PICK_RADIUS = 2.35;
 const COVER_RADIUS = 3.3;
 const COVER_SCALE = 1.35;
 const COVER_ID = 999;
+/** dedicated Level 4 Insurance Point checkpoint right behind the Item Drive end gate */
+const INSURANCE_POINT_RADIUS = 4.4;
+const INSURANCE_POINT_SCALE = 1.65;
+const INSURANCE_POINT_ID = 998;
 const VIEW_DIST = 340;
 const LABEL_DIST = 190;
 /** easter-egg tokens only appear when you are already in their corner */
@@ -515,6 +521,8 @@ export class UpsellRun {
   public readonly tokens: UpsellToken[] = [];
   public readonly startS: number;
   public readonly itemDriveEndS: number;
+  /** Dedicated Level 4 Insurance Point right behind the Item Drive end gate */
+  public readonly insurancePointS: number;
   /** Exact world position & forward direction of the Item Drive end gate (used for crisp Level 3 -> 4 crossing) */
   public readonly itemDriveEndPlane: { x: number; z: number; dx: number; dz: number };
   /** Invisible oriented box around the Item Drive corridor (Start Gate -> End Gate) */
@@ -545,6 +553,8 @@ export class UpsellRun {
   private readonly branches: Branch[] = [];
   /** roaming protection token that shows up on the road ahead after a crash */
   public readonly cover: UpsellToken;
+  /** dedicated Level 4 blue Insurance Point bubble right behind the Item Drive end gate */
+  public readonly insurancePoint: UpsellToken;
   /** 1: the cover offer is about to run out (token blinks) */
   public coverBlink = 0;
   /** token id currently targeted by proximity inspect ([I] Info): highlighted with a pulsing lock-on ring */
@@ -558,6 +568,8 @@ export class UpsellRun {
   private readonly archChaseMats: THREE.MeshBasicMaterial[] = [];
   private readonly archPodMats: THREE.MeshBasicMaterial[] = [];
   private readonly archBeaconMats: THREE.MeshBasicMaterial[] = [];
+  /** Waving blue flags flanking the Insurance Point */
+  private readonly insuranceFlags: THREE.Mesh[] = [];
 
   constructor(scene: THREE.Scene, path: UpsellRunPath, physics?: PhysicsWorld) {
     this.path = path;
@@ -587,6 +599,9 @@ export class UpsellRun {
     this.itemDriveEndS = path.itemDriveEnd
       ? Math.min(this.endS - 35, this.sampler.project(path.itemDriveEnd.x, path.itemDriveEnd.z).s)
       : Math.min(this.endS - 35, Math.max(defaultLastGateS + 14, maxBranchMerge + 8));
+    this.insurancePointS = path.insurancePoint
+      ? this.sampler.project(path.insurancePoint.x, path.insurancePoint.z).s
+      : Math.min(this.endS - 28, this.itemDriveEndS + 34);
     const endSample = this.sampler.at(this.itemDriveEndS);
     this.itemDriveEndPlane = {
       x: path.itemDriveEnd?.x ?? endSample.x,
@@ -663,7 +678,7 @@ export class UpsellRun {
     this.buildArch(
       this.itemDriveEndS,
       'ITEM DRIVE END',
-      'GO TO THE FINISH LINE  •  SIEGESTOR AHEAD',
+      'INSURANCE POINT AHEAD',
       physics,
       path.itemDriveEnd
         ? {
@@ -675,6 +690,7 @@ export class UpsellRun {
           }
         : undefined
     );
+    this.buildInsurancePoint(this.insurancePointS, path.insurancePoint);
     // side-loop tokens on the loop's centre line, spread evenly
     this.branches.forEach((b, bi) => {
       const items = RUN_BRANCHES[b.side < 0 ? 'left' : 'right'];
@@ -697,6 +713,13 @@ export class UpsellRun {
     this.cover = this.createToken(COVER_ID, 'pkg:2', -1, 1, 0, 0, 0);
     this.cover.root.scale.setScalar(COVER_SCALE);
     this.cover.label.center.set(0.5, 0.5);
+
+    const ipSample = this.sampler.at(this.insurancePointS);
+    const ipX = path.insurancePoint?.x ?? ipSample.x;
+    const ipZ = path.insurancePoint?.z ?? ipSample.z;
+    this.insurancePoint = this.createToken(INSURANCE_POINT_ID, 'pkg:3', -1, 1, this.insurancePointS, ipX, ipZ);
+    this.insurancePoint.root.scale.setScalar(INSURANCE_POINT_SCALE);
+    this.insurancePoint.label.center.set(0.5, 0.5);
     for (let i = 0; i < 4; i++) this.bursts.push(this.createBurst());
     this.group.visible = false;
     scene.add(this.group);
@@ -919,6 +942,163 @@ export class UpsellRun {
     arch.add(line);
 
     this.group.add(arch);
+  }
+
+  /**
+   * Level 4 Insurance Point landmark: twin dark-carbon poles with glowing protection-blue
+   * waving flags ("INSURANCE POINT") and a crisp blue asphalt stripe flanking the big blue bubble.
+   */
+  private buildInsurancePoint(
+    s: number,
+    override?: { x: number; z: number; width?: number; dx?: number; dz?: number }
+  ): void {
+    const p = this.sampler.at(s);
+    const ix = override?.x ?? p.x;
+    const iz = override?.z ?? p.z;
+    const idx = override?.dx ?? p.dx;
+    const idz = override?.dz ?? p.dz;
+    const yaw = Math.atan2(idx, idz);
+    const roadW = override?.width ?? this.path.widths?.[p.seg] ?? this.path.width;
+    const halfSpan = Math.max(7.2, roadW * 0.5 + 1.0);
+
+    const g = new THREE.Group();
+    g.position.set(ix, 0, iz);
+    g.rotation.y = yaw;
+
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#151923', roughness: 0.4, metalness: 0.72 });
+    const blueGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#2fd2ff').multiplyScalar(1.7), toneMapped: false });
+    const flagTex = canvasTex(
+      512,
+      1024,
+      (ctx) => {
+        const grad = ctx.createLinearGradient(0, 0, 0, 1024);
+        grad.addColorStop(0, '#0a2234');
+        grad.addColorStop(0.5, '#0e324a');
+        grad.addColorStop(1, '#081826');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 1024);
+
+        // Glowing cyan border & motorsport stripes
+        ctx.strokeStyle = '#2fd2ff';
+        ctx.lineWidth = 20;
+        ctx.strokeRect(10, 10, 492, 1004);
+        ctx.fillStyle = '#2fd2ff';
+        ctx.fillRect(0, 0, 512, 26);
+        ctx.fillRect(0, 998, 512, 26);
+
+        // Shield icon at top
+        ctx.save();
+        ctx.translate(256, 220);
+        ctx.beginPath();
+        ctx.moveTo(0, -108);
+        ctx.lineTo(94, -68);
+        ctx.lineTo(84, 34);
+        ctx.quadraticCurveTo(60, 96, 0, 128);
+        ctx.quadraticCurveTo(-60, 96, -84, 34);
+        ctx.lineTo(-94, -68);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(47, 210, 255, 0.22)';
+        ctx.fill();
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = '#2fd2ff';
+        ctx.stroke();
+        // Checkmark inside shield
+        ctx.beginPath();
+        ctx.moveTo(-36, 4);
+        ctx.lineTo(-8, 34);
+        ctx.lineTo(44, -28);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 18;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+
+        // Bold vertical-stacked label
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '900 84px Anton, Impact, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('SIXT', 256, 468);
+        ctx.font = '800 72px Oswald, "Arial Narrow", sans-serif';
+        ctx.fillStyle = '#2fd2ff';
+        ctx.fillText('INSURANCE', 256, 596);
+        ctx.font = '800 72px Oswald, "Arial Narrow", sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('POINT', 256, 690);
+
+        // Bottom accent bar
+        ctx.fillStyle = 'rgba(47, 210, 255, 0.35)';
+        ctx.fillRect(80, 775, 352, 8);
+        ctx.font = '700 44px Oswald, "Arial Narrow", sans-serif';
+        ctx.fillStyle = '#9beaff';
+        ctx.fillText('COMPARE & SAVE', 256, 855);
+      },
+      true
+    );
+    this.textures.push(flagTex);
+    const flagMat = new THREE.MeshBasicMaterial({
+      map: flagTex,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 7.2, 10);
+    const baseGeo = new THREE.CylinderGeometry(0.42, 0.5, 0.32, 12);
+    const ringGeo = new THREE.TorusGeometry(0.24, 0.045, 8, 20);
+    const armGeo = new THREE.BoxGeometry(1.65, 0.08, 0.08);
+    const flagGeo = new THREE.PlaneGeometry(1.5, 3.0);
+
+    for (const sx of [-1, 1]) {
+      const px = sx * halfSpan;
+      const base = new THREE.Mesh(baseGeo, poleMat);
+      base.position.set(px, 0.16, 0);
+      g.add(base);
+
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.set(px, 3.6, 0);
+      g.add(pole);
+
+      const topRing = new THREE.Mesh(ringGeo, blueGlow);
+      topRing.rotation.x = Math.PI / 2;
+      topRing.position.set(px, 7.1, 0);
+      g.add(topRing);
+
+      const midRing = new THREE.Mesh(ringGeo, blueGlow);
+      midRing.rotation.x = Math.PI / 2;
+      midRing.position.set(px, 3.6, 0);
+      g.add(midRing);
+
+      // Horizontal banner arm extending inward toward the street
+      const inward = -sx;
+      const arm = new THREE.Mesh(armGeo, poleMat);
+      arm.position.set(px + inward * 0.82, 6.85, 0);
+      g.add(arm);
+
+      const flag = new THREE.Mesh(flagGeo, flagMat);
+      flag.position.set(px + inward * 0.85, 5.25, 0);
+      g.add(flag);
+      this.insuranceFlags.push(flag);
+    }
+
+    // Crisp blue asphalt threshold line across the boulevard
+    const line = new THREE.Mesh(
+      new THREE.PlaneGeometry(halfSpan * 2 - 1.2, 0.65),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#2fd2ff'),
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+      })
+    );
+    line.rotation.x = -Math.PI / 2;
+    line.position.y = 0.032;
+    g.add(line);
+
+    for (const o of g.children) o.castShadow = false;
+    this.group.add(g);
   }
 
   /** Tidy, symmetrical chequered finish banners & giant chequered finish line on BOTH front and back of the Siegestor */
@@ -1216,9 +1396,13 @@ export class UpsellRun {
       const flash = Math.sin(t * 9.0 + i * Math.PI) > 0.15 ? 1.85 : 0.22;
       this.archBeaconMats[i].color.setRGB(flash, flash * 0.58, flash * 0.08);
     }
+    for (let i = 0; i < this.insuranceFlags.length; i++) {
+      this.insuranceFlags[i].rotation.y = Math.sin(t * 2.4 + i * 1.4) * 0.14;
+      this.insuranceFlags[i].rotation.z = Math.sin(t * 1.8 + i * 0.9) * 0.03;
+    }
 
     this.updateFlying(dt, camera, car, carForward);
-    for (const tk of [...this.tokens, this.cover, ...this.flyPool]) {
+    for (const tk of [...this.tokens, this.cover, this.insurancePoint, ...this.flyPool]) {
       if (tk.state === 'hidden') {
         tk.root.visible = false;
         continue;
@@ -1279,7 +1463,12 @@ export class UpsellRun {
 
       if (car && tk.gate !== FLY_GATE) {
         const d = Math.hypot(car.x - tk.x, car.z - tk.z);
-        const r = tk === this.cover ? COVER_RADIUS : PICK_RADIUS;
+        const r =
+          tk === this.insurancePoint
+            ? INSURANCE_POINT_RADIUS
+            : tk === this.cover
+              ? COVER_RADIUS
+              : PICK_RADIUS;
         if (d < r && !tk.inside) {
           tk.inside = true;
           out.push({ token: tk });
@@ -1437,6 +1626,34 @@ export class UpsellRun {
     const c = this.cover;
     c.available = false;
     if (c.state === 'idle') c.state = 'hidden';
+  }
+
+  /** Shows/keeps the dedicated Level 4 blue Insurance Point bubble visible behind the Item Drive */
+  public showInsurancePoint(def: UpsellItemDef, sub = 'COMPARE & SAVE'): void {
+    const ip = this.insurancePoint;
+    ip.key = def.key;
+    this.applyDef(ip, def, sub, 'INSURANCE POINT');
+    if (ip.state !== 'idle') {
+      ip.state = 'idle';
+      ip.anim = 0;
+      ip.inside = false;
+      ip.float.scale.setScalar(1);
+      ip.beam.scale.set(1, 1, 1);
+      ip.ground.scale.setScalar(1);
+      ip.ground.visible = true;
+    }
+    ip.available = true;
+  }
+
+  /** Plays the blue pickup burst on the persistent Insurance Point without hiding it */
+  public pulseInsurancePoint(): void {
+    this.fireBurst(this.insurancePoint, 'protection');
+  }
+
+  public hideInsurancePoint(): void {
+    const ip = this.insurancePoint;
+    ip.available = false;
+    if (ip.state === 'idle') ip.state = 'hidden';
   }
 
   /* -------------------------------------------------------------- navigation */

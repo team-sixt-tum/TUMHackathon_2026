@@ -88,6 +88,7 @@ export class DrivingStyleTracker {
   private speedSampleAccum = 0;
   private speedSampleTime = 0;
   private cleanDrivingStreakSec = 0;
+  private pastRepairedDamageEur = 0;
   private updatedAt = Date.now();
 
   constructor(sessionId?: string) {
@@ -274,7 +275,10 @@ export class DrivingStyleTracker {
     });
   }
 
-  public recordRepair(vehicleId: string, street: string): void {
+  public recordRepair(vehicleId: string, street: string, repairedCostEur = 0): void {
+    if (repairedCostEur > 0) {
+      this.pastRepairedDamageEur += Math.round(repairedCostEur);
+    }
     this.pushEvent('repair', vehicleId, 0, 0, {
       street,
       detail: 'SIXT Roadside Assistance repair / vehicle replacement',
@@ -282,7 +286,7 @@ export class DrivingStyleTracker {
   }
 
   public syncFleetEstimatedDamage(totalRepairCostEur: number): void {
-    this.metrics.totalEstimatedDamageEur = Math.round(totalRepairCostEur);
+    this.metrics.totalEstimatedDamageEur = Math.round(this.pastRepairedDamageEur + totalRepairCostEur);
   }
 
   public drainPendingEvents(): DrivingTelemetryEvent[] {

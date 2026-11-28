@@ -1656,10 +1656,25 @@ export class MunichMap implements GameMap {
       const loop = this.runLoop(name, out);
       if (loop) branches.push(loop);
     }
-    // Keep lamps/palms clear of both Item Drive gates (Rheinbergerstraße start + behind-LMU end)
+    // Level 4 Insurance Point dead-center on the Ludwigstraße boulevard axis between Item Drive End and Siegestor
+    const ipDx = G.x - ITEM_DRIVE_END.x;
+    const ipDz = G.z - ITEM_DRIVE_END.z;
+    const ipLen = Math.hypot(ipDx, ipDz) || 1;
+    const ipDirX = ipDx / ipLen;
+    const ipDirZ = ipDz / ipLen;
+    const ipOffset = 45;
+    const insurancePoint = {
+      x: ITEM_DRIVE_END.x + ipDirX * ipOffset,
+      z: ITEM_DRIVE_END.z + ipDirZ * ipOffset,
+      width: ITEM_DRIVE_END.width,
+      dx: ipDirX,
+      dz: ipDirZ,
+    };
+    // Keep lamps/palms clear of Item Drive gates and the Insurance Point
     this.landmarkKeepClear.push(
       { x: ITEM_DRIVE_START.x, z: ITEM_DRIVE_START.z, r: 10 },
-      { x: ITEM_DRIVE_END.x, z: ITEM_DRIVE_END.z, r: 10 }
+      { x: ITEM_DRIVE_END.x, z: ITEM_DRIVE_END.z, r: 10 },
+      { x: insurancePoint.x, z: insurancePoint.z, r: 10 }
     );
     return {
       pts: out,
@@ -1674,6 +1689,7 @@ export class MunichMap implements GameMap {
         dx: ITEM_DRIVE_END.dx,
         dz: ITEM_DRIVE_END.dz,
       },
+      insurancePoint,
       finishGate: { x: G.x, z: G.z, yaw: G.yaw, depth: G.depth, width: G.archWidth, height: G.archHeight },
       branches,
     };

@@ -181,8 +181,10 @@ export interface UpsellHud {
   onRun: boolean;
   /** true strictly while the car is physically inside the invisible Item Drive box (Start Gate -> End Gate) */
   inItemDrive: boolean;
-  /** true once the car has driven past the Item Drive End Gate into the north finish corridor (switches outside-box HUD from Level 2 to Level 4) */
+  /** true once the car has driven past the Item Drive End Gate into the north corridor */
   itemDriveCompleted: boolean;
+  /** true once the car has visited (or driven past) the blue Insurance Point behind the Item Drive */
+  insurancePointCompleted: boolean;
   remaining: number;
   total: number;
   feed: UpsellFeedItem[];
@@ -190,29 +192,35 @@ export interface UpsellHud {
   finish: { seq: number; count: number } | null;
   /** the car is damaged: protection token on the road ahead, or the repair just happened */
   cover: UpsellCover | null;
+  /** driving through a blue crash bubble or the Insurance Point opens the full comparison modal */
+  insurancePicker: InsurancePickerRequest | null;
   /** closest road upgrade in proximity range (press [I] for live SIXT MCP info) */
   nearby: NearbyUpsellItem | null;
 }
 
+export interface InsurancePickerRequest {
+  seq: number;
+  rawDamageEur: number;
+  mode: 'repair' | 'nextTime' | 'checkpoint';
+}
+
 export interface UpsellCover {
-  /** wreck: total loss right now (no token, [F] replaces the car) */
-  state: 'offer' | 'done' | 'wreck';
+  /** wreck: total loss right now (wasted screen); offer: blue bubble ahead after a crash */
+  state: 'offer' | 'wreck';
   /** repair: fixes the current damage; nextTime: insures the next crash after a total loss */
   reason: 'repair' | 'nextTime';
   seq: number;
-  /** offered package (or the claim line); done: what repaired the car */
+  /** token label ("Insurance options" or "Free repair") */
   title: string;
-  /** estimated repair cost in EUR (done: what the cover saved) */
+  /** estimated raw repair cost in EUR */
   cost: number;
-  /** package price ("+13.18€/day"), null for a free claim */
-  price: string | null;
+  /** what this crash costs under the car's current insurance (0 if covered with no deductible) */
+  currentCost: number;
   /** metres to the token */
   dist: number;
-  /** in front of the car (false: turn around) */
+  /** in front of the car (false: behind) */
   ahead: boolean;
   claim: boolean;
-  /** catalog key for the icon */
-  icon: string;
   /** seconds until the offer runs out (null: no time limit) */
   left: number | null;
   total: number;
