@@ -36,7 +36,16 @@ export interface InsuranceGateRequest {
   hasRealDamage: boolean;
   crashes: number;
   actionLabel: string;
+  /** the numbers of this drive, shown on the bar above the cards */
+  stats: InsuranceGateStat[];
   options: InsuranceGateOption[];
+}
+
+export interface InsuranceGateStat {
+  label: string;
+  value: string;
+  /** warn = something to be worried about (red), good = fine (green) */
+  tone: 'plain' | 'warn' | 'good';
 }
 
 const EXAMPLE_CRASH_EUR = 2500;
@@ -105,6 +114,23 @@ export async function buildInsuranceGateRequest(
     };
   });
 
+  const eur = (v: number) => `€${Math.round(v).toLocaleString('de-DE')}`;
+  const crashes = metrics?.crashCount ?? 0;
+  const wrecks = metrics?.explosionsCount ?? 0;
+  const stats: InsuranceGateStat[] = [
+    { label: 'CRASHES', value: String(crashes), tone: crashes > 0 ? 'warn' : 'good' },
+  ];
+  if (wrecks > 0) stats.push({ label: 'WRECKS', value: String(wrecks), tone: 'warn' });
+  stats.push({
+    label: hasRealDamage ? 'DAMAGE' : 'EXAMPLE CRASH',
+    value: eur(compareDamageEur),
+    tone: hasRealDamage ? 'warn' : 'plain',
+  });
+  if (metrics && metrics.distanceKm > 0.05) stats.push({ label: 'DRIVEN', value: `${metrics.distanceKm.toFixed(1)} km`, tone: 'plain' });
+  if (metrics && metrics.topSpeedKmh > 1) stats.push({ label: 'TOP SPEED', value: `${Math.round(metrics.topSpeedKmh)} km/h`, tone: 'plain' });
+  if (drivingStyle?.styleLabel) stats.push({ label: 'DRIVING STYLE', value: drivingStyle.styleLabel.toUpperCase(), tone: 'plain' });
+  stats.push({ label: 'YOU PAY TODAY', value: eur(currentCostEur), tone: currentCostEur > 0 ? 'warn' : 'good' });
+
   const willRepairNow = mode === 'repair' || (isCheckpoint && rawDamageEur > 0);
   return {
     vehicleName: vehicle.displayName,
@@ -115,6 +141,7 @@ export async function buildInsuranceGateRequest(
     hasRealDamage,
     crashes: metrics?.crashCount ?? 0,
     actionLabel: willRepairNow ? 'SELECT & REPAIR' : 'SELECT',
+    stats,
     options,
   };
 }
