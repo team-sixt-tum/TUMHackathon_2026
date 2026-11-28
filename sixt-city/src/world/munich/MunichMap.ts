@@ -30,6 +30,7 @@ import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
 import type { CityConfig } from './cityConfig';
 import { MUNICH_CONFIG } from './munichConfig';
 import { buildSixtPopup } from './SixtPopup';
+import { buildSixtStandPopup } from './SixtStandPopup';
 import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 import { markStaticSubtree } from '../../engine/staticSubtree';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
@@ -186,7 +187,7 @@ export class MunichMap implements GameMap {
     this.edgePlazas = edge.plazas;
     // the turnaround island behind the Siegestor carries a copy of the LMU fountain
     for (const p of this.edgePlazas) {
-      if (p.rondell && Math.hypot(p.rondell.x - SIEGESTOR.x, p.rondell.z - SIEGESTOR.z) < 260) {
+      if (p.rondell && Math.hypot(p.rondell.x - cfg.finishGate.x, p.rondell.z - cfg.finishGate.z) < 260) {
         p.rondell.bespokeFountain = true;
         this.siegestorRondell = p.rondell;
         break;
@@ -855,11 +856,31 @@ export class MunichMap implements GameMap {
     const c = heading(s0);
     const rx = -c.dz;
     const rz = c.dx;
-    this.sixtPopup = buildSixtPopup(this.physics, { bays: this.vehicleSpawns });
-    this.updateSixtPopup = this.sixtPopup.userData.update as (t: number) => void;
+    // Munich brands the Bazargebäude; other cities get a free-standing SIXT stand on the pavement
+    let standOffset = road.road.w / 2 + 3.2;
+    for (const off of [road.road.w / 2 + 3.2, road.road.w / 2 + 2.6, road.road.w / 2 + 2]) {
+      if (this.isFree(c.x + rx * off, c.z + rz * off, 2.4)) {
+        standOffset = off;
+        break;
+      }
+    }
+    const standX = c.x + rx * standOffset;
+    const standZ = c.z + rz * standOffset;
+    if (cfg.id !== 'munich') this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
+    this.sixtPopup =
+      cfg.id === 'munich'
+        ? buildSixtPopup(this.physics, { bays: this.vehicleSpawns })
+        : buildSixtStandPopup(this.physics, {
+            x: standX,
+            z: standZ,
+            yaw: Math.atan2(-rx, -rz),
+            along: { x: c.dx, z: c.dz },
+            bays: this.vehicleSpawns,
+          });
+    this.updateSixtPopup = (this.sixtPopup.userData.update as ((t: number) => void) | undefined) ?? (() => {});
     // static signage and bay lines: one mesh per material (far fewer draw calls);
     // the waving flags stay live
-    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, this.sixtPopup.userData.animated as Set<THREE.Object3D>);
+    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, (this.sixtPopup.userData.animated as Set<THREE.Object3D> | undefined) ?? new Set());
     // tagged after baking so the merged meshes carry the flag (sticker raycasts)
     this.sixtPopup.traverse((o) => {
       if (o instanceof THREE.Mesh) o.userData.isSixtPopup = true;

@@ -26,7 +26,7 @@ import { buildChunkedInstances } from '../munich/chunkedInstances';
 import { buildEdgeBuildings, EdgeApron, EdgePlaza } from '../munich/edgeBuildings';
 import { buildEdgePlazaProps } from '../munich/edgePlazas';
 import { blendCarriagewaySplits, normalizeMunichRoads } from '../munich/roadCleanup';
-import { buildSixtPopup } from '../munich/SixtPopup';
+import { buildSixtStandPopup } from '../munich/SixtStandPopup';
 import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 import { markStaticSubtree } from '../../engine/staticSubtree';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from '../munich/streetDetails';
@@ -781,7 +781,7 @@ export class MallorcaMap implements GameMap {
     const standZ = c.z + rz * standOffset;
     this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
     const facing = Math.atan2(-rx, -rz);
-    this.sixtPopup = buildSixtPopup(this.physics, {
+    this.sixtPopup = buildSixtStandPopup(this.physics, {
       x: standX,
       z: standZ,
       yaw: facing,

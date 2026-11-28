@@ -726,7 +726,7 @@ export type FlagDrawer = (ctx: CanvasRenderingContext2D, w: number, h: number) =
 
 const cityFlagMats = new Map<FlagDrawer, THREE.MeshStandardMaterial>();
 
-function cityFlagMaterial(draw: FlagDrawer): THREE.MeshStandardMaterial {
+function cityFlagMaterial(draw: FlagDrawer, windUniform: { value: number }): THREE.MeshStandardMaterial {
   let mat = cityFlagMats.get(draw);
   if (mat) return mat;
   const c = document.createElement('canvas');
@@ -736,6 +736,10 @@ function cityFlagMaterial(draw: FlagDrawer): THREE.MeshStandardMaterial {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
+  // same wind ripple as the Rautenflagge
+  const wind = getSharedBavarianFlagMaterial(windUniform);
+  mat.onBeforeCompile = wind.onBeforeCompile;
+  mat.customProgramCacheKey = wind.customProgramCacheKey;
   cityFlagMats.set(draw, mat);
   return mat;
 }
@@ -750,8 +754,8 @@ export function createCityFlagpole(
 ): THREE.Group {
   const g = createBavarianFlagpole(poleHeight, flagW, flagH, windUniform);
   if (drawFlag) {
-    const bavarian = getSharedBavarianFlagMaterial();
-    const own = cityFlagMaterial(drawFlag);
+    const bavarian = getSharedBavarianFlagMaterial(windUniform);
+    const own = cityFlagMaterial(drawFlag, windUniform);
     g.traverse((o) => {
       if (o instanceof THREE.Mesh && o.material === bavarian) o.material = own;
     });
