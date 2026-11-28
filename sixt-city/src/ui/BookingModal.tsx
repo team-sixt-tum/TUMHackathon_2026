@@ -634,6 +634,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           consentIds,
           draft.currency
         );
+        sixtMcpStore.dropCachedDraft(draft);
 
         // Merge any add-ons reported back by GetBookingSummary with our rich world-item metadata
         const finalItems: BookedItemSummary[] =

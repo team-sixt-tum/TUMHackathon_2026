@@ -174,6 +174,14 @@ export class VehicleManager {
     return true;
   }
 
+  /** A rented-out car leaves the world for good: off the fleet list, out of the scene and the physics */
+  public despawnVehicle(controller: VehicleController): boolean {
+    if (!this.removeVehicle(controller)) return false;
+    controller.detachPhysics();
+    this.scene.remove(controller.visuals.root);
+    return true;
+  }
+
   public async spawnFleet(onFleetCountChanged?: () => void, spawns?: SpawnPose[]): Promise<void> {
     this.spawns = spawns ?? null;
     const heroBatch = VEHICLE_REGISTRY.slice(0, INITIAL_HERO_COUNT);
