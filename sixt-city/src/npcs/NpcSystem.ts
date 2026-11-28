@@ -5,6 +5,13 @@ import { makeRng } from '../police/policeConfig';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, SpawnPose } from '../world/GameMap';
 import { NPC_EDGE_MARGIN, NPC_MODELS, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
+import {
+  NpcBumpEvent,
+  NpcBumpState,
+  NpcSolidCollider,
+  pickBumpLine,
+  PlayerMotionSnapshot,
+} from './npcBump';
 import { NpcAvatar, NpcFactory, NpcLodLevel } from './npcFactory';
 import { PedestrianNetwork, WalkEdge } from './PedestrianNetwork';
 import { DynamicObstacle, PedestrianWalker } from './PedestrianWalker';
@@ -25,11 +32,15 @@ const LOD_HYSTERESIS = 3.5;
 interface ActiveNpc {
   walker: PedestrianWalker;
   avatar: NpcAvatar;
+  bump: NpcBumpState;
+  collider: NpcSolidCollider;
   groundY: number;
   groundTimer: number;
   simAccum: number;
   partner?: {
     avatar: NpcAvatar;
+    bump: NpcBumpState;
+    collider: NpcSolidCollider;
     side: number;
     along: number;
     groundY: number;
@@ -51,6 +62,8 @@ export class NpcSystem {
   private readonly tmp = new THREE.Vector3();
   private readonly down = new THREE.Vector3(0, -1, 0);
   private playerPos: () => THREE.Vector3 | null = () => null;
+  private playerMotion: () => PlayerMotionSnapshot | null = () => null;
+  private onBumpCallback: ((ev: NpcBumpEvent) => void) | null = null;
   private extraObstacles: () => DynamicObstacle[] = () => [];
 
   // Optional debug-only 3D ground heatmap (?npcHeatmap=1 or __SIXT_CITY__.toggleNpcHeatmap())
@@ -68,6 +81,14 @@ export class NpcSystem {
 
   public setPlayerSource(fn: () => THREE.Vector3 | null): void {
     this.playerPos = fn;
+  }
+
+  public setPlayerMotionSource(fn: () => PlayerMotionSnapshot | null): void {
+    this.playerMotion = fn;
+  }
+
+  public setOnBump(fn: (ev: NpcBumpEvent) => void): void {
+    this.onBumpCallback = fn;
   }
 
   public setExtraObstacleSource(fn: () => DynamicObstacle[]): void {
@@ -232,6 +253,7 @@ export class NpcSystem {
 
       const walker = new PedestrianWalker(net, makeRng(seed * 3571 + spawnedPeople * 97 + 13), edge, frac);
       const pose = walker.getPose();
+      avatar.root.rotation.order = 'YXZ';
       avatar.root.position.set(pose.x, 0, pose.z);
       avatar.root.rotation.y = pose.yaw;
       this.scene.add(avatar.root);
@@ -239,6 +261,8 @@ export class NpcSystem {
       const entry: ActiveNpc = {
         walker,
         avatar,
+        bump: new NpcBumpState(),
+        collider: new NpcSolidCollider(this.physics, pose.x, 0, pose.z),
         groundY: 0,
         groundTimer: rng() * 0.35,
         simAccum: 0,
@@ -248,13 +272,16 @@ export class NpcSystem {
       if (spawnedPeople < targetCount && rng() < NPC_PAIR_SHARE) {
         const partnerAvatar = this.factory.create(variantCursor++, rng);
         if (partnerAvatar) {
+          partnerAvatar.root.rotation.order = 'YXZ';
           entry.partner = {
             avatar: partnerAvatar,
+            bump: new NpcBumpState(),
+            collider: new NpcSolidCollider(this.physics, pose.x, 0, pose.z),
             side: rng() < 0.5 ? 0.68 : -0.68,
             along: -0.18 + rng() * 0.36,
             groundY: 0,
           };
-          this.placePartner(entry, pose);
+          this.placePartner(entry, pose, 0, null, true);
           this.scene.add(partnerAvatar.root);
           spawnedPeople++;
         }
@@ -265,7 +292,13 @@ export class NpcSystem {
     }
   }
 
-  private placePartner(n: ActiveNpc, pose: { x: number; z: number; yaw: number; onCrosswalk: boolean }): void {
+  private placePartner(
+    n: ActiveNpc,
+    pose: { x: number; z: number; yaw: number; onCrosswalk: boolean },
+    dt: number,
+    motion: PlayerMotionSnapshot | null,
+    solidActive: boolean
+  ): void {
     const p = n.partner;
     if (!p || !this.net) return;
     const fx = Math.sin(pose.yaw);
@@ -286,8 +319,16 @@ export class NpcSystem {
         }
       }
     }
-    p.avatar.root.position.set(px, p.groundY, pz);
-    p.avatar.root.rotation.y = pose.yaw;
+    const res = p.bump.step(dt, px, pz, p.groundY, pose.yaw, solidActive ? motion : null, (wx, wz) =>
+      this.net ? this.net.isWalkablePoint(wx, wz, pose.onCrosswalk) : true
+    );
+    p.avatar.root.position.set(res.x, p.groundY + res.dipY, res.z);
+    p.avatar.root.rotation.order = 'YXZ';
+    p.avatar.root.rotation.set(res.pitch, pose.yaw, res.roll);
+    p.collider.sync(res.x, p.groundY, res.z, solidActive);
+    if (res.bumped && this.onBumpCallback) {
+      this.onBumpCallback({ speaker: 'PEDESTRIAN', line: pickBumpLine(), strength: res.strength });
+    }
   }
 
   private pickLod(dist: number, current: NpcLodLevel): NpcLodLevel {
@@ -347,6 +388,7 @@ export class NpcSystem {
     if (this.npcs.length === 0) return;
 
     const player = this.playerPos();
+    const motion = this.playerMotion();
     const refPos = cameraPos ?? player;
 
     const obs = this.obstacles;
@@ -371,6 +413,8 @@ export class NpcSystem {
 
       // LOD 3 (beyond 160 m): advance walker coarsely at 5 Hz in background, zero GPU/animation cost
       if (nextLod === 3) {
+        n.collider.sync(prevPose.x, n.groundY, prevPose.z, false);
+        if (n.partner) n.partner.collider.sync(prevPose.x, n.partner.groundY, prevPose.z, false);
         n.simAccum += dt;
         if (n.simAccum >= 0.2) {
           n.walker.update(n.simAccum, []);
@@ -382,15 +426,25 @@ export class NpcSystem {
       // Catch up any accumulated distant sim delta smoothly when entering view
       const stepDt = dt + n.simAccum;
       n.simAccum = 0;
-      const pose = n.walker.update(stepDt, nextLod <= 1 ? obs : []);
+      const anyStaggered = n.bump.isStaggered || Boolean(n.partner?.bump.isStaggered);
+      const pose = anyStaggered ? prevPose : n.walker.update(stepDt, nextLod <= 1 ? obs : []);
+      const solidActive = nextLod <= 1;
 
-      n.avatar.root.position.set(pose.x, n.groundY, pose.z);
-      n.avatar.root.rotation.y = pose.yaw;
-      this.animateAvatar(n.avatar, pose.speed, dt);
+      const bumpRes = n.bump.step(dt, pose.x, pose.z, n.groundY, pose.yaw, solidActive ? motion : null, (wx, wz) =>
+        this.net ? this.net.isWalkablePoint(wx, wz, pose.onCrosswalk) : true
+      );
+      n.avatar.root.position.set(bumpRes.x, n.groundY + bumpRes.dipY, bumpRes.z);
+      n.avatar.root.rotation.order = 'YXZ';
+      n.avatar.root.rotation.set(bumpRes.pitch, pose.yaw, bumpRes.roll);
+      n.collider.sync(bumpRes.x, n.groundY, bumpRes.z, solidActive);
+      if (bumpRes.bumped && this.onBumpCallback) {
+        this.onBumpCallback({ speaker: 'PEDESTRIAN', line: pickBumpLine(), strength: bumpRes.strength });
+      }
+      this.animateAvatar(n.avatar, bumpRes.staggered ? 0 : pose.speed, dt);
 
       if (n.partner) {
-        this.placePartner(n, pose);
-        this.animateAvatar(n.partner.avatar, pose.speed, dt);
+        this.placePartner(n, pose, dt, motion, solidActive);
+        this.animateAvatar(n.partner.avatar, n.partner.bump.isStaggered ? 0 : pose.speed, dt);
       }
 
       // Physics ground raycast only needed for close/mid visible rigged NPCs
@@ -554,8 +608,12 @@ export class NpcSystem {
 
   public dispose(): void {
     for (const n of this.npcs) {
+      n.collider.dispose();
       this.scene.remove(n.avatar.root);
-      if (n.partner) this.scene.remove(n.partner.avatar.root);
+      if (n.partner) {
+        n.partner.collider.dispose();
+        this.scene.remove(n.partner.avatar.root);
+      }
     }
     this.npcs.length = 0;
     if (this.heatmapMesh) {

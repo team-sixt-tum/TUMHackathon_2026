@@ -103,6 +103,10 @@ export class GameAudio {
   private radioTrackIndex = 0;
   /** Consecutive tracks that failed to load; all failing = no radio */
   private radioFailures = 0;
+  /** Pre-decoded ultra-realistic human NPC bump voice clips */
+  private readonly npcBumpVoiceBuffers = new Map<string, AudioBuffer>();
+  private readonly npcBumpVoicePending = new Map<string, Promise<AudioBuffer | null>>();
+  private activeNpcBumpVoice: AudioBufferSourceNode | null = null;
 
   constructor() {
     this.unsubscribeDuck = voiceDucking.subscribe((level) => {
@@ -263,6 +267,7 @@ export class GameAudio {
     this.getWastedReverbBuffer(ctx);
     void this.preloadCustomWastedSfx(ctx);
     void this.preloadWastedVoice(ctx);
+    this.preloadNpcBumpVoices(ctx);
     if (this.suspended) void ctx.suspend();
   }
 
@@ -922,6 +927,77 @@ export class GameAudio {
     const cutoff = Math.min(baseCutoff, this.getRadioDuckCutoff());
     this.radioGain.gain.setTargetAtTime(this.isRadioOn() ? radioVol : 0, t, 0.2);
     this.radioFilter.frequency.setTargetAtTime(cutoff, t, voiceActive ? 0.1 : 0.25);
+  }
+
+  private async loadNpcBumpVoice(ctx: AudioContext, key: string): Promise<AudioBuffer | null> {
+    const cached = this.npcBumpVoiceBuffers.get(key);
+    if (cached) return cached;
+    const inflight = this.npcBumpVoicePending.get(key);
+    if (inflight) return inflight;
+    const promise = (async () => {
+      try {
+        const res = await fetch(`/audio/sfx/npc-bump/${key}.mp3`);
+        if (!res.ok) return null;
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('text/html')) return null;
+        const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        this.npcBumpVoiceBuffers.set(key, buf);
+        return buf;
+      } catch {
+        return null;
+      } finally {
+        this.npcBumpVoicePending.delete(key);
+      }
+    })();
+    this.npcBumpVoicePending.set(key, promise);
+    return promise;
+  }
+
+  private preloadNpcBumpVoices(ctx: AudioContext): void {
+    for (const prefix of ['ped', 'pol'] as const) {
+      for (let i = 0; i < 5; i++) {
+        void this.loadNpcBumpVoice(ctx, `${prefix}-${i}`);
+      }
+    }
+  }
+
+  /** Plays a pre-recorded ultra-realistic human voice reaction when bumping into an NPC or officer */
+  public playNpcBumpVoice(speaker: 'POLIZEI' | 'PEDESTRIAN', lineIndex: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const idx = ((Math.floor(lineIndex) % 5) + 5) % 5;
+    const key = `${speaker === 'POLIZEI' ? 'pol' : 'ped'}-${idx}`;
+
+    const trigger = (buf: AudioBuffer | null) => {
+      if (!buf || !this.ctx || this.muted || this.suspended) return;
+      if (this.activeNpcBumpVoice) {
+        try {
+          this.activeNpcBumpVoice.stop();
+        } catch {
+          // already finished
+        }
+        this.activeNpcBumpVoice = null;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      // Tiny subtle rate variance (+/- 1.5%) keeps repeated lines sounding organic without altering voice quality
+      src.playbackRate.value = 0.985 + Math.random() * 0.03;
+      const g = this.ctx.createGain();
+      g.gain.value = 1.05;
+      src.connect(g).connect(this.sfxBus);
+      src.onended = () => {
+        if (this.activeNpcBumpVoice === src) this.activeNpcBumpVoice = null;
+      };
+      this.activeNpcBumpVoice = src;
+      src.start(this.ctx.currentTime + 0.03);
+    };
+
+    const cached = this.npcBumpVoiceBuffers.get(key);
+    if (cached) {
+      trigger(cached);
+    } else {
+      void this.loadNpcBumpVoice(ctx, key).then(trigger);
+    }
   }
 
   /** Short low-passed noise burst for collisions and car doors */

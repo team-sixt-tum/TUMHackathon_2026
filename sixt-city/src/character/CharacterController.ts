@@ -78,6 +78,8 @@ export class CharacterController {
   private animPhase = 0;
   private horizontalSpeed = 0;
   private isSprinting = false;
+  private desiredVelX = 0;
+  private desiredVelZ = 0;
 
   private readonly prevPos = new THREE.Vector3();
   private readonly currPos = new THREE.Vector3();
@@ -553,6 +555,8 @@ export class CharacterController {
     } else if (!active) {
       this.horizontalSpeed = 0;
       this.isSprinting = false;
+      this.desiredVelX = 0;
+      this.desiredVelZ = 0;
     }
   }
 
@@ -621,6 +625,8 @@ export class CharacterController {
     const desiredDx = dirX * targetSpeed * dt;
     const desiredDy = this.verticalVelocity * dt;
     const desiredDz = dirZ * targetSpeed * dt;
+    this.desiredVelX = dirX * targetSpeed;
+    this.desiredVelZ = dirZ * targetSpeed;
 
     this.controller.computeColliderMovement(
       this.collider,
@@ -1128,6 +1134,11 @@ export class CharacterController {
 
   public getIsSprinting(): boolean {
     return this.isSprinting;
+  }
+
+  /** Player's intended horizontal velocity (m/s) from WASD/Shift, even when blocked by a solid NPC collider */
+  public getDesiredVelocity(): { x: number; z: number } {
+    return { x: this.desiredVelX, z: this.desiredVelZ };
   }
 
   public dispose(): void {

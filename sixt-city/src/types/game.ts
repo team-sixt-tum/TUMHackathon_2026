@@ -193,6 +193,12 @@ export interface HudToast {
   text: string;
 }
 
+export interface HudNpcSpeech {
+  id: number;
+  speaker: 'POLIZEI' | 'PEDESTRIAN';
+  text: string;
+}
+
 export interface HudSnapshot {
   ready: boolean;
   mode: ControlMode;
@@ -206,6 +212,8 @@ export interface HudSnapshot {
   isSprinting: boolean;
   /** Short notification (rescue, hints); id changes for every new toast */
   toast: HudToast | null;
+  /** Live GTA-style bark when the player bumps into an NPC or police officer */
+  npcSpeech?: HudNpcSpeech | null;
   /** Black screen fade during roadside rescue */
   fade: boolean;
   /** active car totalled: wasted screen, Enter = SIXT Insurance */

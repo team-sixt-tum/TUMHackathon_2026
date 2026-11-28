@@ -10,7 +10,8 @@ import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
 import { StickerSystem } from '../stickers/StickerSystem';
-import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
+import { ControlMode, GraphicsQuality, HudNpcSpeech, HudSnapshot, HudToast } from '../types/game';
+import { getBumpLineIndex, NpcBumpEvent, PlayerMotionSnapshot } from '../npcs/npcBump';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
@@ -78,6 +79,9 @@ export class GameEngine {
   // Notifications & roadside rescue
   private toast: (HudToast & { expiresAt: number }) | null = null;
   private toastSeq = 0;
+  private npcSpeech: (HudNpcSpeech & { expiresAt: number }) | null = null;
+  private npcSpeechSeq = 0;
+  private lastBumpSpeechAt = -10;
   private fade = false;
   /** active car totalled: "wasted" screen until Enter (SIXT Insurance) */
   private wasted = false;
@@ -308,8 +312,27 @@ export class GameEngine {
       const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
       return car ? car.getPosition(policePlayerPos) : this.character.getPosition(policePlayerPos);
     };
+    const playerMotionPos = new THREE.Vector3();
+    const playerMotionSnapshot: PlayerMotionSnapshot = { x: 0, y: 0, z: 0, vx: 0, vz: 0, onFoot: false };
+    const getPlayerMotion = (): PlayerMotionSnapshot => {
+      const onFoot = this.mode === 'character' && !this.wasted && !this.pausedForMenu;
+      const pos = this.character.getPosition(playerMotionPos);
+      const vel = this.character.getDesiredVelocity();
+      playerMotionSnapshot.x = pos.x;
+      playerMotionSnapshot.y = pos.y;
+      playerMotionSnapshot.z = pos.z;
+      playerMotionSnapshot.vx = onFoot ? vel.x : 0;
+      playerMotionSnapshot.vz = onFoot ? vel.z : 0;
+      playerMotionSnapshot.onFoot = onFoot;
+      return playerMotionSnapshot;
+    };
+    const onNpcBump = (ev: NpcBumpEvent) => this.handleNpcBump(ev);
     this.police?.setPlayerSource(getPlayerPos);
+    this.police?.setPlayerMotionSource(getPlayerMotion);
+    this.police?.setOnBump(onNpcBump);
     this.npcs?.setPlayerSource(getPlayerPos);
+    this.npcs?.setPlayerMotionSource(getPlayerMotion);
+    this.npcs?.setOnBump(onNpcBump);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
     this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
     this.cabinLight.castShadow = false;
@@ -1006,6 +1029,7 @@ export class GameEngine {
       stickerWheelSelected: 0,
       stickerTargetLabel: null,
       upsell: null,
+      npcSpeech: null,
     };
   }
 
@@ -1781,6 +1805,29 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
+  /** Player bumped into a solid pedestrian or foot police officer */
+  private handleNpcBump(ev: NpcBumpEvent): void {
+    if (this.wasted || this.pausedForMenu || this.disposed) return;
+    this.audio.thud(1.3 + ev.strength * 0.8);
+    this.npcSpeech = {
+      id: ++this.npcSpeechSeq,
+      speaker: ev.speaker,
+      text: ev.line,
+      expiresAt: this.elapsedTime + 2.8,
+    };
+    this.publishHudSnapshot(true);
+
+    // Play pre-recorded ultra-realistic human voice clip (never talks over CARa or when muted)
+    if (
+      !this.audio.isMuted() &&
+      !this.caraCallActive &&
+      this.elapsedTime - this.lastBumpSpeechAt >= 0.75
+    ) {
+      this.lastBumpSpeechAt = this.elapsedTime;
+      this.audio.playNpcBumpVoice(ev.speaker, getBumpLineIndex(ev.line));
+    }
+  }
+
   private buildHudSnapshot(): HudSnapshot {
     const activeVehicle = this.vehicleManager.getActiveVehicle();
     let px = 0;
@@ -1860,6 +1907,10 @@ export class GameEngine {
       stickerWheelSelected: this.stickerWheelSelected,
       stickerTargetLabel: this.stickerTargetLabel,
       upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
+      npcSpeech:
+        this.npcSpeech && this.npcSpeech.expiresAt > this.elapsedTime
+          ? { id: this.npcSpeech.id, speaker: this.npcSpeech.speaker, text: this.npcSpeech.text }
+          : null,
     };
   }
 

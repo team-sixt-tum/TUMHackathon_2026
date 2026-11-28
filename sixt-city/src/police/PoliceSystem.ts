@@ -16,6 +16,13 @@ import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { BuiltVehicleVisuals } from '../vehicles/ProceduralVehicleBuilder';
 import { FootPatrol } from './FootPatrol';
+import {
+  NpcBumpEvent,
+  NpcBumpState,
+  NpcSolidCollider,
+  pickBumpLine,
+  PlayerMotionSnapshot,
+} from '../npcs/npcBump';
 import { OFFICER_MODELS, Officer, OfficerFactory } from './officers';
 import { Obstacle, PatrolDriver } from './PatrolDriver';
 import { applyPoliceLook } from './policeLivery';
@@ -87,6 +94,13 @@ interface Patrol {
   /** rigged seated officers inside the car (empty when the simple stand-ins are used) */
   crewOfficers: Officer[];
   standing: THREE.Object3D[];
+  standingMeta: Array<{
+    baseX: number;
+    baseZ: number;
+    yaw: number;
+    bump: NpcBumpState;
+    collider: NpcSolidCollider;
+  }>;
   prev: { x: number; z: number; yaw: number };
   curr: { x: number; z: number; yaw: number };
   pitch: number;
@@ -309,6 +323,10 @@ export class PoliceSystem {
         crew,
         crewOfficers,
         standing: [this.cloneOfficer(), this.cloneOfficer()],
+        standingMeta: [
+          { baseX: 0, baseZ: 0, yaw: 0, bump: new NpcBumpState(), collider: new NpcSolidCollider(this.physics, 0, -50, 0) },
+          { baseX: 0, baseZ: 0, yaw: 0, bump: new NpcBumpState(), collider: new NpcSolidCollider(this.physics, 0, -50, 0) },
+        ],
         prev: { x: pose.x, z: pose.z, yaw: pose.yaw },
         curr: { x: pose.x, z: pose.z, yaw: pose.yaw },
         pitch: 0,
@@ -318,9 +336,11 @@ export class PoliceSystem {
         batch: null,
         baking: null,
       };
-      for (const o of p.standing) {
-        o.visible = false;
-        this.scene.add(o);
+      for (let si = 0; si < p.standing.length; si++) {
+        p.standing[si].visible = false;
+        p.standing[si].rotation.order = 'YXZ';
+        p.standingMeta[si].collider.sync(0, -50, 0, false);
+        this.scene.add(p.standing[si]);
       }
       this.patrols.push(p);
       if (this.rng() < START_PARKED_SHARE) {
@@ -374,14 +394,34 @@ export class PoliceSystem {
   public update(dt: number): void {
     this.updateBaking();
     const player = this.playerPos();
+    const motion = this.playerMotion();
     for (const f of this.footPatrols) {
       const r0 = f.roots[0];
       const dist = player ? Math.hypot(r0.position.x - player.x, r0.position.z - player.z) : 0;
       const visible = dist < 210;
       for (const r of f.roots) r.visible = visible;
-      if (dist < 190) f.update(dt, player);
+      if (dist < 190) f.update(dt, player, motion, this.onBumpCallback ?? undefined);
     }
     for (const p of this.patrols) {
+      for (let si = 0; si < p.standing.length; si++) {
+        const o = p.standing[si];
+        const meta = p.standingMeta[si];
+        if (!o.visible) {
+          meta.collider.sync(0, -50, 0, false);
+          continue;
+        }
+        const res = meta.bump.step(dt, meta.baseX, meta.baseZ, 0, meta.yaw, motion);
+        o.position.set(res.x, res.dipY, res.z);
+        o.rotation.set(res.pitch, meta.yaw, res.roll);
+        meta.collider.sync(res.x, 0, res.z, true);
+        if (res.bumped && this.onBumpCallback) {
+          this.onBumpCallback({
+            speaker: 'POLIZEI',
+            line: pickBumpLine(this.rng),
+            strength: res.strength,
+          });
+        }
+      }
       if (!p.controller && !p.stolen && player) {
         const dist = Math.hypot(p.curr.x - player.x, p.curr.z - player.z);
         p.visuals.root.visible = dist < 260;
@@ -503,10 +543,25 @@ export class PoliceSystem {
     const spots: Array<[number, number]> = [[1.6, 1.85], [-0.9, 2.05]];
     p.standing.forEach((o, i) => {
       const [along, side] = spots[i];
-      o.position.set(pose.x + fx * along + rx * side, 0, pose.z + fz * along + rz * side);
+      const bx = pose.x + fx * along + rx * side;
+      const bz = pose.z + fz * along + rz * side;
+      const byaw = Math.atan2(-rx, -rz) + (i === 0 ? 0.5 : -0.4);
+      const meta = p.standingMeta[i];
+      meta.baseX = bx;
+      meta.baseZ = bz;
+      meta.yaw = byaw;
+      meta.bump.offsetX = 0;
+      meta.bump.offsetZ = 0;
+      meta.bump.velX = 0;
+      meta.bump.velZ = 0;
+      meta.bump.staggerTimer = 0;
+      meta.bump.leanTimer = 0;
+      o.rotation.order = 'YXZ';
+      o.position.set(bx, 0, bz);
       // face the car / the street
-      o.rotation.y = Math.atan2(-rx, -rz) + (i === 0 ? 0.5 : -0.4);
+      o.rotation.set(0, byaw, 0);
       o.visible = true;
+      meta.collider.sync(bx, 0, bz, true);
     });
   }
 
@@ -607,7 +662,10 @@ export class PoliceSystem {
     p.controller = null;
     p.parkPose = null;
     p.crew.visible = true;
-    for (const o of p.standing) o.visible = false;
+    for (let si = 0; si < p.standing.length; si++) {
+      p.standing[si].visible = false;
+      p.standingMeta[si].collider.sync(0, -50, 0, false);
+    }
     p.driver.resume();
     this.createKinematicBody(p);
     p.timer = this.randomIn(PULL_OVER_INTERVAL);
@@ -620,10 +678,20 @@ export class PoliceSystem {
   }
 
   private playerPos: () => THREE.Vector3 | null = () => null;
+  private playerMotion: () => PlayerMotionSnapshot | null = () => null;
+  private onBumpCallback: ((ev: NpcBumpEvent) => void) | null = null;
   private extraPedestrians: () => Array<{ x: number; z: number }> = () => [];
 
   public setPlayerSource(fn: () => THREE.Vector3 | null): void {
     this.playerPos = fn;
+  }
+
+  public setPlayerMotionSource(fn: () => PlayerMotionSnapshot | null): void {
+    this.playerMotion = fn;
+  }
+
+  public setOnBump(fn: (ev: NpcBumpEvent) => void): void {
+    this.onBumpCallback = fn;
   }
 
   public setExtraPedestriansSource(fn: () => Array<{ x: number; z: number }>): void {
@@ -780,6 +848,7 @@ export class PoliceSystem {
       }
       this.scene.remove(p.visuals.root);
       for (const o of p.standing) this.scene.remove(o);
+      for (const m of p.standingMeta) m.collider.dispose();
     }
     this.patrols.length = 0;
     for (const f of this.footPatrols) {
