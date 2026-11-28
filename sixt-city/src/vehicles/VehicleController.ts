@@ -122,6 +122,13 @@ export class VehicleController {
           COLLISION_GROUP_VEHICLE,
           COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PLAYER | COLLISION_GROUP_PROP
         )
+      )
+      // Exclude player from solver forces so the character can collide with cars without moving them
+      .setSolverGroups(
+        makeCollisionGroups(
+          COLLISION_GROUP_VEHICLE,
+          COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PROP
+        )
       );
     this.chassisCollider = physics.world.createCollider(colliderDesc, this.chassisBody);
 

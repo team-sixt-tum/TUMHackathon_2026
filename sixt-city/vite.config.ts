@@ -651,8 +651,92 @@ function sharedParentModelsPlugin(): Plugin {
   };
 }
 
+/** Voice of the intro cutscene: OpenAI Realtime model + one of its preset voices */
+const INTRO_REALTIME_MODEL = 'gpt-realtime-2.1';
+const INTRO_REALTIME_VOICE = 'ash';
+
+function readOpenAiKey(): string | null {
+  if (process.env.OPENAI_KEY) return process.env.OPENAI_KEY;
+  for (const envPath of [path.resolve(__dirname, '../.env'), path.resolve(__dirname, '.env')]) {
+    if (!fs.existsSync(envPath)) continue;
+    const match = fs.readFileSync(envPath, 'utf8').match(/^\s*OPENAI(?:_API)?_KEY\s*=\s*["']?([^"'\r\n]+)/im);
+    if (match) return match[1].trim();
+  }
+  return null;
+}
+
+/**
+ * POST /api/intro/realtime-session mints a short-lived OpenAI Realtime client secret,
+ * so the browser can open its WebRTC call without ever seeing the real API key.
+ */
+function introRealtimePlugin(): Plugin {
+  const handle = async (
+    req: import('node:http').IncomingMessage,
+    res: import('node:http').ServerResponse,
+    next: () => void
+  ) => {
+    if (req.url?.split('?')[0] !== '/api/intro/realtime-session') {
+      next();
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'POST') {
+      res.statusCode = 405;
+      res.end(JSON.stringify({ error: 'Use POST' }));
+      return;
+    }
+    const key = readOpenAiKey();
+    if (!key) {
+      res.statusCode = 503;
+      res.end(JSON.stringify({ error: 'OPENAI_KEY missing in .env' }));
+      return;
+    }
+    try {
+      const upstream = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session: {
+            type: 'realtime',
+            model: INTRO_REALTIME_MODEL,
+            audio: {
+              output: { voice: INTRO_REALTIME_VOICE, speed: 1.0 },
+              input: {
+                transcription: { model: 'gpt-4o-mini-transcribe' },
+                // push-to-talk: the client commits the audio buffer itself
+                turn_detection: null,
+              },
+            },
+          },
+        }),
+      });
+      const json = (await upstream.json()) as { value?: string; error?: { message?: string } };
+      if (!upstream.ok || !json.value) {
+        res.statusCode = 502;
+        res.end(JSON.stringify({ error: json.error?.message ?? `OpenAI HTTP ${upstream.status}` }));
+        return;
+      }
+      res.statusCode = 200;
+      res.end(JSON.stringify({ clientSecret: json.value, model: INTRO_REALTIME_MODEL }));
+    } catch (err) {
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'OpenAI request failed' }));
+    }
+  };
+  return {
+    name: 'intro-realtime-session',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => void handle(req, res, next));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => void handle(req, res, next));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), sharedParentModelsPlugin(), sixtMcpProxyPlugin()],
+  plugins: [react(), sharedParentModelsPlugin(), sixtMcpProxyPlugin(), introRealtimePlugin()],
   server: {
     port: 5173,
     host: true,

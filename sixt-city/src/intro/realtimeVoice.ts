@@ -1,0 +1,250 @@
+/**
+ * Thin WebRTC client for the OpenAI Realtime API ("ChatGPT live" voice).
+ * The API key stays on the dev server: /api/intro/realtime-session hands out a
+ * short-lived client secret that is only good for one call.
+ */
+
+export interface RealtimeTool {
+  type: 'function';
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface RealtimeVoiceHandlers {
+  /** streamed transcript of what the character is saying */
+  onAssistantDelta: (delta: string) => void;
+  onAssistantDone: () => void;
+  /** transcript of what the player said into the mic */
+  onUserTranscript: (text: string) => void;
+  /** return value is sent back to the model as the tool result */
+  onToolCall: (name: string, args: Record<string, unknown>) => unknown | Promise<unknown>;
+  onSpeakingChange: (speaking: boolean) => void;
+}
+
+interface ServerEvent {
+  type: string;
+  delta?: string;
+  transcript?: string;
+  error?: { message?: string };
+  response?: {
+    output?: Array<{ type?: string; name?: string; call_id?: string; arguments?: string }>;
+  };
+}
+
+export class RealtimeVoice {
+  private pc: RTCPeerConnection | null = null;
+  private channel: RTCDataChannel | null = null;
+  private micTrack: MediaStreamTrack | null = null;
+  private readonly audioEl: HTMLAudioElement;
+  private audioCtx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private levelBuf: Uint8Array<ArrayBuffer> | null = null;
+  private responding = false;
+  private closed = false;
+
+  constructor(private readonly handlers: RealtimeVoiceHandlers) {
+    this.audioEl = document.createElement('audio');
+    this.audioEl.autoplay = true;
+  }
+
+  /** fires when the player has granted microphone access */
+  public onMicReady: (() => void) | null = null;
+
+  public get hasMic(): boolean {
+    return this.micTrack !== null;
+  }
+
+  public async connect(opts: { instructions: string; tools: RealtimeTool[]; opener: string }): Promise<void> {
+    const tokenRes = await fetch('/api/intro/realtime-session', { method: 'POST' });
+    const token = (await tokenRes.json()) as { clientSecret?: string; model?: string; error?: string };
+    if (!tokenRes.ok || !token.clientSecret) {
+      throw new Error(token.error ?? `Realtime session failed (HTTP ${tokenRes.status})`);
+    }
+    if (this.closed) return;
+
+    const pc = new RTCPeerConnection();
+    this.pc = pc;
+
+    pc.ontrack = (e) => {
+      const stream = e.streams[0];
+      this.audioEl.srcObject = stream;
+      void this.audioEl.play().catch(() => undefined);
+      try {
+        this.audioCtx = new AudioContext();
+        const src = this.audioCtx.createMediaStreamSource(stream);
+        this.analyser = this.audioCtx.createAnalyser();
+        this.analyser.fftSize = 256;
+        this.levelBuf = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
+        src.connect(this.analyser);
+      } catch {
+        // level meter is cosmetic
+      }
+    };
+
+    // The call starts right away; the mic joins once (and if) the player allows it.
+    // Without it the player answers by tapping the on-screen choices.
+    const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
+    void navigator.mediaDevices
+      ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      .then(async (mic) => {
+        const track = mic.getAudioTracks()[0];
+        if (!track || this.closed) {
+          track?.stop();
+          return;
+        }
+        track.enabled = false;
+        await transceiver.sender.replaceTrack(track);
+        this.micTrack = track;
+        this.onMicReady?.();
+      })
+      .catch(() => undefined);
+
+    const channel = pc.createDataChannel('oai-events');
+    this.channel = channel;
+    channel.onmessage = (e) => this.handleEvent(JSON.parse(String(e.data)) as ServerEvent);
+    const opened = new Promise<void>((resolve, reject) => {
+      channel.onopen = () => resolve();
+      channel.onerror = () => reject(new Error('Realtime data channel failed'));
+      window.setTimeout(() => reject(new Error('Realtime connection timed out')), 12000);
+    });
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const sdpRes = await fetch(`https://api.openai.com/v1/realtime/calls?model=${token.model ?? 'gpt-realtime'}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token.clientSecret}`, 'Content-Type': 'application/sdp' },
+      body: offer.sdp,
+    });
+    if (!sdpRes.ok) throw new Error(`Realtime call rejected (HTTP ${sdpRes.status})`);
+    await pc.setRemoteDescription({ type: 'answer', sdp: await sdpRes.text() });
+    await opened;
+    if (this.closed) return;
+
+    this.send({
+      type: 'session.update',
+      session: { type: 'realtime', instructions: opts.instructions, tools: opts.tools, tool_choice: 'auto' },
+    });
+    this.sendUserText(opts.opener);
+  }
+
+  private send(event: Record<string, unknown>): void {
+    if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(event));
+  }
+
+  private handleEvent(ev: ServerEvent): void {
+    switch (ev.type) {
+      case 'response.created':
+        this.responding = true;
+        break;
+      case 'response.output_audio_transcript.delta':
+      case 'response.audio_transcript.delta':
+        if (ev.delta) this.handlers.onAssistantDelta(ev.delta);
+        break;
+      case 'response.output_audio_transcript.done':
+      case 'response.audio_transcript.done':
+        this.handlers.onAssistantDone();
+        break;
+      case 'output_audio_buffer.started':
+        this.handlers.onSpeakingChange(true);
+        break;
+      case 'output_audio_buffer.stopped':
+      case 'output_audio_buffer.cleared':
+        this.handlers.onSpeakingChange(false);
+        break;
+      case 'conversation.item.input_audio_transcription.completed':
+        if (ev.transcript?.trim()) this.handlers.onUserTranscript(ev.transcript.trim());
+        break;
+      case 'response.done': {
+        this.responding = false;
+        const calls = (ev.response?.output ?? []).filter((o) => o.type === 'function_call');
+        if (calls.length > 0) void this.runToolCalls(calls);
+        break;
+      }
+      case 'error':
+        console.warn('[intro voice]', ev.error?.message);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private async runToolCalls(calls: Array<{ name?: string; call_id?: string; arguments?: string }>): Promise<void> {
+    for (const call of calls) {
+      let args: Record<string, unknown> = {};
+      try {
+        args = JSON.parse(call.arguments || '{}') as Record<string, unknown>;
+      } catch {
+        // model sent malformed JSON: treat as an empty call
+      }
+      let result: unknown;
+      try {
+        result = await this.handlers.onToolCall(call.name ?? '', args);
+      } catch (err) {
+        result = { ok: false, error: err instanceof Error ? err.message : 'tool failed' };
+      }
+      this.send({
+        type: 'conversation.item.create',
+        item: { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result ?? {}) },
+      });
+    }
+    if (!this.closed) this.send({ type: 'response.create' });
+  }
+
+  private interrupt(): void {
+    if (this.responding) this.send({ type: 'response.cancel' });
+    this.send({ type: 'output_audio_buffer.clear' });
+  }
+
+  /** Something the player did or typed; the character answers out loud */
+  public sendUserText(text: string): void {
+    this.interrupt();
+    this.send({
+      type: 'conversation.item.create',
+      item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
+    });
+    this.send({ type: 'response.create' });
+  }
+
+  /** Push-to-talk: open the mic */
+  public startTalking(): boolean {
+    if (!this.micTrack || this.channel?.readyState !== 'open') return false;
+    this.interrupt();
+    this.send({ type: 'input_audio_buffer.clear' });
+    this.micTrack.enabled = true;
+    return true;
+  }
+
+  /** Push-to-talk: close the mic and let the character answer */
+  public stopTalking(): void {
+    if (!this.micTrack || !this.micTrack.enabled) return;
+    this.micTrack.enabled = false;
+    this.send({ type: 'input_audio_buffer.commit' });
+    this.send({ type: 'response.create' });
+  }
+
+  /** 0..1 loudness of the character's voice right now */
+  public getLevel(): number {
+    if (!this.analyser || !this.levelBuf) return 0;
+    this.analyser.getByteTimeDomainData(this.levelBuf);
+    let sum = 0;
+    for (let i = 0; i < this.levelBuf.length; i++) {
+      const v = (this.levelBuf[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.min(1, Math.sqrt(sum / this.levelBuf.length) * 4);
+  }
+
+  public close(): void {
+    this.closed = true;
+    this.micTrack?.stop();
+    this.micTrack = null;
+    this.channel?.close();
+    this.pc?.close();
+    this.pc = null;
+    this.audioEl.srcObject = null;
+    void this.audioCtx?.close().catch(() => undefined);
+    this.audioCtx = null;
+    this.analyser = null;
+  }
+}
