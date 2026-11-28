@@ -6894,3 +6894,7 @@ body,
   font-size: 11px;
   color: #fff;
 }
+
+/* real SIXT logo (black wordmark + orange) in Cara's call avatar */
+.cara-avatar { background: #fff; }
+.cara-avatar img { width: 78%; height: auto; display: block; }

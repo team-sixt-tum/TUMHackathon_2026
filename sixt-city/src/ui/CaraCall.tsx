@@ -890,7 +890,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
 
         <div className="cara-id">
           <div className="cara-avatar" aria-label="SIXT">
-            <span>SIXT</span>
+            <img src="/branding/sixt-logo.svg" alt="SIXT" draggable={false} />
           </div>
           <b>{CALLER_NAME}</b>
           <span className="cara-role">SIXT CONCIERGE</span>
