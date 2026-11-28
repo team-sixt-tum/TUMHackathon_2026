@@ -116,6 +116,11 @@ export class GameEngine {
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
       getLastImpact: () => this.lastImpact,
+      enterVehicleById: (id: string) => this.debugEnterVehicleById(id),
+      getWheelPivotRotationX: () => {
+        const v = this.vehicleManager.getActiveVehicle();
+        return v ? v.visuals.wheelNodes.map((n) => +n.rotation.x.toFixed(3)) : null;
+      },
       teleportVehicle: (x: number, y: number, z: number, yaw = 0) =>
         this.vehicleManager.getActiveVehicle()?.teleportTo(x, y, z, yaw),
     };
@@ -215,14 +220,7 @@ export class GameEngine {
       const charPos = this.character.getPosition(this.tempPlayerPos);
       const nearest = this.vehicleManager.findNearestInteractable(charPos);
       if (nearest) {
-        this.character.setActive(false);
-        this.vehicleManager.enterVehicle(nearest.controller);
-        this.audio.thud(2.2);
-        this.rememberSafeSpot(nearest.controller, true);
-        this.flipTimer = 0;
-        this.mode = 'vehicle';
-        this.cameraController.onModeChanged('vehicle', nearest.controller);
-        this.publishHudSnapshot(true);
+        this.enterVehicle(nearest.controller);
         return true;
       }
       return false;
@@ -241,6 +239,26 @@ export class GameEngine {
       this.publishHudSnapshot(true);
       return true;
     }
+  }
+
+  private enterVehicle(vehicle: VehicleController): void {
+    this.character.setActive(false);
+    this.vehicleManager.enterVehicle(vehicle);
+    this.audio.thud(2.2);
+    this.rememberSafeSpot(vehicle, true);
+    this.flipTimer = 0;
+    this.mode = 'vehicle';
+    this.cameraController.onModeChanged('vehicle', vehicle);
+    this.publishHudSnapshot(true);
+  }
+
+  /** Debug/tests: jump straight into a specific fleet car */
+  private debugEnterVehicleById(id: string): boolean {
+    const vehicle = this.vehicleManager.vehicles.find((v) => v.config.id === id);
+    if (!vehicle) return false;
+    if (this.mode === 'vehicle') this.tryToggleVehicle();
+    this.enterVehicle(vehicle);
+    return true;
   }
 
   public setPausedForMenu(paused: boolean): void {

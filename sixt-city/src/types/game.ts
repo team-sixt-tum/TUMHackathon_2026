@@ -2,7 +2,7 @@ export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type ControlMode = 'character' | 'vehicle';
 
-export type CameraPerspective = 'chase' | 'cockpit' | 'hood';
+export type CameraPerspective = 'chase' | 'cockpit';
 
 export type VehicleCategory = 'Sports' | 'Coupe' | 'Luxury SUV' | 'SUV' | 'Compact';
 

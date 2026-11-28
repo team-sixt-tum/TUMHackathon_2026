@@ -42,7 +42,7 @@ npm run preview
 | `S` / `Down` | Brake / Reverse |
 | `A` `D` / `Left` `Right` | Steer (speed-sensitive) |
 | `Space` | Handbrake & controlled drifting |
-| `C` | Switch camera perspective (Chase / Hood) |
+| `C` | Switch camera perspective (Chase / Cockpit) |
 | `R` | Reset vehicle upright |
 | `E` | Exit vehicle safely |
 | `B` | Open "Book this car" overlay |
@@ -87,7 +87,7 @@ src/
 ├── character/
 │   └── CharacterController.ts    # Rapier KinematicCharacterController + animated resort avatar
 ├── camera/
-│   └── CameraController.ts       # Orbit, chase, hood views, speed FOV & collision avoidance
+│   └── CameraController.ts       # Orbit, chase & cockpit views, speed FOV & collision avoidance
 ├── booking/
 │   └── bookingService.ts         # Isolated mock SIXT booking calculator (ready for real API)
 └── ui/
