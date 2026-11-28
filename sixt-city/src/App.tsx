@@ -215,7 +215,10 @@ export const App: React.FC = () => {
 
   const handleIntroComplete = useCallback((trip: IntroTrip | null) => {
     if (trip) {
+      // The trip is the picked city's: its stations and prices. Its playable map plugs in here
+      // once it exists (trip.city.mapId); until then every city is driven in the default world.
       void sixtMcpStore.loadMunichOffers({
+        city: trip.city,
         pickupDate: trip.pickupDate,
         returnDate: trip.returnDate,
         locationId: trip.locationId,

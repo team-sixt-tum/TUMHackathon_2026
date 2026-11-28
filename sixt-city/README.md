@@ -50,6 +50,37 @@ headers, and the OpenAI key has to stay on the server.
 
 Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
 
+## Opening Call & City Choice
+
+PLAY starts the phone call with Rico. It plays at **Rastplatz SIXT**, a motorway lay-by that belongs to no
+city (`src/intro/IntroLocationSet.ts`, built in code): the player sits in a parked fleet car, the road runs
+on under a sign gantry with one blue destination sign per city and into a tunnel. Picking a city turns its
+sign SIXT orange and the camera cuts to it; when the call ends the camera dives under that sign into the
+tunnel. While the call runs the city map is hidden and the car is borrowed from its parking bay.
+
+The traffic driving past is the rental fleet itself (`src/intro/TrafficCarModel.ts`): every loaded fleet
+car except the one the player sits in, in three levels of detail by distance to the camera. Up close it
+is the car's own meshes (shared, no copy, cabin left out); from 30 m about a third of the triangles; from
+85 m about 7 %, merged to one mesh per material. `__SIXT_CITY__.getIntroTraffic()` lists each car with
+its current level and the triangle count per level.
+
+On the call the player sets four things, by voice or by tapping the phone: **city, pickup station, date,
+days**.
+
+- **Cities** are listed in `src/config/cities.ts`. That one list feeds the gantry signs, the CITY buttons,
+  what Rico offers, and the SIXT MCP station search. Add a city by adding an entry.
+- **Stations** come live from the SIXT MCP (`SuggestLocations`) per city: `loadCityStations()` in
+  `src/mcp/sixtMcpService.ts`. Rico gets them through his `set_city` tool, the phone shows them as buttons.
+  Any other place can still be typed or said (`find_station`).
+- **Offers** are then loaded for that city, station and dates (`sixtMcpStore.loadMunichOffers({ city, ... })`).
+- **Maps**: each city has a `mapId`. Only Munich has a map so far; a city with `mapId: null` gets its own
+  stations and prices but is driven in the Munich world. The hook for loading a city's map is
+  `handleIntroComplete` in `src/App.tsx` (`trip.city`).
+
+Dev aids (browser console, during the call): `__INTRO_SHOT__ = 3` holds a camera shot,
+`__SIXT_CITY__.introCity('berlin')` lights a sign, `__INTRO_SAY__('Berlin airport, tomorrow, a week')`
+sends a line to Rico as if spoken.
+
 ## Controls
 
 ### On Foot
@@ -92,6 +123,7 @@ The codebase separates 3D simulation, physics, procedural world generation, flee
 src/
 ├── types/game.ts                 # Shared domain types & HUD snapshot contracts
 ├── config/
+│   ├── cities.ts                 # Selectable cities: gantry signs, phone buttons, MCP station search
 │   ├── vehicleRegistry.ts        # Configurable SIXT fleet + GLB/glTF & physics profiles
 │   └── graphicsPresets.ts        # Low / Medium / High render presets
 ├── engine/
@@ -103,6 +135,11 @@ src/
 │   ├── GameMap.ts                # Map contract & minimap source
 │   ├── RoadRouter.ts             # A* routing over the road network
 │   └── munich/                   # OpenStreetMap-based Munich Altstadt map & landmarks
+├── intro/
+│   ├── IntroLocationSet.ts       # Rastplatz SIXT: lay-by, city sign gantry, tunnel (opening call set)
+│   ├── TrafficCarModel.ts        # Fleet cars as passing traffic, three distance-based detail levels
+│   ├── IntroCutsceneScene.ts     # Seated driver with phone, camera shots, city sign cut, tunnel exit
+│   └── realtimeVoice.ts          # WebRTC client for the live voice call
 ├── vehicles/
 │   ├── VehicleAssetLoader.ts     # GLB/glTF loader with automatic procedural fallback
 │   ├── ProceduralVehicleBuilder.ts # Clearcoat multi-part procedural cars (5 body styles)

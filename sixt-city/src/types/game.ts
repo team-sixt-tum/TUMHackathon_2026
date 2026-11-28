@@ -67,6 +67,8 @@ export interface VehiclePhysicsParams {
   redlineRpm?: number;
   /** Number of forward gears (5, 6, 7 or 8) matching real transmission */
   gearCount?: 5 | 6 | 7 | 8;
+  /** Suspension body roll & brake dive character (0.25 = flat track car, 1.8-2.3 = plush leaning SUV/van) */
+  bodyRollFactor?: number;
 }
 
 export interface VehicleSpecs {

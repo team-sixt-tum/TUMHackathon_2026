@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronRight, Clock, CornerDownLeft, MapPin, Mic, MicOff, SkipForward } from 'lucide-react';
+import { Calendar, ChevronRight, Clock, CornerDownLeft, MapPin, Mic, MicOff, Signpost, SkipForward } from 'lucide-react';
+import { CITIES, CityConfig, cityOfStationTitle, cleanStationTitle, findCity, getCity, getDefaultCity, stationShortTitle } from '../config/cities';
 import { GameEngine } from '../engine/GameEngine';
 import { RealtimeTool, RealtimeVoice } from '../intro/realtimeVoice';
-import { checkMcpTrip, McpTripProblem, searchMcpStations } from '../mcp/sixtMcpService';
+import { checkMcpTrip, getCachedCityStations, loadCityStations, McpTripProblem, searchMcpStations } from '../mcp/sixtMcpService';
 import { McpFleetState, McpStation } from '../types/mcp';
 import { SixtLogo } from './SixtLogo';
 
 export interface IntroTrip {
+  /** the city picked on the call: its stations and prices, and (once its map exists) its world */
+  city: CityConfig;
   locationId: string;
   station: McpStation;
   /** null = the car comes back where it was picked up */
@@ -24,9 +27,6 @@ interface IntroCutsceneProps {
 /** The caller: an original character, voiced by an OpenAI Realtime preset voice */
 const CALLER_NAME = 'RICO';
 
-const FALLBACK_STATIONS: McpStation[] = [
-  { locationId: 'BRANCH:11', title: 'Munich Airport', type: 'airport' },
-];
 const DAY_CHOICES = [1, 2, 3, 5, 7, 14];
 
 function isoLocal(d: Date): string {
@@ -44,9 +44,21 @@ function shortDate(iso: string): string {
   return new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-function shortTitle(title: string): string {
-  return title.replace(/^(Munich|München)\s+/i, '');
+interface Trip {
+  cityId: string | null;
+  locationId: string | null;
+  returnId: string | null;
+  pickupDate: string | null;
+  days: number | null;
 }
+
+type Missing = 'city' | 'where' | 'when' | 'how_long';
+
+const missingOf = (t: Trip): Missing[] =>
+  [!t.cityId && 'city', !t.locationId && 'where', !t.pickupDate && 'when', !t.days && 'how_long'].filter(Boolean) as Missing[];
+
+/** How a station is described to the caller */
+const stationLine = (s: McpStation) => `"${cleanStationTitle(s.title)}" (location_id ${s.locationId})`;
 
 /** Free-text place box: Enter sends the text to the SIXT MCP station search */
 const PlaceInput: React.FC<{
@@ -78,30 +90,34 @@ const PlaceInput: React.FC<{
   );
 };
 
-function buildInstructions(stations: McpStation[], today: string): string {
+function buildInstructions(today: string): string {
   const weekday = new Date(`${today}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+  const cityNames = CITIES.map((c) => c.name).join(', ');
   return [
-    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's fixer: the guy who always knows a guy and always has the keys. Gravel in the voice, fast mouth, big swagger, dry street humour, a bit impatient, secretly loyal. You are on a phone call with the player, who just dropped into a car in Munich.`,
+    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's fixer: the guy who always knows a guy and always has the keys. Gravel in the voice, fast mouth, big swagger, dry street humour, a bit impatient, secretly loyal. You are on a phone call with the player, who sits in a parked car on a motorway lay-by between cities. Over the road ahead of them hangs a sign gantry with one sign per city; the city they pick lights up orange.`,
     `Voice: low, raspy, clipped, at a normal speaking pace. Casual street talk, mild swearing like "damn" is fine. No filler, no small talk.`,
     `Your first line is exactly: "${SCRIPT.hello}"`,
     `After that first line, HARD LIMIT: every turn is at most 6 words. Never repeat back what the player chose. Never explain. No lists, no emojis, no stage directions. Never mention rules, limits, tools or formats. Speak English unless the player speaks another language, then switch to it.`,
     `Call tools silently: never announce that you are saving, checking or locking something in before a tool call.`,
-    `Your only job on this call is to learn three things so you can line up cars:`,
-    `1. WHERE they pick the car up. Nearby SIXT stations: ${stations.map((s) => `"${s.title}" (location_id ${s.locationId})`).join(', ')}. Do not list them unless asked. The player may name ANY other place instead (a town like Erding, an airport, another city): then call find_station with just the place name. One match: save it with set_trip. Several: name up to three and let them pick. None: say there is no SIXT there and ask for another place. Never invent a location_id.`,
-    `2. WHEN they pick it up. Today is ${weekday}, ${today}. Work out dates like "tomorrow" or "Friday" yourself. If they give a past date, roast them and ask again.`,
-    `3. HOW LONG they keep it, in whole days (1 to 30). Convert "a week" to 7, "the weekend" to 2, and so on.`,
-    `Your opener is open-ended so the player can give you all the trip info up front. After their reply, follow this order, skipping every step that is already answered: "Where?" -> "When?" -> "For how long?" -> wrap up. Ask for the first missing thing in those exact words, optionally after a one or two word acknowledgement ("Aight. Where?" / "Aight. When?" / "Cool. For how long?").`,
-    `The player may answer several things in ONE sentence, even all three at once ("airport, tomorrow, for a week"). Listen for all three in every answer. Put EVERY value you heard into a single set_trip call (after find_station first if the place is not in your list). Never ask for something the player already said. The tool result lists what is still missing: ask only for the first missing thing, or wrap up if nothing is missing. If they gave everything at once, go straight to the wrap-up without any further question.`,
+    `Your only job on this call is to learn four things so you can line up cars:`,
+    `1. WHICH CITY they want to drive in. On offer: ${cityNames}. Only these. If they name any other city, say it is not on the map yet and name two or three that are. The moment you know the city, call set_city: it lights that city's sign over the road and returns its SIXT stations with their location_id.`,
+    `2. WHERE in that city they pick the car up: one of the stations set_city returned. They are on the player's phone too, so do not list them unless asked, and then name at most three. Match loose answers like "airport", "main station" or "downtown" to that list yourself. If they do not care where, take the first station. The player may instead name a place that is not in the list (a suburb, a nearby town like Erding): call find_station with that place name. One match: save it with set_trip. Several: name up to three and let them pick. None: say there is no SIXT there and ask for another place. Never invent a location_id.`,
+    `3. WHEN they pick it up. Today is ${weekday}, ${today}. Work out dates like "tomorrow" or "Friday" yourself. If they give a past date, roast them and ask again.`,
+    `4. HOW LONG they keep it, in whole days (1 to 30). Convert "a week" to 7, "the weekend" to 2, and so on.`,
+    `Your opener is open-ended so the player can give you all the trip info up front. After their reply, follow this order, skipping every step that is already answered: "Which city?" -> "Where in <city>?" -> "When?" -> "For how long?" -> wrap up. Ask for the first missing thing in those exact words, optionally after a one or two word acknowledgement ("Aight. Which city?" / "Berlin. Where in Berlin?" / "Aight. When?" / "Cool. For how long?").`,
+    `The player may answer several things in ONE sentence, even all four at once ("Berlin airport, tomorrow, for a week"). Listen for all of them in every answer. The city comes first: call set_city and read the station list it returns, then put EVERY other value you heard into a single set_trip call (after find_station first if the place is not in that list). A station name that contains a city ("Hamburg airport") tells you the city too. Never ask for something the player already said. Each tool result lists what is still missing: ask only for the first missing thing, or wrap up if nothing is missing. If they gave everything at once, go straight to the wrap-up without any further question.`,
+    `If the player changes their mind about the city, call set_city again: the old station is dropped, so ask where in the new city.`,
     `The player answers by voice or by tapping choices on their phone; taps arrive as text in [brackets] and are already saved.`,
     `The car is returned where it was picked up. Do not ask about drop-off. Only if the player brings up a different drop-off place: find it with find_station and save it with set_trip return_location_id ("same" resets it).`,
-    `When all three are set: say at most four words like "Done. Go get it." and call start_mission in the same turn. Ask for nothing else: no name, no payment, no car type. If the player mentions a car type or model, ignore it and only save where, when and how long.`,
+    `When all four are set: say at most four words like "Done. Go get it." and call start_mission in the same turn. Ask for nothing else: no name, no payment, no car type. If the player mentions a car type or model, ignore it and only save city, where, when and how long.`,
   ].join('\n');
 }
 
 const SCRIPT = {
   hello: 'Sup bro, what do you want?',
-  still_there: 'You there? Where do you want it?',
-  where: 'Where?',
+  still_there: 'You there? Which city?',
+  city: 'Which city?',
+  where: 'Where exactly?',
   when: 'When?',
   days: 'For how long?',
   done: 'Done. Go get it.',
@@ -109,6 +125,18 @@ const SCRIPT = {
   return_closed: 'Drop-off closed. Change it.',
   unavailable: 'No cars. Change something.',
 };
+
+/** The caller's next line when the live voice is not available */
+function scriptedLine(t: Trip, blocked: McpTripProblem | null): string {
+  if (blocked) return SCRIPT[blocked];
+  const missing = missingOf(t)[0];
+  if (missing === 'city') return SCRIPT.city;
+  if (missing === 'where') {
+    const city = getCity(t.cityId);
+    return city ? `Where in ${city.name}?` : SCRIPT.where;
+  }
+  return missing === 'when' ? SCRIPT.when : missing === 'how_long' ? SCRIPT.days : SCRIPT.done;
+}
 
 const TRIP_CHECK_TIMEOUT_MS = 8000;
 /** silence (no tap, key or speech, Rico not talking) before he asks again */
@@ -133,9 +161,20 @@ const PROBLEM_NOTE: Record<McpTripProblem, string> = {
 };
 
 export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, onComplete }) => {
-  const stations = mcpFleet.stations.length > 0 ? mcpFleet.stations : FALLBACK_STATIONS;
   const today = useMemo(() => isoLocal(new Date()), []);
 
+  const [cityId, setCityId] = useState<string | null>(null);
+  /** SIXT stations per city, as the MCP returned them */
+  const [stationsByCity, setStationsByCity] = useState<Record<string, McpStation[]>>(() => {
+    const seed: Record<string, McpStation[]> = {};
+    for (const c of CITIES) {
+      const cached = getCachedCityStations(c.id);
+      if (cached) seed[c.id] = cached;
+    }
+    // the offers loaded at startup already brought their city's stations along
+    if (!seed[mcpFleet.cityId] && mcpFleet.stations.length > 0) seed[mcpFleet.cityId] = mcpFleet.stations;
+    return seed;
+  });
   const [locationId, setLocationId] = useState<string | null>(null);
   const [returnId, setReturnId] = useState<string | null>(null);
   /** stations found through the MCP search during this call */
@@ -152,20 +191,73 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
   const [seconds, setSeconds] = useState(0);
 
   const voiceRef = useRef<RealtimeVoice | null>(null);
-  const tripRef = useRef({ locationId, returnId, pickupDate, days });
-  tripRef.current = { locationId, returnId, pickupDate, days };
-  const stationsRef = useRef(stations);
-  stationsRef.current = stations;
+  const tripRef = useRef<Trip>({ cityId, locationId, returnId, pickupDate, days });
+  const stationsByCityRef = useRef(stationsByCity);
+  stationsByCityRef.current = stationsByCity;
   const knownRef = useRef(new Map<string, McpStation>());
-  for (const st of stations) if (!knownRef.current.has(st.locationId)) knownRef.current.set(st.locationId, st);
+  for (const list of Object.values(stationsByCity)) {
+    for (const st of list) if (!knownRef.current.has(st.locationId)) knownRef.current.set(st.locationId, st);
+  }
+
+  /** The city's stations from the SIXT MCP (cached after the first call) */
+  const ensureStations = useCallback(async (city: CityConfig): Promise<McpStation[]> => {
+    const list = await loadCityStations(city);
+    for (const st of list) knownRef.current.set(st.locationId, st);
+    stationsByCityRef.current = { ...stationsByCityRef.current, [city.id]: list };
+    setStationsByCity((prev) => (prev[city.id] === list ? prev : { ...prev, [city.id]: list }));
+    return list;
+  }, []);
+
+  // every city's stations are fetched up front, so its choices are there the moment it is picked
+  useEffect(() => {
+    for (const city of CITIES) void ensureStations(city);
+  }, [ensureStations]);
+
+  /** Which selectable city a station belongs to (null: somewhere else, e.g. a town nearby) */
+  const cityOfStation = useCallback((station: McpStation): CityConfig | null => {
+    for (const c of CITIES) {
+      if (stationsByCityRef.current[c.id]?.some((s) => s.locationId === station.locationId)) return c;
+    }
+    return cityOfStationTitle(station.title);
+  }, []);
+
+  /** Apply a change to the trip; returns the trip as it stands afterwards */
+  const commit = useCallback(
+    (patch: Partial<Trip>): Trip => {
+      const prev = tripRef.current;
+      const next: Trip = { ...prev, ...patch };
+      // a station brings its city along: "Berlin Tempelhof" moves the whole trip to Berlin
+      if (patch.locationId) {
+        const station = knownRef.current.get(patch.locationId);
+        const owner = station ? cityOfStation(station) : null;
+        if (owner) next.cityId = owner.id;
+      }
+      if (next.cityId !== prev.cityId) {
+        // a new city: the station picked in the old one is gone
+        if (!patch.locationId) next.locationId = null;
+        if (patch.returnId === undefined) next.returnId = null;
+      }
+      tripRef.current = next;
+      setCityId(next.cityId);
+      setLocationId(next.locationId);
+      setReturnId(next.returnId);
+      setPickupDate(next.pickupDate);
+      setDays(next.days);
+      if (next.cityId !== prev.cityId) {
+        engine?.setIntroCity(next.cityId);
+        const city = getCity(next.cityId);
+        if (city) void ensureStations(city);
+      }
+      return next;
+    },
+    [engine, cityOfStation, ensureStations]
+  );
 
   // ---- is this exact trip bookable? asked of the MCP as soon as where/when/how long are all set
   const [problem, setProblem] = useState<McpTripProblem | null>(null);
   const [checking, setChecking] = useState(false);
   const problemRef = useRef<McpTripProblem | null>(null);
   const checkSeq = useRef(0);
-  type Trip = { locationId: string | null; returnId: string | null; pickupDate: string | null; days: number | null };
-
   const verify = useCallback(async (t: Trip): Promise<McpTripProblem | null> => {
     const seq = ++checkSeq.current;
     if (!t.locationId || !t.pickupDate || !t.days) {
@@ -258,13 +350,18 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       if (finishedRef.current) return;
       finishedRef.current = true;
       const t = tripRef.current;
-      const trip =
-        useTrip && (t.locationId || t.pickupDate || t.days)
+      const trip: IntroTrip | null =
+        useTrip && (t.cityId || t.locationId || t.pickupDate || t.days)
           ? (() => {
+              const city = getCity(t.cityId) ?? getDefaultCity();
               const pickup = t.pickupDate ?? addDays(today, 1);
-              const station = (t.locationId && knownRef.current.get(t.locationId)) || stationsRef.current[0];
+              const station =
+                (t.locationId && knownRef.current.get(t.locationId)) ||
+                stationsByCityRef.current[city.id]?.[0] ||
+                city.fallbackStations[0];
               const back = t.returnId && t.returnId !== station.locationId ? knownRef.current.get(t.returnId) ?? null : null;
               return {
+                city,
                 locationId: station.locationId,
                 station,
                 returnStation: back,
@@ -276,13 +373,12 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       setExiting(true);
       voiceRef.current?.close();
       voiceRef.current = null;
-      window.setTimeout(() => onComplete(trip), 650);
+      // closing shot: down the road, under the city's sign, into the tunnel; black by the end
+      engine?.startIntroExit();
+      window.setTimeout(() => onComplete(trip), engine ? engine.introExitSeconds * 1000 : 650);
     },
-    [onComplete, today]
+    [onComplete, today, engine]
   );
-
-  const missingOf = (t: { locationId: string | null; pickupDate: string | null; days: number | null }) =>
-    [!t.locationId && 'where', !t.pickupDate && 'when', !t.days && 'how_long'].filter(Boolean) as string[];
 
   // ---- 3D scene + live voice call
   useEffect(() => {
@@ -291,12 +387,24 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
     const tools: RealtimeTool[] = [
       {
         type: 'function',
+        name: 'set_city',
+        description:
+          'Save the city the player wants to drive in. Lights that city up on the motorway sign and returns its SIXT stations (title + location_id) from the SIXT system. Call it as soon as you know the city, and again if the player switches city.',
+        parameters: {
+          type: 'object',
+          properties: { city: { type: 'string', description: `One of: ${CITIES.map((c) => c.name).join(', ')}` } },
+          required: ['city'],
+          additionalProperties: false,
+        },
+      },
+      {
+        type: 'function',
         name: 'set_trip',
-        description: 'Save what the player just told you about their rental. Send every field they mentioned in one call (one, two or all three), and only fields that changed.',
+        description: 'Save what the player just told you about their rental, after the city is set. Send every field they mentioned in one call (one, two or all three), and only fields that changed.',
         parameters: {
           type: 'object',
           properties: {
-            location_id: { type: 'string', description: 'location_id of the pickup station' },
+            location_id: { type: 'string', description: 'location_id of the pickup station, from set_city or find_station' },
             return_location_id: {
               type: 'string',
               description: 'location_id of a different drop-off station, or "same" to return at the pickup station',
@@ -311,7 +419,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
         type: 'function',
         name: 'find_station',
         description:
-          'Search SIXT stations by place name (town, city, airport, district) when the player names a place that is not in your list. Returns matching stations, best match first.',
+          'Search SIXT stations by place name (town, airport, district) when the player names a place that is not in the station list of their city. Returns matching stations, best match first.',
         parameters: {
           type: 'object',
           properties: { query: { type: 'string', description: 'Place name only, e.g. "Erding"' } },
@@ -322,7 +430,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       {
         type: 'function',
         name: 'start_mission',
-        description: 'End the call and drop the player into the city. Only when where, when and how long are all set.',
+        description: 'End the call and drop the player into the city. Only when city, where, when and how long are all set.',
         parameters: { type: 'object', properties: {}, additionalProperties: false },
       },
     ];
@@ -344,69 +452,90 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
         setTalking(false);
         engine?.setIntroPlayerTalking(false);
         if (finishedRef.current) return;
-        const missing = missingOf(tripRef.current)[0];
         clearCallerText();
-        pushCallerText(
-          problemRef.current
-            ? SCRIPT[problemRef.current]
-            : missing === 'where' ? SCRIPT.where : missing === 'when' ? SCRIPT.when : missing === 'how_long' ? SCRIPT.days : SCRIPT.done,
-          true
-        );
+        pushCallerText(scriptedLine(tripRef.current, problemRef.current), true);
       },
       onToolCall: async (name, args) => {
+        if (name === 'set_city') {
+          const city = typeof args.city === 'string' ? findCity(args.city) : null;
+          if (!city) {
+            return {
+              ok: false,
+              note: `That city is not on the map yet. On offer: ${CITIES.map((c) => c.name).join(', ')}.`,
+              still_missing: missingOf(tripRef.current),
+            };
+          }
+          const after = commit({ cityId: city.id });
+          const list = await ensureStations(city);
+          void verify(tripRef.current);
+          return {
+            ok: true,
+            city: city.name,
+            stations: list.slice(0, 10).map((m) => ({ location_id: m.locationId, title: cleanStationTitle(m.title), type: m.type })),
+            note: 'The sign is lit and these stations are on the player\'s phone. Do not read them out unless asked.',
+            still_missing: missingOf(after.cityId === tripRef.current.cityId ? tripRef.current : after),
+          };
+        }
         if (name === 'find_station') {
           const query = typeof args.query === 'string' ? args.query : '';
           try {
             const matches = await lookUp(query);
             return {
               ok: matches.length > 0,
-              matches: matches.map((m) => ({ location_id: m.locationId, title: m.title, type: m.type })),
+              matches: matches.map((m) => ({
+                location_id: m.locationId,
+                title: cleanStationTitle(m.title),
+                type: m.type,
+                city: cityOfStation(m)?.name,
+              })),
               note: matches.length === 0 ? 'No SIXT station found for that place.' : undefined,
             };
           } catch {
-            return { ok: false, matches: [], note: 'Station search is down. Offer the nearby stations instead.' };
+            return { ok: false, matches: [], note: 'Station search is down. Offer the stations of the city instead.' };
           }
         }
-        const next = { ...tripRef.current };
         if (name === 'set_trip') {
           const errors: string[] = [];
+          const patch: Partial<Trip> = {};
           const resolve = (value: unknown): McpStation | null => {
             if (typeof value !== 'string') return null;
+            const wanted = value.trim().toLowerCase();
             const all = [...knownRef.current.values()];
-            return all.find((s) => s.locationId === value || s.title.toLowerCase() === value.toLowerCase()) ?? null;
+            return (
+              all.find((s) => s.locationId.toLowerCase() === wanted) ??
+              all.find((s) => s.title.toLowerCase() === wanted || cleanStationTitle(s.title).toLowerCase() === wanted) ??
+              null
+            );
           };
           if (typeof args.location_id === 'string') {
             const match = resolve(args.location_id);
-            if (match) next.locationId = match.locationId;
-            else errors.push('unknown location_id: use find_station first');
+            if (match) patch.locationId = match.locationId;
+            else errors.push('unknown location_id: use one from set_city, or find_station first');
           }
           if (typeof args.return_location_id === 'string') {
-            if (args.return_location_id.toLowerCase() === 'same') next.returnId = null;
+            if (args.return_location_id.toLowerCase() === 'same') patch.returnId = null;
             else {
               const match = resolve(args.return_location_id);
-              if (match) next.returnId = match.locationId;
+              if (match) patch.returnId = match.locationId;
               else errors.push('unknown return_location_id: use find_station first');
             }
           }
           if (typeof args.pickup_date === 'string') {
-            if (/^\d{4}-\d{2}-\d{2}$/.test(args.pickup_date) && args.pickup_date >= today) next.pickupDate = args.pickup_date;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(args.pickup_date) && args.pickup_date >= today) patch.pickupDate = args.pickup_date;
             else errors.push('pickup_date must be YYYY-MM-DD and not in the past');
           }
           if (typeof args.days === 'number') {
-            next.days = Math.max(1, Math.min(30, Math.round(args.days)));
+            patch.days = Math.max(1, Math.min(30, Math.round(args.days)));
           }
-          tripRef.current = next;
-          setLocationId(next.locationId);
-          setReturnId(next.returnId);
-          setPickupDate(next.pickupDate);
-          setDays(next.days);
-          const title = (id: string | null) => (id ? knownRef.current.get(id)?.title ?? id : null);
+          const next = commit(patch);
+          const title = (id: string | null) => (id ? cleanStationTitle(knownRef.current.get(id)?.title ?? id) : null);
           const blocked = await verify(next);
           return {
             ok: errors.length === 0 && !blocked,
             errors,
             problem: blocked ? PROBLEM_NOTE[blocked] : undefined,
             trip: {
+              city: getCity(next.cityId)?.name ?? null,
               pickup: title(next.locationId),
               drop_off: title(next.returnId) ?? 'same as pickup',
               pickup_date: next.pickupDate,
@@ -416,7 +545,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
           };
         }
         if (name === 'start_mission') {
-          const missing = missingOf(next);
+          const missing = missingOf(tripRef.current);
           if (missing.length > 0) return { ok: false, still_missing: missing };
           if (problemRef.current) return { ok: false, problem: PROBLEM_NOTE[problemRef.current] };
           pendingFinishRef.current = true;
@@ -428,11 +557,13 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
     });
     voiceRef.current = voice;
     voice.onMicReady = () => setHasMic(true);
+    // dev aid: `__INTRO_SAY__('Berlin airport, tomorrow, a week')` sends a line as if the player had said it
+    (window as unknown as { __INTRO_SAY__?: (text: string) => void }).__INTRO_SAY__ = (text) => voiceRef.current?.sendUserText(text);
 
     let cancelled = false;
     voice
       .connect({
-        instructions: buildInstructions(stationsRef.current, today),
+        instructions: buildInstructions(today),
         tools,
         opener: '[The player picks up the phone.]',
       })
@@ -479,16 +610,10 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
   }, [engine]);
 
   // ---- tapping a choice
-  const choose = useCallback(
-    (patch: { locationId?: string; returnId?: string | null; pickupDate?: string; days?: number }, label: string) => {
-      const next = { ...tripRef.current, ...patch };
-      tripRef.current = next;
-      if (patch.locationId !== undefined) setLocationId(patch.locationId);
-      if (patch.returnId !== undefined) setReturnId(patch.returnId);
-      if (patch.pickupDate !== undefined) setPickupDate(patch.pickupDate);
-      if (patch.days !== undefined) setDays(patch.days);
+  /** Tell the caller what was tapped (or, without live voice, show his next scripted line) */
+  const announce = useCallback(
+    (next: Trip, label: string, extra = '') => {
       const missing = missingOf(next);
-
       const say = (blocked: McpTripProblem | null) => {
         const voice = voiceRef.current;
         clearCallerText();
@@ -496,12 +621,11 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
           const status = blocked
             ? `Problem: ${PROBLEM_NOTE[blocked]}`
             : `Still missing: ${missing.length ? missing.join(', ') : 'nothing, wrap up the call'}.`;
-          voice.sendUserText(`[Player tapped on the phone: ${label}. Already saved, do not call set_trip for it. ${status}]`);
+          voice.sendUserText(
+            `[Player tapped on the phone: ${label}. Already saved, do not call set_city or set_trip for it. ${extra}${status}]`
+          );
         } else {
-          const line = blocked
-            ? SCRIPT[blocked]
-            : missing[0] === 'where' ? SCRIPT.where : missing[0] === 'when' ? SCRIPT.when : missing[0] === 'how_long' ? SCRIPT.days : SCRIPT.done;
-          pushCallerText(line, true);
+          pushCallerText(scriptedLine(next, blocked), true);
         }
       };
       // a complete trip is checked against SIXT before Rico confirms it
@@ -512,6 +636,28 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       }
     },
     [clearCallerText, pushCallerText, verify]
+  );
+
+  const choose = useCallback(
+    (patch: Partial<Trip>, label: string) => announce(commit(patch), label),
+    [announce, commit]
+  );
+
+  /** Tapping a city: its sign lights up at once, the caller hears about it with the station list */
+  const chooseCity = useCallback(
+    (city: CityConfig) => {
+      if (tripRef.current.cityId === city.id) return;
+      commit({ cityId: city.id });
+      void ensureStations(city).then((list) => {
+        if (finishedRef.current || tripRef.current.cityId !== city.id) return;
+        announce(
+          tripRef.current,
+          `city ${city.name}`,
+          `SIXT stations in ${city.name}: ${list.slice(0, 10).map(stationLine).join(', ')}. `
+        );
+      });
+    },
+    [announce, commit, ensureStations]
   );
 
   // ---- nobody answers: Rico asks again three times, then the game starts with defaults
@@ -551,11 +697,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
         );
       } else {
         pushCallerText(
-          problemRef.current
-            ? SCRIPT[problemRef.current]
-            : missing === 'where'
-              ? reminders === 1 && !tripRef.current.pickupDate && !tripRef.current.days ? SCRIPT.still_there : SCRIPT.where
-              : missing === 'when' ? SCRIPT.when : missing === 'how_long' ? SCRIPT.days : SCRIPT.done,
+          !problemRef.current && missing === 'city' && reminders === 1 ? SCRIPT.still_there : scriptedLine(tripRef.current, problemRef.current),
           true
         );
       }
@@ -575,7 +717,10 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       setSearching(purpose);
       setSearchMiss(null);
       try {
-        const [best] = await lookUp(query);
+        // "airport" typed under Berlin means Berlin's airport: the city goes into the search first
+        const city = getCity(tripRef.current.cityId);
+        const named = city && !findCity(query) && !query.toLowerCase().includes(city.name.toLowerCase());
+        const [best] = [...(named ? await lookUp(`${city.name} ${query}`) : []), ...(await lookUp(query))];
         if (!best) {
           setSearchMiss(purpose);
           voiceRef.current?.sendUserText(`[Player typed "${query}" as ${purpose} place: no SIXT station found. Tell them in one line and ask for another place.]`);
@@ -594,7 +739,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
   );
 
   // ---- keys: hold SPACE to talk, ENTER to go once the trip is set
-  const ready = Boolean(locationId && pickupDate && days) && !problem && !checking;
+  const ready = Boolean(cityId && locationId && pickupDate && days) && !problem && !checking;
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
@@ -628,7 +773,9 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
     };
   }, [ready, finish, clearCallerText, engine]);
 
-  const step = !locationId ? 0 : !pickupDate ? 1 : !days ? 2 : 3;
+  const step = !cityId ? 0 : !locationId ? 1 : !pickupDate ? 2 : !days ? 3 : 4;
+  const city = getCity(cityId);
+  const stations = city ? stationsByCity[city.id] : undefined;
   const whenChoices = useMemo(() => {
     const out = [
       { label: 'TODAY', date: today },
@@ -641,8 +788,8 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
   }, [today]);
   // default stations, plus whichever searched station is currently picked
   const pickupChips = useMemo(() => {
-    const base = stations.slice(0, 5);
-    const picked = locationId ? found.find((f) => f.locationId === locationId) : undefined;
+    const base = (stations ?? []).slice(0, 5);
+    const picked = locationId ? [...(stations ?? []), ...found].find((f) => f.locationId === locationId) : undefined;
     return picked && !base.some((b) => b.locationId === picked.locationId) ? [...base, picked] : base;
   }, [stations, found, locationId]);
   const returnStation = returnId && returnId !== locationId ? knownRef.current.get(returnId) ?? null : null;
@@ -659,6 +806,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       <div className="intro-title">
         <SixtLogo height={24} />
         <span className="intro-title-text">PROLOGUE · THE CALL</span>
+        <span className="intro-title-place">RASTPLATZ SIXT · {city ? `NEXT STOP ${city.signName.toUpperCase()}` : 'BETWEEN CITIES'}</span>
       </div>
 
       <button type="button" className="intro-skip" onClick={() => finish(false)}>
@@ -682,54 +830,79 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
           </div>
         </header>
 
-        <section className={`intro-q ${step === 0 ? 'active' : ''} ${locationId ? 'done' : ''}`}>
+        <section className={`intro-q ${step === 0 ? 'active' : ''} ${cityId ? 'done' : ''}`}>
           <h4>
-            <MapPin size={12} /> WHERE
+            <Signpost size={12} /> WHICH CITY
           </h4>
-          <div className="intro-chips">
-            {pickupChips.map((s) => (
+          <div className="intro-chips intro-cities">
+            {CITIES.map((c) => (
               <button
-                key={s.locationId}
+                key={c.id}
                 type="button"
-                className={`intro-chip ${locationId === s.locationId ? 'on' : ''}`}
-                onClick={() => choose({ locationId: s.locationId }, `pickup at ${s.title}`)}
+                className={`intro-chip intro-city ${cityId === c.id ? 'on' : ''}`}
+                onClick={() => chooseCity(c)}
               >
-                {shortTitle(s.title)}
+                {c.signName}
               </button>
             ))}
-            <PlaceInput
-              placeholder="OTHER PLACE…"
-              busy={searching === 'pickup'}
-              miss={searchMiss === 'pickup'}
-              onSubmit={(q) => void searchPlace('pickup', q)}
-            />
-          </div>
-          <div className="intro-return">
-            <span>
-              <CornerDownLeft size={11} /> DROP-OFF
-            </span>
-            <button
-              type="button"
-              className={`intro-chip ${!returnStation ? 'on' : ''}`}
-              onClick={() => returnStation && choose({ returnId: null }, 'drop-off at the pickup station again')}
-            >
-              SAME
-            </button>
-            {returnStation && (
-              <button type="button" className="intro-chip on">
-                {shortTitle(returnStation.title)}
-              </button>
-            )}
-            <PlaceInput
-              placeholder="ELSEWHERE…"
-              busy={searching === 'return'}
-              miss={searchMiss === 'return'}
-              onSubmit={(q) => void searchPlace('return', q)}
-            />
           </div>
         </section>
 
-        <section className={`intro-q ${step === 1 ? 'active' : ''} ${pickupDate ? 'done' : ''}`}>
+        <section className={`intro-q ${step === 1 ? 'active' : ''} ${locationId ? 'done' : ''} ${city ? '' : 'locked'}`}>
+          <h4>
+            <MapPin size={12} /> {city ? `WHERE IN ${city.signName.toUpperCase()}` : 'WHERE'}
+          </h4>
+          {!city ? (
+            <p className="intro-hint">SIXT stations show up once you pick a city.</p>
+          ) : (
+            <>
+              <div className="intro-chips">
+                {!stations && <span className="intro-hint intro-hint-load">ASKING SIXT FOR STATIONS…</span>}
+                {pickupChips.map((s) => (
+                  <button
+                    key={s.locationId}
+                    type="button"
+                    className={`intro-chip ${locationId === s.locationId ? 'on' : ''}`}
+                    onClick={() => choose({ locationId: s.locationId }, `pickup at ${cleanStationTitle(s.title)}`)}
+                  >
+                    {stationShortTitle(s.title, city)}
+                  </button>
+                ))}
+                <PlaceInput
+                  placeholder="OTHER PLACE…"
+                  busy={searching === 'pickup'}
+                  miss={searchMiss === 'pickup'}
+                  onSubmit={(q) => void searchPlace('pickup', q)}
+                />
+              </div>
+              <div className="intro-return">
+                <span>
+                  <CornerDownLeft size={11} /> DROP-OFF
+                </span>
+                <button
+                  type="button"
+                  className={`intro-chip ${!returnStation ? 'on' : ''}`}
+                  onClick={() => returnStation && choose({ returnId: null }, 'drop-off at the pickup station again')}
+                >
+                  SAME
+                </button>
+                {returnStation && (
+                  <button type="button" className="intro-chip on">
+                    {stationShortTitle(returnStation.title, cityOfStation(returnStation) === city ? city : null)}
+                  </button>
+                )}
+                <PlaceInput
+                  placeholder="ELSEWHERE…"
+                  busy={searching === 'return'}
+                  miss={searchMiss === 'return'}
+                  onSubmit={(q) => void searchPlace('return', q)}
+                />
+              </div>
+            </>
+          )}
+        </section>
+
+        <section className={`intro-q ${step === 2 ? 'active' : ''} ${pickupDate ? 'done' : ''}`}>
           <h4>
             <Calendar size={12} /> WHEN
           </h4>
@@ -756,7 +929,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
           </div>
         </section>
 
-        <section className={`intro-q ${step === 2 ? 'active' : ''} ${days ? 'done' : ''}`}>
+        <section className={`intro-q ${step === 3 ? 'active' : ''} ${days ? 'done' : ''}`}>
           <h4>
             <Clock size={12} /> HOW LONG
           </h4>

@@ -1,149 +1,217 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { SpawnPose } from '../GameMap';
-import { drawBavarianLozenges, drawWeissCityScript, refreshTextureOnFontReady } from './viceCityProps';
+import { BAZAR_ODEONSPLATZ } from './munichLandmarks';
 
 interface PopupOptions {
-  /** stand position on the pavement */
-  x: number;
-  z: number;
-  /** the stand's front faces this heading (towards the street) */
-  yaw: number;
-  /** unit direction of the street */
-  along: { x: number; z: number };
   /** parked fleet cars: marked bays */
   bays: SpawnPose[];
 }
 
 const SIXT_ORANGE = '#ff5f00';
+const LOGO_URL = '/sixt-logo.svg';
+const LOGO_ASPECT = 1000 / 410;
 
-function labelTexture(text: string): THREE.CanvasTexture {
+let logoImage: Promise<HTMLImageElement> | null = null;
+
+/** The SIXT logo asset (white wordmark, orange swoosh), rasterised large enough for signage */
+function loadSixtLogo(): Promise<HTMLImageElement> {
+  if (logoImage) return logoImage;
+  logoImage = fetch(LOGO_URL)
+    .then((r) => r.text())
+    .then(
+      (svg) =>
+        new Promise<HTMLImageElement>((resolve, reject) => {
+          // the asset has only a viewBox: give it a pixel size so every browser can draw it to a canvas
+          const sized = svg.replace('<svg', '<svg width="1000" height="410"');
+          const url = URL.createObjectURL(new Blob([sized], { type: 'image/svg+xml' }));
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            resolve(img);
+          };
+          img.onerror = reject;
+          img.src = url;
+        })
+    );
+  return logoImage;
+}
+
+/** Canvas texture that is painted once now and again as soon as the logo asset is loaded */
+function logoTexture(
+  w: number,
+  h: number,
+  paint: (ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null) => void
+): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 192;
+  c.width = w;
+  c.height = h;
   const ctx = c.getContext('2d')!;
-  const draw = () => {
-    ctx.fillStyle = SIXT_ORANGE;
-    ctx.fillRect(0, 0, c.width, c.height);
-    // Dark sleek bottom ribbon with crisp Bavarian blue-white lozenges flanking left & right
-    ctx.fillStyle = '#120b22';
-    ctx.fillRect(0, 118, c.width, 74);
-    drawBavarianLozenges(ctx, 0, 118, 78, 74, 24, 1);
-    drawBavarianLozenges(ctx, c.width - 78, 118, 78, 74, 24, 1);
-    ctx.fillStyle = '#2ef2ff';
-    ctx.fillRect(78, 118, 3, 74);
-    ctx.fillRect(c.width - 81, 118, 3, 74);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.font = '900 100px Inter, Arial Black, sans-serif';
-    ctx.fillText(text, c.width / 2, 92);
-    // "BLAU" + crisp glowing pink-white neon script "Weiß City"
-    ctx.font = '900 34px Anton, Impact, "Arial Black", sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#09060e';
-    ctx.strokeText('BLAU', 130, 155);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('BLAU', 130, 155);
-    drawWeissCityScript(ctx, 'Weiß City', 302, 154, 48, true);
-  };
-  draw();
+  paint(ctx, null);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  refreshTextureOnFontReady(`400 52px 'Mr Dafoe', 'Brush Script MT', cursive`, draw, t);
+  loadSixtLogo()
+    .then((logo) => {
+      paint(ctx, logo);
+      t.needsUpdate = true;
+    })
+    .catch(() => undefined);
   return t;
 }
 
+function drawLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null, cx: number, cy: number, width: number): void {
+  const h = width / LOGO_ASPECT;
+  if (logo) {
+    ctx.drawImage(logo, cx - width / 2, cy - h / 2, width, h);
+    return;
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${Math.round(h * 0.9)}px Inter, Arial Black, sans-serif`;
+  ctx.fillText('SIXT', cx, cy);
+}
+
+/** Black sign board with the logo, a thin orange frame around it */
+function signTexture(): THREE.CanvasTexture {
+  return logoTexture(1024, 448, (ctx, logo) => {
+    ctx.fillStyle = '#0b0b0d';
+    ctx.fillRect(0, 0, 1024, 448);
+    ctx.strokeStyle = SIXT_ORANGE;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(9, 9, 1006, 430);
+    drawLogo(ctx, logo, 512, 224, 820);
+  });
+}
+
+/** Orange flag with a black band carrying the logo */
+function flagTexture(): THREE.CanvasTexture {
+  return logoTexture(512, 320, (ctx, logo) => {
+    ctx.fillStyle = SIXT_ORANGE;
+    ctx.fillRect(0, 0, 512, 320);
+    ctx.fillStyle = '#0b0b0d';
+    ctx.fillRect(0, 62, 512, 196);
+    drawLogo(ctx, logo, 256, 160, 400);
+  });
+}
+
+interface WindFlag {
+  geo: THREE.PlaneGeometry;
+  w: number;
+  phase: number;
+}
+
+/** Cloth flag hanging from its left edge; the vertices are moved by `waveFlags` every frame */
+function createFlag(w: number, h: number, mat: THREE.Material, flags: WindFlag[]): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(w, h, 14, 6);
+  geo.translate(w / 2, 0, 0);
+  const mesh = new THREE.Mesh(geo, mat);
+  flags.push({ geo, w, phase: flags.length * 1.7 });
+  return mesh;
+}
+
+function waveFlags(flags: WindFlag[], t: number): void {
+  for (const f of flags) {
+    const pos = f.geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const k = x / f.w; // 0 at the pole, 1 at the fly end
+      const gust = 0.75 + 0.25 * Math.sin(t * 0.7 + f.phase);
+      const z =
+        k * gust * f.w * (0.16 * Math.sin(x * 4.2 - t * 6.2 + f.phase) + 0.07 * Math.sin(x * 9.0 - t * 9.5 + y * 2.4 + f.phase));
+      pos.setZ(i, z);
+    }
+    pos.needsUpdate = true;
+    f.geo.computeVertexNormals();
+  }
+}
+
 /**
- * SIXT pop-up rental stand on a city pavement: kiosk with illuminated sign, two flags,
- * and orange-marked parking bays around the parked fleet. Adds a collider for the kiosk.
+ * SIXT station at Odeonsplatz: the Bazargebäude itself carries the branding (a logo attic on
+ * its central pavilion, SIXT flags waving on the roof edge and on two masts by the passage),
+ * and the parked fleet stands in orange-marked bays. `userData.animated` are the objects that
+ * must stay out of a static bake, `userData.update` moves the flags.
  */
 export function buildSixtPopup(physics: PhysicsWorld, o: PopupOptions): THREE.Group {
   const g = new THREE.Group();
   g.name = 'SixtPopupStation';
 
   const orange = new THREE.MeshStandardMaterial({ color: SIXT_ORANGE, roughness: 0.45, metalness: 0.1 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#16181d', roughness: 0.6, metalness: 0.3 });
-  const white = new THREE.MeshStandardMaterial({ color: '#f4f4f2', roughness: 0.5 });
+  const wall = new THREE.MeshStandardMaterial({ color: '#f2e6c4', roughness: 0.78, metalness: 0.02 });
+  const trim = new THREE.MeshStandardMaterial({ color: '#faf6eb', roughness: 0.72, metalness: 0.02 });
+  const gold = new THREE.MeshStandardMaterial({ color: '#f4c542', roughness: 0.35, metalness: 0.7 });
 
-  // --- kiosk (local frame: +z = front towards the street)
-  const kiosk = new THREE.Group();
-  kiosk.position.set(o.x, 0, o.z);
-  kiosk.rotation.y = o.yaw;
-  g.add(kiosk);
+  // --- branding in the Bazargebäude's own frame (+z = its Odeonsplatz front)
+  const B = BAZAR_ODEONSPLATZ;
+  const brand = new THREE.Group();
+  brand.position.set(B.x, 0, B.z);
+  brand.rotation.y = B.yaw;
+  g.add(brand);
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.5, 2.2), dark);
-  body.position.y = 1.25;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  kiosk.add(body);
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, shadow = true): THREE.Mesh => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    brand.add(m);
+    return m;
+  };
+  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, shadow = true) =>
+    add(new THREE.BoxGeometry(w, h, d), mat, x, y, z, shadow);
 
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.12, 0.6), white);
-  counter.position.set(0, 1.05, 1.25);
-  counter.castShadow = true;
-  kiosk.add(counter);
+  const zF = B.centerFrontZ;
+  const roofY = B.centerEavesY;
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.18, 3.1), orange);
-  roof.position.set(0, 2.62, 0.3);
-  roof.castShadow = true;
-  kiosk.add(roof);
-
-  const signTex = labelTexture('SIXT');
-  const signMat = new THREE.MeshBasicMaterial({
-    map: signTex,
-    color: new THREE.Color('#cfd0d6'),
-  });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.28), signMat);
-  sign.position.set(0, 3.42, 1.0);
-  kiosk.add(sign);
-  const signBack = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.36, 0.12), orange);
-  signBack.position.set(0, 3.42, 0.93);
-  signBack.castShadow = true;
-  kiosk.add(signBack);
-  for (const sx of [-1.2, 1.2]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), dark);
-    post.position.set(sx, 2.75, 0.93);
-    kiosk.add(post);
+  // attic above the central pavilion's cornice with the big SIXT logo, facing the square
+  const atticW = 11.8;
+  const atticH = 4.8;
+  const zA = zF - 0.25;
+  box(atticW, atticH, 1.0, wall, 0, roofY + atticH / 2, zA);
+  box(atticW + 0.6, 0.3, 1.4, trim, 0, roofY + atticH + 0.15, zA);
+  for (const sx of [-1, 1]) {
+    box(0.5, atticH, 1.12, trim, sx * (atticW / 2 - 0.25), roofY + atticH / 2, zA, false);
+    // scroll-like shoulders stepping down to the eaves
+    box(1.6, atticH * 0.45, 0.8, wall, sx * (atticW / 2 + 0.8), roofY + atticH * 0.225, zA, false);
+    box(1.9, 0.22, 1.0, trim, sx * (atticW / 2 + 0.8), roofY + atticH * 0.45 + 0.11, zA, false);
   }
+  const logoW = atticW - 1.6;
+  const logoH = logoW * (448 / 1024);
+  const signMat = new THREE.MeshBasicMaterial({ map: signTexture(), color: new THREE.Color('#d6d7dc') });
+  add(new THREE.PlaneGeometry(logoW, logoH), signMat, 0, roofY + atticH / 2, zA + 0.56, false).name = 'SixtBazarLogo';
+  box(logoW + 0.2, logoH + 0.2, 0.1, orange, 0, roofY + atticH / 2, zA + 0.5, false);
 
-  // Subtle neon cyan & hot-pink accent trim rails along roof canopy & counter (no bloom blowout)
-  const neonCyan = new THREE.MeshStandardMaterial({ color: '#2ef2ff', emissive: '#18d8f0', emissiveIntensity: 0.85, roughness: 0.3 });
-  const neonPink = new THREE.MeshStandardMaterial({ color: '#ff48b0', emissive: '#ff2f9f', emissiveIntensity: 0.85, roughness: 0.3 });
-  const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.08, 3.2), neonCyan);
-  roofTrim.position.set(0, 2.52, 0.3);
-  kiosk.add(roofTrim);
-  const counterTrim = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.07, 0.08), neonPink);
-  counterTrim.position.set(0, 0.98, 1.54);
-  kiosk.add(counterTrim);
-
-  // window strip with warm sunset neon light
-  const glow = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.0, 0.9),
-    new THREE.MeshStandardMaterial({ color: '#ffd9e8', emissive: '#ff6ea8', emissiveIntensity: 1.05 })
-  );
-  glow.position.set(0, 1.65, 1.11);
-  kiosk.add(glow);
-
-  // --- flags left and right of the kiosk
-  const flagMat = new THREE.MeshStandardMaterial({ color: SIXT_ORANGE, side: THREE.DoubleSide, roughness: 0.7 });
-  for (const side of [-1, 1]) {
-    const flag = new THREE.Group();
-    flag.position.set(side * 3.1, 0, 0.6);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 4.2, 8), white);
-    pole.position.y = 2.1;
-    pole.castShadow = true;
-    flag.add(pole);
-    const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 2.2), flagMat);
-    banner.position.set(0.4, 2.85, 0);
-    banner.castShadow = true;
-    flag.add(banner);
-    kiosk.add(flag);
+  // --- SIXT flags in the wind
+  const flags: WindFlag[] = [];
+  const animated = new Set<THREE.Object3D>();
+  const flagMat = new THREE.MeshStandardMaterial({ map: flagTexture(), roughness: 0.75, side: THREE.DoubleSide });
+  const flagpole = (x: number, baseY: number, z: number, height: number, fw: number, fh: number) => {
+    add(new THREE.CylinderGeometry(0.05, 0.075, height, 8), trim, x, baseY + height / 2, z);
+    add(new THREE.SphereGeometry(0.13, 8, 6), gold, x, baseY + height + 0.1, z, false);
+    const flag = createFlag(fw, fh, flagMat, flags);
+    flag.position.set(x + 0.06, baseY + height - fh / 2 - 0.14, z);
+    flag.castShadow = true;
+    brand.add(flag);
+    animated.add(flag);
+  };
+  // along the pavilion's roof edge, either side of the attic
+  for (const x of [-15.9, -12.3, -8.7, 8.7, 12.3, 15.9]) {
+    box(0.55, 0.7, 0.55, trim, x, roofY + 0.35, zF, false);
+    flagpole(x, roofY + 0.7, zF, 4.6, 2.7, 1.65);
   }
-
-  // kiosk collider (rotated box)
-  physics.addStaticBox(o.x, 1.25, o.z, 1.8, 1.25, 1.2, 0.6, 0.05, o.yaw);
+  // two tall masts on the pavement, flanking the central Hofgarten passage
+  const cy = Math.cos(B.yaw);
+  const sy = Math.sin(B.yaw);
+  for (const x of [-7.33, 7.33]) {
+    const z = zF + 2.4;
+    box(0.6, 0.4, 0.6, trim, x, 0.2, z, false);
+    flagpole(x, 0.4, z, 10, 3.2, 2.0);
+    physics.addStaticBox(B.x + x * cy + z * sy, 1.2, B.z - x * sy + z * cy, 0.3, 1.2, 0.3, 0.6, 0.05, B.yaw);
+  }
+  g.userData.animated = animated;
+  g.userData.update = (t: number) => waveFlags(flags, t);
+  waveFlags(flags, 0);
 
   // --- orange bay markings around each parked car
   const lineMat = new THREE.MeshBasicMaterial({ color: SIXT_ORANGE, depthWrite: false });

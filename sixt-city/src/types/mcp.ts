@@ -142,6 +142,8 @@ export interface McpFleetState {
   status: McpFleetStatus;
   source: McpTransportSource;
   liveError: string | null;
+  /** selected city (config/cities.ts id) the stations and offers belong to */
+  cityId: string;
   cityQuery: string;
   station: McpStation | null;
   /** drop-off station when it differs from the pickup station */

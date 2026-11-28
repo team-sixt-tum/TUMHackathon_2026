@@ -2832,14 +2832,28 @@ function createWidePlaqueTex(text: string, bg: string, fg: string, border: strin
   return t;
 }
 
+/**
+ * Placement of the Bazargebäude and the front of its central pavilion (local +Z, towards
+ * Odeonsplatz), for things mounted on it such as the SIXT signage.
+ */
+export const BAZAR_ODEONSPLATZ = {
+  x: -171.0,
+  z: -275.75,
+  yaw: -1.8749,
+  /** local z of the central pavilion's front wall */
+  centerFrontZ: 10.0,
+  /** top of the central pavilion's roof cornice */
+  centerEavesY: 13.04,
+};
+
 function buildBazarOdeonsplatz(mats: Materials, physics: PhysicsWorld): THREE.Group {
   const g = new THREE.Group();
   g.name = 'BazargebaeudeOdeonsplatz';
   // Exact center & alignment of the 148m symmetrical 5-wing Klenze Bazargebäude
   // Local +Z faces WNW onto Odeonsplatz; local -Z faces ESE into the Hofgarten; +X = south (Café Tambosi)
-  const cx = -171.0;
-  const cz = -275.75;
-  const yaw = -1.8749;
+  const cx = BAZAR_ODEONSPLATZ.x;
+  const cz = BAZAR_ODEONSPLATZ.z;
+  const yaw = BAZAR_ODEONSPLATZ.yaw;
   g.position.set(cx, 0, cz);
   g.rotation.y = yaw;
 
@@ -3107,16 +3121,58 @@ function buildMunichStreetIcons(
     emissiveIntensity: 0.32,
     roughness: 0.35,
   });
+  const uBlueMat = new THREE.MeshStandardMaterial({
+    color: '#0056a4',
+    emissive: '#0c3b73',
+    emissiveIntensity: 0.2,
+    roughness: 0.38,
+  });
+  const uCubeMats = [uMat, uMat, uBlueMat, uBlueMat, uMat, uMat];
   const silverMat = new THREE.MeshStandardMaterial({ color: '#b7bec4', roughness: 0.38, metalness: 0.72 });
 
-  const ubahnStations: Array<{ x: number; z: number; name: string }> = [
-    { x: 10.5, z: -1028.0, name: 'Universität' },
-    { x: 56.5, z: -1126.0, name: 'Universität' },
-    { x: -246.0, z: -162.0, name: 'Odeonsplatz' },
-    { x: -206.0, z: -172.0, name: 'Odeonsplatz' },
-    { x: -195.0, z: -252.0, name: 'Odeonsplatz' },
-    { x: -364.0, z: 420.0, name: 'Marienplatz' },
-    { x: -1075.0, z: 214.0, name: 'Karlsplatz (Stachus)' },
+  const uPoleGeo = new THREE.CylinderGeometry(0.065, 0.08, 4.1, 10);
+  const uCubeGeo = new THREE.BoxGeometry(0.76, 0.76, 0.76);
+  const uPlateGeo = new THREE.BoxGeometry(1.16, 0.28, 0.08);
+  const plateMatCache = new Map<string, THREE.MeshStandardMaterial[]>();
+  const getStationPlateMats = (name: string): THREE.MeshStandardMaterial[] => {
+    const cached = plateMatCache.get(name);
+    if (cached) return cached;
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#0056a4';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, c.width - 12, c.height - 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let fontSize = 54;
+    ctx.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
+    while (fontSize > 24 && ctx.measureText(name).width > c.width - 44) {
+      fontSize -= 2;
+      ctx.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
+    }
+    ctx.fillText(name, c.width / 2, c.height / 2 + 2);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const faceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 });
+    const matsArr = [uBlueMat, uBlueMat, uBlueMat, uBlueMat, faceMat, faceMat];
+    plateMatCache.set(name, matsArr);
+    return matsArr;
+  };
+
+  const ubahnStations: Array<{ x: number; z: number; name: string; yaw: number }> = [
+    { x: 10.5, z: -1028.0, name: 'Universität', yaw: -0.3 },
+    { x: 56.5, z: -1126.0, name: 'Universität', yaw: -0.3 },
+    { x: -246.0, z: -162.0, name: 'Odeonsplatz', yaw: -0.3 },
+    { x: -206.0, z: -172.0, name: 'Odeonsplatz', yaw: -0.3 },
+    { x: -195.0, z: -252.0, name: 'Odeonsplatz', yaw: -0.3 },
+    { x: -364.0, z: 420.0, name: 'Marienplatz', yaw: 0 },
+    { x: -1075.0, z: 214.0, name: 'Karlsplatz (Stachus)', yaw: -0.3 },
   ];
 
   for (const st of ubahnStations) {
@@ -3125,34 +3181,19 @@ function buildMunichStreetIcons(
     const [sx, sz] = pos;
     const sign = new THREE.Group();
     sign.position.set(sx, 0, sz);
+    sign.rotation.y = st.yaw;
 
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 4.1, 10), silverMat);
+    const pole = new THREE.Mesh(uPoleGeo, silverMat);
     pole.position.y = 2.05;
     sign.add(pole);
 
-    // Classic blue U-Bahn cube at top
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.76), uMat);
+    // Classic blue U-Bahn cube at top (upright "U" on all 4 vertical faces, solid blue top/bottom)
+    const cube = new THREE.Mesh(uCubeGeo, uCubeMats);
     cube.position.y = 4.35;
     sign.add(cube);
 
-    // Station name plate underneath
-    const plateTex = canvasTexture(
-      256,
-      (ctx, s) => {
-        ctx.fillStyle = '#0056a4';
-        ctx.fillRect(0, 0, s, s);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 32px Inter, Arial, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(st.name, s / 2, s / 2);
-      },
-      false
-    );
-    const plate = new THREE.Mesh(
-      new THREE.BoxGeometry(1.15, 0.24, 0.08),
-      new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.4 })
-    );
+    // Station name plate underneath (4:1 aspect canvas, upright front & back faces)
+    const plate = new THREE.Mesh(uPlateGeo, getStationPlateMats(st.name));
     plate.position.y = 3.62;
     sign.add(plate);
 
@@ -3181,32 +3222,49 @@ function buildMunichStreetIcons(
     false
   );
   const hMat = new THREE.MeshStandardMaterial({ map: hTex, roughness: 0.35 });
+  const hRimMat = new THREE.MeshStandardMaterial({ color: '#f2c300', roughness: 0.35 });
   const mvgBlue = new THREE.MeshStandardMaterial({ color: '#004c97', roughness: 0.45 });
 
-  const busStops: Array<[number, number]> = [
-    [-124.0, -565.0], // Ludwigstraße south of BSB
-    [-58.0, -760.0], // Staatsbibliothek
-    [22.0, -985.0], // Universität
-    [-255.0, -196.0], // Odeonsplatz / Brienner Str.
-    [-1068.0, 178.0], // Stachus Tram
+  // Open rim cylinder + upright front/back CircleGeometry faces (CylinderGeometry cap UVs are rotated 90° when stood upright)
+  const hPoleGeo = new THREE.CylinderGeometry(0.045, 0.055, 3.25, 8);
+  const hRimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.06, 24, 1, true);
+  const hFaceGeo = new THREE.CircleGeometry(0.28, 24);
+  const hTimetableGeo = new THREE.BoxGeometry(0.42, 0.72, 0.08);
+
+  const busStops: Array<{ x: number; z: number; yaw: number }> = [
+    { x: -124.0, z: -565.0, yaw: -0.3 }, // Ludwigstraße south of BSB
+    { x: -58.0, z: -760.0, yaw: -0.3 }, // Staatsbibliothek
+    { x: 22.0, z: -985.0, yaw: -0.3 }, // Universität
+    { x: -255.0, z: -196.0, yaw: 1.27 }, // Odeonsplatz / Brienner Str.
+    { x: -1068.0, z: 178.0, yaw: 1.82 }, // Stachus Tram
   ];
-  for (const [bx, bz] of busStops) {
-    const pos = findSafeSpot(bx, bz, 0.65, opts.isFree, opts.onCarriageway);
+  for (const bs of busStops) {
+    const pos = findSafeSpot(bs.x, bs.z, 0.65, opts.isFree, opts.onCarriageway);
     if (!pos) continue;
     const [sx, sz] = pos;
     const stop = new THREE.Group();
     stop.position.set(sx, 0, sz);
+    stop.rotation.y = bs.yaw;
 
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 3.25, 8), silverMat);
+    const pole = new THREE.Mesh(hPoleGeo, silverMat);
     pole.position.y = 1.625;
     stop.add(pole);
 
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.06, 18), hMat);
-    disc.rotation.x = Math.PI / 2;
-    disc.position.y = 3.28;
-    stop.add(disc);
+    const discRim = new THREE.Mesh(hRimGeo, hRimMat);
+    discRim.rotation.x = Math.PI / 2;
+    discRim.position.y = 3.28;
+    stop.add(discRim);
 
-    const timetable = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.08), mvgBlue);
+    const discFront = new THREE.Mesh(hFaceGeo, hMat);
+    discFront.position.set(0, 3.28, 0.03);
+    stop.add(discFront);
+
+    const discBack = new THREE.Mesh(hFaceGeo, hMat);
+    discBack.rotation.y = Math.PI;
+    discBack.position.set(0, 3.28, -0.03);
+    stop.add(discBack);
+
+    const timetable = new THREE.Mesh(hTimetableGeo, mvgBlue);
     timetable.position.y = 1.65;
     stop.add(timetable);
 

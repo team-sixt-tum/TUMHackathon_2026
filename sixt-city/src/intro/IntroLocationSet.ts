@@ -1,0 +1,1050 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { CityConfig } from '../config/cities';
+import type { TrafficCarModel } from './TrafficCarModel';
+
+/**
+ * "Rastplatz SIXT": the place the opening call happens, before the player has picked a city.
+ *
+ * A motorway lay-by in open country, belonging to no city: the car is parked on it, the road
+ * runs on under a sign gantry with one blue destination sign per city and into a tunnel. The
+ * sign of the city picked on the phone turns SIXT orange.
+ *
+ * Everything is built in code, in the set's own frame: the parked car stands at the origin and
+ * looks down +Z, +X is its left (the carriageway), -X its right (the meadow). Nothing here has
+ * physics: the game is paused for as long as the set exists.
+ */
+
+const ORANGE = 0xff5f00;
+const SIGN_BLUE = '#0d4c9e';
+
+// --- road layout (x in metres, see the frame described above)
+const SHOULDER_X = -0.9; // right edge of the hard shoulder
+const LAYBY_X = -3.4; // right edge of the lay-by
+const LAYBY_Z0 = -34;
+const LAYBY_Z1 = 20;
+const LAYBY_TAPER = 14;
+const EDGE_LINE_X = 2.05;
+const LANE_W = 3.75;
+const LEFT_EDGE_X = EDGE_LINE_X + LANE_W * 3;
+const MEDIAN_X0 = LEFT_EDGE_X + 0.5;
+const MEDIAN_X1 = MEDIAN_X0 + 3.2;
+const OPP_EDGE_X = MEDIAN_X1 + 0.5;
+const OPP_FAR_X = OPP_EDGE_X + LANE_W * 3;
+const OPP_SHOULDER_X = OPP_FAR_X + 2.6;
+const ROAD_Z0 = -470;
+const GANTRY_Z = 27;
+const PORTAL_Z = 150;
+/** the tunnel tubes are modelled this deep; the hill takes over behind */
+const TUNNEL_END_Z = 208;
+const HILL_Z = PORTAL_Z + 167;
+const BRIDGE_Z = -92;
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Collects geometry per material and merges it into one mesh each */
+class Batcher {
+  private readonly buckets = new Map<string, { material: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean }>();
+
+  public define(key: string, material: THREE.Material, cast = false, receive = true): void {
+    this.buckets.set(key, { material, geos: [], cast, receive });
+  }
+
+  public add(key: string, geo: THREE.BufferGeometry): void {
+    const bucket = this.buckets.get(key);
+    if (!bucket) throw new Error(`IntroLocationSet: unknown bucket ${key}`);
+    const flat = geo.index ? geo.toNonIndexed() : geo;
+    if (flat !== geo) geo.dispose();
+    // every bucket carries the same three attributes so anything can be merged with anything
+    for (const name of Object.keys(flat.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv') flat.deleteAttribute(name);
+    }
+    if (!flat.getAttribute('uv')) {
+      flat.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(flat.getAttribute('position').count * 2), 2));
+    }
+    bucket.geos.push(flat);
+  }
+
+  public build(parent: THREE.Object3D): void {
+    for (const [key, bucket] of this.buckets) {
+      if (bucket.geos.length === 0) continue;
+      const merged = mergeGeometries(bucket.geos, false);
+      for (const g of bucket.geos) g.dispose();
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, bucket.material);
+      mesh.name = `IntroSet:${key}`;
+      mesh.castShadow = bucket.cast;
+      mesh.receiveShadow = bucket.receive;
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      parent.add(mesh);
+    }
+  }
+}
+
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, ry = 0): THREE.BufferGeometry => {
+  const g = new THREE.BoxGeometry(w, h, d);
+  if (ry) g.rotateY(ry);
+  g.translate(x, y, z);
+  return g;
+};
+
+/** Rounded hill: a squashed sphere with softly uneven flanks and smooth shading */
+function mound(
+  seed: number,
+  wSegs: number,
+  hSegs: number,
+  lumpiness: number,
+  radii: [number, number, number],
+  centre: [number, number, number]
+): THREE.BufferGeometry {
+  const rng = mulberry32(seed);
+  const geo = new THREE.SphereGeometry(1, wSegs, hSegs);
+  const pos = geo.getAttribute('position');
+  // the sphere's seam and poles repeat vertices: the same spot must get the same push
+  const push = new Map<string, number>();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+    let k = push.get(key);
+    if (k === undefined) {
+      k = 1 + (rng() - 0.5) * 2 * lumpiness;
+      push.set(key, k);
+    }
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
+  }
+  geo.scale(radii[0], radii[1], radii[2]);
+  geo.translate(centre[0], centre[1], centre[2]);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Flat rectangle lying on the ground, facing up */
+const slab = (x0: number, x1: number, z0: number, z1: number, y: number): THREE.BufferGeometry => {
+  const g = new THREE.PlaneGeometry(Math.abs(x1 - x0), Math.abs(z1 - z0));
+  g.rotateX(-Math.PI / 2);
+  g.translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+  return g;
+};
+
+/** Ground polygon from [x, z] corners, facing up */
+const groundPoly = (points: Array<[number, number]>, y: number): THREE.BufferGeometry => {
+  const shape = new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ShapeGeometry(shape);
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, y, 0);
+  return g;
+};
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function fitText(ctx: CanvasRenderingContext2D, text: string, weight: number, size: number, maxWidth: number): number {
+  let s = size;
+  for (; s > 20; s -= 4) {
+    ctx.font = `${weight} ${s}px Oswald, "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+    if (ctx.measureText(text).width <= maxWidth) break;
+  }
+  return s;
+}
+
+const SIGN_PX = { w: 768, h: 576 };
+
+/** One overhead destination sign: German motorway blue, or SIXT orange once it is the chosen city */
+function drawCitySign(ctx: CanvasRenderingContext2D, city: CityConfig, selected: boolean): void {
+  const { w, h } = SIGN_PX;
+  const ink = selected ? '#111216' : '#ffffff';
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = selected ? '#ff5f00' : SIGN_BLUE;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 14;
+  roundRect(ctx, 20, 20, w - 40, h - 40, 34);
+  ctx.stroke();
+
+  ctx.fillStyle = ink;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+
+  // top line: road-number style tag
+  const tag = selected ? 'YOUR CITY' : 'SIXT';
+  ctx.font = '600 44px Oswald, "Arial Narrow", Arial, sans-serif';
+  const tagW = ctx.measureText(tag).width + 44;
+  ctx.fillStyle = selected ? '#111216' : '#ffffff';
+  roundRect(ctx, w / 2 - tagW / 2, 58, tagW, 66, 12);
+  ctx.fill();
+  ctx.fillStyle = selected ? '#ff5f00' : SIGN_BLUE;
+  ctx.fillText(tag, w / 2, 108);
+
+  ctx.fillStyle = ink;
+  const size = fitText(ctx, city.signName, 600, 178, w - 110);
+  ctx.fillText(city.signName, w / 2, 232 + size * 0.36);
+
+  ctx.font = '500 64px Oswald, "Arial Narrow", Arial, sans-serif';
+  ctx.fillText(`${city.km} km`, w / 2, 400);
+
+  // lane arrow pointing down onto the road
+  const ax = w / 2;
+  const ay = 430;
+  ctx.beginPath();
+  ctx.moveTo(ax - 17, ay);
+  ctx.lineTo(ax + 17, ay);
+  ctx.lineTo(ax + 17, ay + 46);
+  ctx.lineTo(ax + 50, ay + 46);
+  ctx.lineTo(ax, ay + 106);
+  ctx.lineTo(ax - 50, ay + 46);
+  ctx.lineTo(ax - 17, ay + 46);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawBillboard(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.fillStyle = '#ff5f00';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#111216';
+  ctx.fillRect(0, 0, w * 0.3, h);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ff5f00';
+  ctx.font = `700 ${Math.round(h * 0.4)}px Oswald, "Arial Narrow", Arial, sans-serif`;
+  ctx.fillText('SIXT', w * 0.15, h * 0.52);
+  ctx.fillStyle = '#111216';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${Math.round(h * 0.215)}px Oswald, "Arial Narrow", Arial, sans-serif`;
+  ctx.fillText('DEINE STADT.', w * 0.345, h * 0.27);
+  ctx.fillText('DEIN AUTO.', w * 0.345, h * 0.52);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('EIN ANRUF.', w * 0.345, h * 0.77);
+}
+
+function drawSmallSign(ctx: CanvasRenderingContext2D, kind: 'parking' | 'sos'): void {
+  const s = 256;
+  if (kind === 'parking') {
+    ctx.fillStyle = SIGN_BLUE;
+    ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 12;
+    roundRect(ctx, 12, 12, s - 24, s - 24, 22);
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 190px Oswald, Arial, sans-serif';
+    ctx.fillText('P', s / 2, s / 2 + 12);
+  } else {
+    ctx.fillStyle = '#ff5f00';
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 104px Oswald, Arial, sans-serif';
+    ctx.fillText('SOS', s / 2, s / 2 + 6);
+  }
+}
+
+function canvasTexture(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture } {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return { canvas, ctx, texture };
+}
+
+interface CitySign {
+  city: CityConfig;
+  pivot: THREE.Group;
+  material: THREE.MeshStandardMaterial;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+  glow: number;
+  pulse: number;
+}
+
+interface TrafficCar {
+  group: THREE.Group;
+  x: number;
+  z: number;
+  speed: number;
+  /** +1 drives towards the tunnel, -1 comes out of it */
+  dir: 1 | -1;
+  /** wheel pivots of the near detail level (fleet models only) */
+  wheels: THREE.Object3D[];
+}
+
+export class IntroLocationSet {
+  public readonly group = new THREE.Group();
+
+  private readonly signs: CitySign[] = [];
+  private readonly redraw: Array<() => void> = [];
+  private readonly traffic: TrafficCar[] = [];
+  private trafficModels: TrafficCarModel[] = [];
+  private readonly lamps: THREE.MeshBasicMaterial;
+  private selectedId: string | null = null;
+  private disposed = false;
+
+  /**
+   * @param cities one gantry sign each, left to right
+   * @param sunLocal direction to the sun in the set's own frame: the ridge stays low under it
+   */
+  constructor(cities: CityConfig[], sunLocal: THREE.Vector3) {
+    this.group.name = 'IntroLocationSet';
+    this.lamps = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
+
+    const b = new Batcher();
+    const std = (color: number | string, roughness = 0.9, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
+      new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+    // layered ground: each layer is pulled a little towards the camera so nothing flickers far away
+    const layered = (color: number | string, layer: number, roughness = 0.95) =>
+      std(color, roughness, 0, { polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 2 });
+
+    b.define('grass', std('#7c9648', 1));
+    b.define('meadow', layered('#93a552', 1, 1));
+    b.define('asphalt', layered('#3a3940', 2, 0.92));
+    b.define('asphaltLight', layered('#4b4a51', 3, 0.92));
+    b.define('paving', layered('#a79f96', 3, 0.9));
+    b.define('marking', layered('#f1efe8', 5, 0.7));
+    b.define('concrete', std('#b7afa5', 0.9), true);
+    b.define('concreteFar', std('#b7afa5', 0.9));
+    b.define('steel', std('#9aa0a8', 0.45, 0.65), true);
+    b.define('steelFar', std('#9aa0a8', 0.5, 0.5));
+    b.define('dark', std('#1c1b22', 0.8), true);
+    b.define('white', std('#f2f0ea', 0.7), true);
+    b.define('wood', std('#8a6a48', 0.95), true);
+    b.define('hay', std('#dcb45f', 1), true);
+    b.define('orange', std(ORANGE, 0.6), true);
+    b.define('trunk', std('#5f4634', 1), true);
+    b.define('trunkFar', std('#5f4634', 1));
+    b.define('foliageA', std('#3f6b3a', 1, 0, { flatShading: true }), true);
+    b.define('foliageB', std('#587f3c', 1, 0, { flatShading: true }), true);
+    b.define('foliageFarA', std('#3f6b3a', 1, 0, { flatShading: true }));
+    b.define('foliageFarB', std('#587f3c', 1, 0, { flatShading: true }));
+    b.define('hill', std('#6f8a47', 1));
+    b.define('tunnelDark', new THREE.MeshBasicMaterial({ color: 0x0d0b12, side: THREE.BackSide }));
+    b.define('lamps', this.lamps, false, false);
+    b.define('portal', std('#8d8781', 0.95));
+    b.define('neon', new THREE.MeshBasicMaterial({ color: 0xff6a14, toneMapped: false }), false, false);
+
+    this.buildGround(b);
+    this.buildRoad(b);
+    this.buildLayby(b);
+    this.buildGuardrails(b);
+    this.buildGantryFrame(b);
+    this.buildTunnel(b);
+    this.buildBridge(b);
+    this.buildMeadow(b);
+    this.buildTrees(b);
+    b.build(this.group);
+
+    this.buildRidges(sunLocal);
+    this.buildCitySigns(cities);
+    this.buildBillboards();
+    this.buildTraffic();
+
+    // the sign font arrives with the page's web fonts: draw again once it is there
+    const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+    if (fonts?.load) {
+      void Promise.all([fonts.load('600 96px Oswald'), fonts.load('700 96px Oswald'), fonts.load('500 64px Oswald')])
+        .then(() => {
+          if (!this.disposed) for (const draw of this.redraw) draw();
+        })
+        .catch(() => undefined);
+    }
+
+    this.group.updateMatrixWorld(true);
+  }
+
+  /* ------------------------------------------------------------------ ground & road */
+
+  private buildGround(b: Batcher): void {
+    b.add('grass', slab(-900, 900, -900, 900, -0.06));
+    // lighter mown meadow next to the lay-by
+    b.add('meadow', slab(-70, LAYBY_X - 0.4, -70, 120, -0.05));
+  }
+
+  private buildRoad(b: Batcher): void {
+    // both carriageways with their hard shoulders, the median strip between them
+    b.add('asphalt', slab(SHOULDER_X, MEDIAN_X0, ROAD_Z0, TUNNEL_END_Z, 0));
+    b.add('asphalt', slab(MEDIAN_X1, OPP_SHOULDER_X, ROAD_Z0, TUNNEL_END_Z, 0));
+    b.add('concreteFar', box(MEDIAN_X1 - MEDIAN_X0, 0.16, PORTAL_Z - ROAD_Z0, (MEDIAN_X0 + MEDIAN_X1) / 2, 0.08, (ROAD_Z0 + PORTAL_Z) / 2));
+
+    const line = (x: number, z0: number, z1: number, width = 0.16) => b.add('marking', slab(x - width / 2, x + width / 2, z0, z1, 0.004));
+    const dashed = (x: number, z0: number, z1: number, dash: number, gap: number, width = 0.16) => {
+      for (let z = z0; z + dash <= z1; z += dash + gap) line(x, z, z + dash, width);
+    };
+    // solid edge lines
+    line(LEFT_EDGE_X, ROAD_Z0, TUNNEL_END_Z, 0.3);
+    line(OPP_EDGE_X, ROAD_Z0, TUNNEL_END_Z, 0.3);
+    line(OPP_FAR_X, ROAD_Z0, TUNNEL_END_Z, 0.3);
+    // right edge line: solid, wide blocks where the lay-by opens
+    line(EDGE_LINE_X, ROAD_Z0, LAYBY_Z0 - LAYBY_TAPER - 4, 0.3);
+    line(EDGE_LINE_X, LAYBY_Z1 + LAYBY_TAPER + 4, TUNNEL_END_Z, 0.3);
+    dashed(EDGE_LINE_X, LAYBY_Z0 - LAYBY_TAPER - 4, LAYBY_Z1 + LAYBY_TAPER + 4, 3, 3, 0.34);
+    // lane lines: 6 m line, 12 m gap
+    for (const x of [EDGE_LINE_X + LANE_W, EDGE_LINE_X + LANE_W * 2, OPP_EDGE_X + LANE_W, OPP_EDGE_X + LANE_W * 2]) {
+      dashed(x, ROAD_Z0, TUNNEL_END_Z, 6, 12);
+    }
+  }
+
+  private buildLayby(b: Batcher): void {
+    const z0 = LAYBY_Z0;
+    const z1 = LAYBY_Z1;
+    b.add(
+      'asphaltLight',
+      groundPoly(
+        [
+          [SHOULDER_X + 0.02, z0 - LAYBY_TAPER],
+          [LAYBY_X, z0],
+          [LAYBY_X, z1],
+          [SHOULDER_X + 0.02, z1 + LAYBY_TAPER],
+        ],
+        0
+      )
+    );
+    // kerb along the back of the lay-by
+    b.add('concrete', box(0.24, 0.14, z1 - z0, LAYBY_X - 0.12, 0.07, (z0 + z1) / 2));
+    // parking bay ticks on the kerb side
+    for (let z = z0 + 3; z <= z1 - 3; z += 6.5) {
+      b.add('marking', slab(LAYBY_X + 0.1, LAYBY_X + 1.5, z - 0.07, z + 0.07, 0.004));
+    }
+    b.add('marking', slab(LAYBY_X + 0.1, LAYBY_X + 0.24, z0 + 3, z1 - 3, 0.004));
+
+    // rest-area furniture on a paved pad behind the kerb
+    const padX0 = LAYBY_X - 5.2;
+    const padX1 = LAYBY_X - 0.3;
+    b.add('paving', slab(padX0, padX1, -1.5, 10.5, 0.0));
+    const tx = LAYBY_X - 2.9;
+    const tz = 4.6;
+    b.add('wood', box(0.9, 0.07, 1.9, tx, 0.76, tz));
+    for (const dx of [-0.75, 0.75]) b.add('wood', box(0.34, 0.06, 1.9, tx + dx, 0.45, tz));
+    for (const dz of [-0.7, 0.7]) {
+      b.add('dark', box(1.7, 0.06, 0.08, tx, 0.42, tz + dz));
+      b.add('dark', box(0.08, 0.74, 0.08, tx - 0.3, 0.37, tz + dz));
+      b.add('dark', box(0.08, 0.74, 0.08, tx + 0.3, 0.37, tz + dz));
+    }
+    // litter bin
+    const bin = new THREE.CylinderGeometry(0.26, 0.22, 0.8, 10);
+    bin.translate(LAYBY_X - 1.0, 0.5, 0.2);
+    b.add('dark', bin);
+    b.add('dark', box(0.07, 0.3, 0.07, LAYBY_X - 1.0, 0.1, 0.2));
+
+    // emergency phone pillar and the blue P sign pole (their faces are textured planes, added later)
+    b.add('orange', box(0.36, 1.55, 0.3, LAYBY_X - 0.75, 0.775, 15.5));
+    b.add('steel', box(0.07, 2.6, 0.07, LAYBY_X - 0.8, 1.3, LAYBY_Z0 - 6));
+
+    // reflector posts along the verge
+    const post = (x: number, z: number) => {
+      b.add('white', box(0.12, 1.0, 0.1, x, 0.5, z));
+      b.add('dark', box(0.125, 0.22, 0.105, x, 0.74, z));
+    };
+    for (let z = ROAD_Z0 + 20; z < PORTAL_Z; z += 25) {
+      const inLayby = z > LAYBY_Z0 - LAYBY_TAPER - 2 && z < LAYBY_Z1 + LAYBY_TAPER + 2;
+      if (!inLayby) post(SHOULDER_X - 0.9, z);
+      post(OPP_SHOULDER_X + 0.9, z);
+    }
+  }
+
+  private buildGuardrails(b: Batcher): void {
+    const rail = (x: number, z0: number, z1: number, near: boolean) => {
+      const key = near ? 'steel' : 'steelFar';
+      b.add(key, box(0.07, 0.3, z1 - z0, x, 0.62, (z0 + z1) / 2));
+      for (let z = z0 + 1; z < z1; z += 4) b.add(key, box(0.1, 0.72, 0.12, x + 0.02, 0.36, z));
+    };
+    const split = (x: number, z0: number, z1: number) => {
+      // only the stretch around the car needs to cast shadows
+      const a = Math.max(z0, -110);
+      const c = Math.min(z1, 110);
+      if (z0 < a) rail(x, z0, a, false);
+      if (a < c) rail(x, a, c, true);
+      if (c < z1) rail(x, c, z1, false);
+    };
+    const mid = (MEDIAN_X0 + MEDIAN_X1) / 2;
+    split(mid - 0.45, ROAD_Z0, PORTAL_Z);
+    split(mid + 0.45, ROAD_Z0, PORTAL_Z);
+    split(OPP_SHOULDER_X + 0.4, ROAD_Z0, PORTAL_Z);
+    split(SHOULDER_X - 0.4, ROAD_Z0, LAYBY_Z0 - LAYBY_TAPER - 2);
+    split(SHOULDER_X - 0.4, LAYBY_Z1 + LAYBY_TAPER + 2, PORTAL_Z);
+  }
+
+  /* ------------------------------------------------------------------ gantry */
+
+  private gantrySpan(): { x0: number; x1: number } {
+    return { x0: LAYBY_X - 1.6, x1: (MEDIAN_X0 + MEDIAN_X1) / 2 - 1.1 };
+  }
+
+  private buildGantryFrame(b: Batcher): void {
+    const { x0, x1 } = this.gantrySpan();
+    const z = GANTRY_Z;
+    const depth = 1.1;
+    const yLow = 5.55;
+    const yHigh = 7.75;
+    for (const x of [x0, x1]) {
+      for (const dz of [0, depth]) b.add('steel', box(0.34, yHigh + 0.2, 0.34, x, (yHigh + 0.2) / 2, z + dz));
+      for (let y = 1.2; y < yHigh; y += 1.5) b.add('steel', box(0.12, 0.12, depth, x, y, z + depth / 2));
+      b.add('concrete', box(1.5, 0.7, 2.3, x, 0.35, z + depth / 2));
+    }
+    const len = x1 - x0;
+    const cx = (x0 + x1) / 2;
+    for (const y of [yLow, yHigh]) for (const dz of [0, depth]) b.add('steel', box(len, 0.2, 0.2, cx, y, z + dz));
+    const bays = Math.round(len / 2.2);
+    const bay = len / bays;
+    for (let i = 0; i <= bays; i++) {
+      const x = x0 + i * bay;
+      for (const dz of [0, depth]) b.add('steel', box(0.1, yHigh - yLow, 0.1, x, (yLow + yHigh) / 2, z + dz));
+      for (const y of [yLow, yHigh]) b.add('steel', box(0.1, 0.1, depth, x, y, z + depth / 2));
+      if (i < bays) {
+        // diagonal brace of the rear face
+        const diag = new THREE.BoxGeometry(Math.hypot(bay, yHigh - yLow), 0.08, 0.08);
+        diag.rotateZ((i % 2 === 0 ? 1 : -1) * Math.atan2(yHigh - yLow, bay));
+        diag.translate(x + bay / 2, (yLow + yHigh) / 2, z + depth);
+        b.add('steel', diag);
+      }
+    }
+  }
+
+  private buildCitySigns(cities: CityConfig[]): void {
+    if (cities.length === 0) return;
+    const { x0, x1 } = this.gantrySpan();
+    const usable = x1 - x0 - 1.0;
+    const gap = 0.22;
+    const n = cities.length;
+    const w = Math.min(3.25, (usable - gap * (n - 1)) / n);
+    const h = w * (SIGN_PX.h / SIGN_PX.w);
+    const total = w * n + gap * (n - 1);
+    const cx = (x0 + x1) / 2;
+    const y = 6.65;
+    const plate = new THREE.MeshStandardMaterial({ color: 0x6f747c, roughness: 0.6, metalness: 0.4 });
+    const plateGeo = new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.07);
+    const faceGeo = new THREE.PlaneGeometry(w, h);
+    faceGeo.rotateY(Math.PI); // the signs face the car, which looks down +Z
+
+    cities.forEach((city, i) => {
+      // the viewer looks down +Z, so their left is +X: the first city hangs leftmost
+      const x = cx + total / 2 - w / 2 - i * (w + gap);
+      const { ctx, texture } = canvasTexture(SIGN_PX.w, SIGN_PX.h);
+      const material = new THREE.MeshStandardMaterial({
+        map: texture,
+        emissiveMap: texture,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.34,
+        roughness: 0.55,
+        metalness: 0,
+      });
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y, GANTRY_Z - 0.22);
+      const face = new THREE.Mesh(faceGeo, material);
+      face.position.z = -0.04;
+      const back = new THREE.Mesh(plateGeo, plate);
+      back.castShadow = true;
+      pivot.add(back, face);
+      this.group.add(pivot);
+      const sign: CitySign = { city, pivot, material, ctx, texture, glow: 0, pulse: 0 };
+      this.signs.push(sign);
+      this.redraw.push(() => {
+        drawCitySign(ctx, city, this.selectedId === city.id);
+        texture.needsUpdate = true;
+      });
+    });
+    for (const draw of this.redraw) draw();
+  }
+
+  /* ------------------------------------------------------------------ tunnel, bridge */
+
+  private buildTunnel(b: Batcher): void {
+    const tubes = [
+      { x0: SHOULDER_X - 0.3, x1: MEDIAN_X0 + 0.2 },
+      { x0: MEDIAN_X1 - 0.2, x1: OPP_SHOULDER_X + 0.3 },
+    ];
+    const wallH = 12.5;
+    const wall = new THREE.Shape();
+    wall.moveTo(-46, 0);
+    wall.lineTo(78, 0);
+    wall.lineTo(78, wallH * 0.55);
+    wall.lineTo(46, wallH);
+    wall.lineTo(-14, wallH);
+    wall.lineTo(-46, wallH * 0.55);
+    wall.closePath();
+    const springY = 4.6;
+    const crownY = 7.6;
+    /** Mouth of a tube: straight walls, arched crown. `inset` shrinks it all round. */
+    const mouth = <T extends THREE.Path>(path: T, t: { x0: number; x1: number }, inset: number): T => {
+      const x0 = t.x0 + inset;
+      const x1 = t.x1 - inset;
+      path.moveTo(x0, inset);
+      path.lineTo(x0, springY);
+      path.bezierCurveTo(x0, crownY + 0.9 - inset * 1.4, x1, crownY + 0.9 - inset * 1.4, x1, springY);
+      path.lineTo(x1, inset);
+      path.closePath();
+      return path;
+    };
+    for (const t of tubes) wall.holes.push(mouth(new THREE.Path(), t, 0));
+    const portal = new THREE.ExtrudeGeometry(wall, { depth: TUNNEL_END_Z - PORTAL_Z + 2, bevelEnabled: false, curveSegments: 14 });
+    portal.translate(0, 0, PORTAL_Z);
+    b.add('portal', portal);
+    // coping along the top of the portal wall
+    b.add('concreteFar', box(61, 0.7, 1.2, 16, wallH + 0.2, PORTAL_Z + 0.2));
+    // each tube mouth is traced by a band of SIXT-orange light
+    for (const t of tubes) {
+      const pts: THREE.Vector3[] = [];
+      const z = PORTAL_Z - 0.12;
+      for (let y = 0.2; y < springY; y += 1.1) pts.push(new THREE.Vector3(t.x0, y, z));
+      const arc = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(t.x0, springY, z),
+        new THREE.Vector3(t.x0, crownY + 0.9, z),
+        new THREE.Vector3(t.x1, crownY + 0.9, z),
+        new THREE.Vector3(t.x1, springY, z)
+      );
+      pts.push(...arc.getPoints(26));
+      for (let y = springY - 1.1; y > 0.2; y -= 1.1) pts.push(new THREE.Vector3(t.x1, y, z));
+      pts.push(new THREE.Vector3(t.x1, 0.2, z));
+      b.add('neon', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.05), 90, 0.13, 6, false));
+    }
+
+    for (const t of tubes) {
+      const w = t.x1 - t.x0;
+      // unlit lining just inside the concrete: seen from within, it is the dark of the tunnel
+      const lining = new THREE.ExtrudeGeometry(mouth(new THREE.Shape(), t, 0.06), {
+        depth: TUNNEL_END_Z - PORTAL_Z - 0.3,
+        bevelEnabled: false,
+        curveSegments: 14,
+      });
+      lining.translate(0, 0, PORTAL_Z + 0.3);
+      b.add('tunnelDark', lining);
+      // two rows of sodium lamps running into the dark
+      for (let z = PORTAL_Z + 4; z < TUNNEL_END_Z - 3; z += 7) {
+        for (const fx of [0.3, 0.7]) b.add('lamps', box(0.5, 0.08, 2.2, t.x0 + w * fx, crownY - 0.75, z));
+      }
+    }
+
+    // the hill the tunnel runs into
+    b.add('hill', mound(77, 26, 14, 0.045, [230, 62, 105], [16, -9, HILL_Z]));
+  }
+
+  private buildBridge(b: Batcher): void {
+    const z = BRIDGE_Z;
+    const deckY = 7.3;
+    const x0 = -52;
+    const x1 = 86;
+    b.add('concreteFar', box(x1 - x0, 1.15, 9.5, (x0 + x1) / 2, deckY, z));
+    for (const dz of [-4.6, 4.6]) {
+      b.add('steelFar', box(x1 - x0, 0.09, 0.09, (x0 + x1) / 2, deckY + 1.6, z + dz));
+      b.add('concreteFar', box(x1 - x0, 0.5, 0.25, (x0 + x1) / 2, deckY + 0.8, z + dz));
+    }
+    for (const x of [SHOULDER_X - 3.4, (MEDIAN_X0 + MEDIAN_X1) / 2, OPP_SHOULDER_X + 3.4]) {
+      b.add('concreteFar', box(1.3, deckY, 6.4, x, deckY / 2, z));
+    }
+    // the embankments the bridge lands on
+    for (const [cx, seed] of [[x0 - 26, 5], [x1 + 26, 6]] as Array<[number, number]>) {
+      b.add('hill', mound(seed, 14, 8, 0.05, [60, deckY + 0.6, 30], [cx, -0.4, z]));
+    }
+  }
+
+  /* ------------------------------------------------------------------ meadow & trees */
+
+  private buildMeadow(b: Batcher): void {
+    // timber fence between rest area and meadow
+    const fx = LAYBY_X - 6.2;
+    const z0 = -52;
+    const z1 = 46;
+    for (let z = z0; z <= z1; z += 3.5) b.add('wood', box(0.14, 1.15, 0.14, fx, 0.57, z));
+    for (const y of [0.45, 0.9]) b.add('wood', box(0.07, 0.13, z1 - z0, fx, y, (z0 + z1) / 2));
+
+    // round hay bales scattered over the mown field
+    const rng = mulberry32(31);
+    for (let i = 0; i < 11; i++) {
+      const bale = new THREE.CylinderGeometry(0.78, 0.78, 1.25, 14);
+      bale.rotateZ(Math.PI / 2);
+      bale.rotateY(rng() * Math.PI);
+      bale.translate(fx - 6 - rng() * 44, 0.76, -46 + rng() * 130);
+      b.add('hay', bale);
+    }
+  }
+
+  private buildTrees(b: Batcher): void {
+    const rng = mulberry32(1234);
+    const tree = (x: number, y: number, z: number, scale: number, near: boolean) => {
+      const s = scale;
+      const trunk = new THREE.CylinderGeometry(0.16 * s, 0.26 * s, 2.4 * s, 5);
+      trunk.translate(x, y + 1.2 * s, z);
+      b.add(near ? 'trunk' : 'trunkFar', trunk);
+      const key = (near ? 'foliage' : 'foliageFar') + (rng() < 0.5 ? 'A' : 'B');
+      const tiers: Array<[number, number, number]> = [
+        [2.3, 4.2, 3.4],
+        [1.75, 3.6, 5.6],
+        [1.1, 3.0, 7.6],
+      ];
+      const spin = rng() * Math.PI;
+      for (const [r, h, at] of tiers) {
+        const cone = new THREE.ConeGeometry(r * s, h * s, 7);
+        cone.rotateY(spin);
+        cone.translate(x, y + at * s, z);
+        b.add(key, cone);
+      }
+    };
+    const scatter = (n: number, x0: number, x1: number, z0: number, z1: number, keep?: (x: number, z: number) => boolean) => {
+      for (let i = 0; i < n; i++) {
+        const x = x0 + rng() * (x1 - x0);
+        const z = z0 + rng() * (z1 - z0);
+        if (keep && !keep(x, z)) continue;
+        const near = Math.hypot(x, z) < 125;
+        tree(x, -0.1, z, 0.85 + rng() * 0.75, near);
+      }
+    };
+    const clearOfBridge = (_x: number, z: number) => Math.abs(z - BRIDGE_Z) > 20;
+    // forest beyond the opposite carriageway
+    scatter(230, OPP_SHOULDER_X + 7, OPP_SHOULDER_X + 150, ROAD_Z0 + 60, PORTAL_Z - 6, clearOfBridge);
+    // tree line at the far end of the meadow, and a loose group ahead on the right
+    scatter(170, -230, -74, ROAD_Z0 + 60, PORTAL_Z - 6, clearOfBridge);
+    scatter(26, -66, -16, 62, PORTAL_Z - 8);
+    scatter(60, -70, SHOULDER_X - 9, ROAD_Z0 + 60, -70, clearOfBridge);
+
+    // the tunnel hill is wooded
+    for (let i = 0; i < 110; i++) {
+      const u = rng() * 2 - 1;
+      const v = rng();
+      const x = 16 + u * 200;
+      const zr = -1 + v * 1.2; // front half of the hill
+      const yy = 1 - u * u - zr * zr;
+      if (yy < 0.05) continue;
+      const y = -9 + 62 * Math.sqrt(yy);
+      const z = HILL_Z + zr * 105;
+      if (y < 13.5 && x > -48 && x < 80) continue; // not on the portal wall
+      tree(x, y - 1.2, z, 0.9 + rng() * 0.9, false);
+    }
+  }
+
+  /** Two hazy mountain ridges close the horizon all the way round */
+  private buildRidges(sunLocal: THREE.Vector3): void {
+    const sunAz = Math.atan2(sunLocal.z, sunLocal.x);
+    const ridge = (seed: number, radius: number, hLow: number, hHigh: number, color: string) => {
+      const rng = mulberry32(seed);
+      const segs = 120;
+      const p1 = rng() * 6.28;
+      const p2 = rng() * 6.28;
+      const top: THREE.Vector3[] = [];
+      const base: THREE.Vector3[] = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        let h = hLow + (hHigh - hLow) * (0.5 + 0.5 * Math.sin(a * 3 + p1)) * (0.62 + 0.38 * Math.sin(a * 8 + p2));
+        h += (rng() - 0.3) * (hHigh - hLow) * 0.22;
+        // keep the low sun free: nothing may rise in front of it
+        let d = Math.abs(a - sunAz);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        const open = THREE.MathUtils.smoothstep(d, 0.22, 0.75);
+        h = THREE.MathUtils.lerp(Math.min(h, radius * 0.07), h, open);
+        const r = radius + (rng() - 0.5) * 26;
+        top.push(new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r));
+        base.push(new THREE.Vector3(Math.cos(a) * (r - 95), -2, Math.sin(a) * (r - 95)));
+      }
+      // shared vertices: smooth normals, so the slopes read as soft haze, not as facets
+      const verts: number[] = [];
+      for (const v of [...base, ...top]) verts.push(v.x, v.y, v.z);
+      const index: number[] = [];
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % segs;
+        index.push(i, segs + i, j, j, segs + i, segs + j);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.setIndex(index);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+    };
+    ridge(11, 325, 26, 74, '#5f6f6a');
+    ridge(23, 415, 60, 150, '#6b6a86');
+  }
+
+  /* ------------------------------------------------------------------ billboard & small signs */
+
+  private buildBillboards(): void {
+    // SIXT hoarding at the edge of the meadow, turned towards the parked car
+    const board = canvasTexture(1024, 384);
+    const drawBoard = () => {
+      drawBillboard(board.ctx, 1024, 384);
+      board.texture.needsUpdate = true;
+    };
+    drawBoard();
+    this.redraw.push(drawBoard);
+    const bw = 9.6;
+    const bh = 3.6;
+    const hoarding = new THREE.Group();
+    hoarding.position.set(LAYBY_X - 13.5, 0, -10.5);
+    hoarding.rotation.y = 1.12;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(bw, bh),
+      new THREE.MeshStandardMaterial({
+        map: board.texture,
+        emissiveMap: board.texture,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.5,
+        roughness: 0.7,
+      })
+    );
+    face.position.set(0, 4.4, 0.09);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x23222a, roughness: 0.7 });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.3, bh + 0.3, 0.16), frameMat);
+    frame.position.set(0, 4.4, 0);
+    frame.castShadow = true;
+    hoarding.add(frame, face);
+    for (const dx of [-3.2, 3.2]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.28), frameMat);
+      leg.position.set(dx, 1.3, -0.05);
+      leg.castShadow = true;
+      hoarding.add(leg);
+    }
+    this.group.add(hoarding);
+
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x8a8f97, roughness: 0.6, metalness: 0.4 });
+    const small = (kind: 'parking' | 'sos', size: number, x: number, y: number, z: number, ry: number) => {
+      const t = canvasTexture(256, 256);
+      const draw = () => {
+        drawSmallSign(t.ctx, kind);
+        t.texture.needsUpdate = true;
+      };
+      draw();
+      this.redraw.push(draw);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(size, size),
+        new THREE.MeshStandardMaterial({ map: t.texture, emissiveMap: t.texture, emissive: 0xffffff, emissiveIntensity: 0.3, roughness: 0.6 })
+      );
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = ry;
+      // plain metal from behind
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(size, size), backMat);
+      back.rotation.y = Math.PI;
+      back.position.z = -0.01;
+      mesh.add(back);
+      this.group.add(mesh);
+    };
+    // P sign at the start of the lay-by faces the traffic arriving from behind
+    small('parking', 0.95, LAYBY_X - 0.8, 2.25, LAYBY_Z0 - 6.05, Math.PI);
+    // SOS badge on the emergency phone, towards the lay-by
+    small('sos', 0.3, LAYBY_X - 0.75 + 0.185, 1.2, 15.5, Math.PI / 2);
+  }
+
+  /* ------------------------------------------------------------------ passing traffic */
+
+  private buildTraffic(): void {
+    const rng = mulberry32(99);
+    const glass = new THREE.MeshStandardMaterial({ color: 0x15161c, roughness: 0.25, metalness: 0.6 });
+    const tyre = new THREE.MeshStandardMaterial({ color: 0x121216, roughness: 0.9 });
+    const head = new THREE.MeshBasicMaterial({ color: 0xfff1d0, toneMapped: false });
+    const tail = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const lampGeo = new THREE.BoxGeometry(0.42, 0.13, 0.06);
+
+    const kinds = [
+      { len: 4.5, w: 1.84, body: 0.62, cabin: 0.56, cabinLen: 2.3, cabinAt: -0.25 }, // saloon
+      { len: 4.7, w: 1.92, body: 0.78, cabin: 0.66, cabinLen: 3.0, cabinAt: -0.35 }, // SUV
+      { len: 5.6, w: 2.0, body: 1.25, cabin: 0.75, cabinLen: 1.7, cabinAt: 1.5 }, // van
+    ];
+    const paints = [0xf3f1ec, 0x1b1c22, 0x9aa1ab, ORANGE, 0x2b4a7a, 0xf3f1ec, 0x7d2a2a, 0x1b1c22];
+    const lanes: Array<{ x: number; dir: 1 | -1 }> = [
+      { x: EDGE_LINE_X + LANE_W * 1.5, dir: 1 },
+      { x: EDGE_LINE_X + LANE_W * 2.5, dir: 1 },
+      { x: OPP_EDGE_X + LANE_W * 0.5, dir: -1 },
+      { x: OPP_EDGE_X + LANE_W * 1.5, dir: -1 },
+      { x: OPP_EDGE_X + LANE_W * 2.5, dir: -1 },
+    ];
+    const span = TUNNEL_END_Z - ROAD_Z0;
+    paints.forEach((paint, i) => {
+      const lane = lanes[i % lanes.length];
+      const k = kinds[i % 3 === 2 ? 1 : paint === ORANGE ? 2 : i % 2];
+      const group = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.35, metalness: 0.5 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(k.w, k.body, k.len), bodyMat);
+      body.position.y = 0.3 + k.body / 2;
+      body.castShadow = true;
+      const cabinGeo = new THREE.BoxGeometry(k.w * 0.9, k.cabin, k.cabinLen);
+      // roof narrower and shorter than the belt line: raked screens instead of a box
+      const cp = cabinGeo.getAttribute('position');
+      for (let v = 0; v < cp.count; v++) {
+        if (cp.getY(v) > 0) cp.setXYZ(v, cp.getX(v) * 0.86, cp.getY(v), cp.getZ(v) * (k.body > 1 ? 0.84 : 0.62) - (k.body > 1 ? 0.12 : 0.1));
+      }
+      cabinGeo.computeVertexNormals();
+      const cabin = new THREE.Mesh(cabinGeo, glass);
+      cabin.position.set(0, 0.3 + k.body + k.cabin / 2 - 0.02, k.cabinAt);
+      cabin.castShadow = true;
+      group.add(body, cabin);
+      if (k.body > 1) {
+        // van: the load space is painted, only the cab is glass
+        const load = new THREE.Mesh(new THREE.BoxGeometry(k.w, k.cabin + 0.02, k.len - k.cabinLen - 0.5), bodyMat);
+        load.position.set(0, 0.3 + k.body + k.cabin / 2 - 0.02, -(k.cabinLen + 0.5) / 2);
+        load.castShadow = true;
+        group.add(load);
+      }
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const wheel = new THREE.Mesh(wheelGeo, tyre);
+          wheel.position.set(sx * (k.w / 2 - 0.1), 0.34, sz * (k.len / 2 - 0.85));
+          group.add(wheel);
+        }
+        const hl = new THREE.Mesh(lampGeo, head);
+        hl.position.set(sx * (k.w / 2 - 0.33), 0.3 + k.body * 0.72, k.len / 2 + 0.02);
+        const tl = new THREE.Mesh(lampGeo, tail);
+        tl.position.set(sx * (k.w / 2 - 0.33), 0.3 + k.body * 0.78, -k.len / 2 - 0.02);
+        group.add(hl, tl);
+      }
+      group.rotation.y = lane.dir === 1 ? 0 : Math.PI;
+      const car: TrafficCar = {
+        group,
+        x: lane.x,
+        z: ROAD_Z0 + ((i * 0.618 + rng() * 0.2) % 1) * span,
+        speed: 25 + rng() * 9,
+        dir: lane.dir,
+        wheels: [],
+      };
+      group.position.set(car.x, 0, car.z);
+      this.traffic.push(car);
+      this.group.add(group);
+    });
+  }
+
+  /* ------------------------------------------------------------------ runtime */
+
+  /** Turns that city's gantry sign orange (null: all signs back to blue) */
+  public setSelectedCity(id: string | null): void {
+    if (id === this.selectedId) return;
+    this.selectedId = id;
+    for (const sign of this.signs) {
+      drawCitySign(sign.ctx, sign.city, sign.city.id === id);
+      sign.texture.needsUpdate = true;
+      if (sign.city.id === id) sign.pulse = 1;
+    }
+  }
+
+  /**
+   * Swaps the stand-in traffic for real fleet cars (see TrafficCarModel): the same models the
+   * player rents, each in three levels of detail that switch by distance to the camera.
+   * The set takes ownership of the models and frees their baked levels when it is disposed.
+   */
+  public useTrafficModels(models: TrafficCarModel[]): void {
+    if (this.disposed) {
+      for (const m of models) m.dispose();
+      return;
+    }
+    if (models.length === 0) return;
+    this.trafficModels = models;
+    const standIns = new Set<THREE.BufferGeometry | THREE.Material>();
+    this.traffic.forEach((car, i) => {
+      for (const child of [...car.group.children]) {
+        child.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          standIns.add(o.geometry);
+          standIns.add(o.material as THREE.Material);
+        });
+        car.group.remove(child);
+      }
+      // neighbours in the list drive in different lanes: spread the models so no two alike follow each other
+      const instance = models[i % models.length].instantiate();
+      for (const wheel of instance.wheels) wheel.rotation.order = 'YXZ';
+      car.wheels = instance.wheels;
+      car.group.add(instance.object);
+      // geometry and materials in here belong to the fleet: dispose() must leave them alone
+      car.group.userData.fleetModel = true;
+    });
+    for (const res of standIns) res.dispose();
+    this.group.updateMatrixWorld(true);
+  }
+
+  /** Traffic cars with the detail level each one is drawn at right now (debug) */
+  public getTrafficInfo(): Array<{ model: string; z: number; level: number; triangles?: [number, number, number] }> {
+    return this.traffic.map((car) => {
+      let level = -1;
+      let model = 'stand-in';
+      car.group.traverse((o) => {
+        if (o instanceof THREE.LOD) level = o.getCurrentLevel();
+        if (o.name.startsWith('Traffic_')) model = o.name.slice(8);
+      });
+      return { model, z: Math.round(car.z), level, triangles: this.trafficModels.find((m) => m.id === model)?.triangles };
+    });
+  }
+
+  /** Take the traffic out of one lane (x in the set's frame): the closing shot drives down it */
+  public clearLane(x: number): void {
+    for (const car of this.traffic) {
+      if (car.dir === 1 && Math.abs(car.x - x) < 2.6) car.group.visible = false;
+    }
+  }
+
+  /** Centre of a city's sign (or of the whole gantry) in the set's frame */
+  public getSignPosition(id: string | null, out = new THREE.Vector3()): THREE.Vector3 {
+    const sign = this.signs.find((s) => s.city.id === id);
+    if (sign) return out.copy(sign.pivot.position);
+    const { x0, x1 } = this.gantrySpan();
+    return out.set((x0 + x1) / 2, 6.65, GANTRY_Z);
+  }
+
+  public update(dt: number, time: number): void {
+    for (const sign of this.signs) {
+      const on = sign.city.id === this.selectedId;
+      sign.glow += ((on ? 1 : 0) - sign.glow) * Math.min(1, dt * 6);
+      sign.pulse = Math.max(0, sign.pulse - dt * 1.6);
+      // the chosen sign swells for a moment, then keeps breathing a little
+      const pop = Math.sin(sign.pulse * Math.PI) * 0.1;
+      const breathe = on ? Math.sin(time * 2.4) * 0.006 : 0;
+      sign.pivot.scale.setScalar(1 + pop + breathe);
+      sign.material.emissiveIntensity = 0.34 + sign.glow * (0.2 + Math.sin(time * 2.4) * 0.05) + sign.pulse * 0.45;
+    }
+    const span = TUNNEL_END_Z - ROAD_Z0;
+    for (const car of this.traffic) {
+      car.z += car.speed * car.dir * dt;
+      if (car.z > TUNNEL_END_Z) car.z -= span;
+      else if (car.z < ROAD_Z0) car.z += span;
+      car.group.position.z = car.z;
+      // wheels turn on the near level; further away nobody can tell
+      const spin = (car.speed / 0.34) * dt;
+      for (const wheel of car.wheels) wheel.rotation.x += spin;
+    }
+    this.lamps.color.setRGB(1, 0.85, 0.63).multiplyScalar(0.94 + Math.sin(time * 9) * 0.03);
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    const materials = new Set<THREE.Material>();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const collect = (o: THREE.Object3D): void => {
+      // traffic built from fleet cars shares their geometry and materials: not ours to free
+      if (o.userData.fleetModel) return;
+      if (o instanceof THREE.Mesh) {
+        geometries.add(o.geometry);
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) materials.add(m);
+      }
+      for (const child of o.children) collect(child);
+    };
+    collect(this.group);
+    for (const model of this.trafficModels) model.dispose();
+    this.trafficModels = [];
+    for (const g of geometries) g.dispose();
+    for (const m of materials) {
+      const map = (m as THREE.MeshStandardMaterial).map;
+      if (map) map.dispose();
+      m.dispose();
+    }
+    this.group.removeFromParent();
+    this.signs.length = 0;
+    this.traffic.length = 0;
+    this.redraw.length = 0;
+  }
+}

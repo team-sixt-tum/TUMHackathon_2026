@@ -517,26 +517,59 @@ export function getBavarianFlagTexture(): THREE.CanvasTexture {
 
 let sharedFlagMat: THREE.MeshStandardMaterial | null = null;
 
-function getSharedBavarianFlagMaterial(): THREE.MeshStandardMaterial {
+/**
+ * Cloth material for the Rautenflagge: the vertex shader ripples the flag in the wind, pinned
+ * at the pole (local x = 0) and freest at the fly end. Same wave as the SIXT flags
+ * (SixtPopup.waveFlags), so every flag in the city blows in one breeze. `windUniform.value`
+ * is the elapsed time in seconds.
+ */
+function getSharedBavarianFlagMaterial(windUniform: { value: number }): THREE.MeshStandardMaterial {
   if (sharedFlagMat) return sharedFlagMat;
-  sharedFlagMat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map: getBavarianFlagTexture(),
     roughness: 0.78,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
-  return sharedFlagMat;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFlagWind = windUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uFlagWind;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `
+        // each flag gets its own phase from where it stands
+        float flagPhase = modelMatrix[3].x * 0.37 + modelMatrix[3].z * 0.23;
+        float flagGust = 0.75 + 0.25 * sin(uFlagWind * 0.7 + flagPhase);
+        float flagA1 = position.x * 4.2 - uFlagWind * 6.2 + flagPhase;
+        float flagA2 = position.x * 9.0 - uFlagWind * 9.5 + position.y * 2.4 + flagPhase;
+        float flagWave = 0.16 * sin(flagA1) + 0.07 * sin(flagA2);
+        float flagZ = position.x * flagGust * flagWave;
+        // slope of the cloth, so the folds catch the light
+        float flagDzDx = flagGust * (flagWave + position.x * (0.672 * cos(flagA1) + 0.63 * cos(flagA2)));
+        float flagDzDy = position.x * flagGust * 0.168 * cos(flagA2);
+        vec3 objectNormal = normalize(vec3(-flagDzDx, -flagDzDy, 1.0));
+        `
+      )
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += flagZ;');
+  };
+  mat.customProgramCacheKey = () => 'bavarian-flag-wind';
+  sharedFlagMat = mat;
+  return mat;
 }
 
-/** Ultra-simple 2-triangle Bavarian lozenge flag (zero custom shaders, zero shadows) */
+/** Bavarian lozenge flag hanging from its left edge (local x = 0), rippling in the wind */
 export function createWavingBavarianFlag(
   width: number,
   height: number,
-  _windUniform: { value: number }
+  windUniform: { value: number }
 ): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(width, height, 1, 1);
+  const geo = new THREE.PlaneGeometry(width, height, 16, 6);
   geo.translate(width * 0.5, 0, 0);
-  return new THREE.Mesh(geo, getSharedBavarianFlagMaterial());
+  // the shader moves the cloth out of its plane: keep it from being culled at the screen edge
+  geo.computeBoundingSphere();
+  geo.boundingSphere!.radius += width * 0.25;
+  return new THREE.Mesh(geo, getSharedBavarianFlagMaterial(windUniform));
 }
 
 /** Simple flagpole + finial + crisp Bavarian Rautenflagge */

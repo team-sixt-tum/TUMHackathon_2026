@@ -174,6 +174,7 @@ export class MunichMap implements GameMap {
   private sixtArea: { x: number; z: number; r: number } | null = null;
   private sixtStandSpot: { x: number; z: number; r: number } | null = null;
   private sixtPopup: THREE.Group | null = null;
+  private updateSixtPopup: ((elapsedTime: number) => void) | null = null;
   private driveOffRoute: Array<{ x: number; z: number }> = [];
   private updateLandmarks: ((elapsedTime: number) => void) | null = null;
   private landmarkKeepClear: Array<{ x: number; z: number; r: number }> = [];
@@ -858,7 +859,7 @@ export class MunichMap implements GameMap {
   /* ================================================================ SIXT station */
 
   /**
-   * Parks the fleet along both kerbs of Ludwigstraße with a SIXT pop-up stand on the pavement.
+   * Parks the fleet along both kerbs of Ludwigstraße in front of the SIXT-branded Bazargebäude.
    * The first 6 (showroom) cars stand on the stand's side, the rest on the opposite kerb.
    */
   private placeSixtStation(): void {
@@ -897,38 +898,23 @@ export class MunichMap implements GameMap {
     row(nRight, 1);
     row(nLeft, -1);
 
-    // pop-up stand on the pavement next to the middle of the row
+    // the SIXT branding sits on the Bazargebäude behind the row; the bays are marked on the road
     const c = heading(s0);
     const rx = -c.dz;
     const rz = c.dx;
-    let standOffset = road.road.w / 2 + 3.2;
-    for (const off of [road.road.w / 2 + 3.2, road.road.w / 2 + 2.6, road.road.w / 2 + 2]) {
-      if (this.isFree(c.x + rx * off, c.z + rz * off, 2.4)) {
-        standOffset = off;
-        break;
-      }
-    }
-    const standX = c.x + rx * standOffset;
-    const standZ = c.z + rz * standOffset;
-    this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
-    const facing = Math.atan2(-rx, -rz); // stand faces the street
-    this.sixtPopup = buildSixtPopup(this.physics, {
-      x: standX,
-      z: standZ,
-      yaw: facing,
-      along: { x: c.dx, z: c.dz },
-      bays: this.vehicleSpawns,
-    });
-    // static stand: one mesh per material (same geometry and look, ~50 fewer draw calls)
-    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, new Set());
+    this.sixtPopup = buildSixtPopup(this.physics, { bays: this.vehicleSpawns });
+    this.updateSixtPopup = this.sixtPopup.userData.update as (t: number) => void;
+    // static signage and bay lines: one mesh per material (far fewer draw calls);
+    // the waving flags stay live
+    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, this.sixtPopup.userData.animated as Set<THREE.Object3D>);
     // tagged after baking so the merged meshes carry the flag (sticker raycasts)
     this.sixtPopup.traverse((o) => {
       if (o instanceof THREE.Mesh) o.userData.isSixtPopup = true;
     });
     this.group.add(this.sixtPopup);
 
-    // player starts on the pavement a few metres south of the stand (clear of the flags),
-    // looking diagonally at the stand and the row of cars
+    // player starts on the pavement a few metres south of the middle of the row,
+    // looking diagonally along the row of cars
     const spawnOff = road.road.w / 2 + 1.6;
     const back = 9;
     this.playerSpawn = {
@@ -1992,6 +1978,7 @@ export class MunichMap implements GameMap {
     if (this.horizon) this.horizon.position.set(camera.position.x, 0, camera.position.z);
     if (this.updateLandmarks) this.updateLandmarks(elapsedTime);
     if (this.updateViceProps) this.updateViceProps(elapsedTime);
+    if (this.updateSixtPopup) this.updateSixtPopup(elapsedTime);
   }
 
   public dispose(): void {
