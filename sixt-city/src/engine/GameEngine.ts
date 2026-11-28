@@ -1128,6 +1128,8 @@ export class GameEngine {
         if (key) this.applyGateChoice(key);
       }
       if (this.input.consumePress('KeyX') || this.input.consumePress('Digit0')) this.insuranceGates.skip();
+      // while the cards are up nothing else answers keys: no radio, no leaving the car, no camera
+      return;
     }
     // Wasted screen: the active car is a total loss; Enter = continue with SIXT Insurance
     const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
@@ -2175,6 +2177,7 @@ export class GameEngine {
     const car = this.vehicleManager.getActiveVehicle();
     if (!car || this.mode !== 'vehicle') return;
     this.insuranceGates?.dispose();
+    this.setRadioWheelOpen(false);
     this.insuranceGates = new InsuranceGates(this.rendererManager.overlayScene, request, this.rendererManager.camera);
     this.insuranceGateMeta = { mode: request.mode, rawDamageEur: request.rawDamageEur };
     // no steering while choosing: the arrows / WASD pick a card (the world crawls anyway)
