@@ -234,6 +234,19 @@ export class PoliceSystem {
     return [...this.patrols.map((p) => p.visuals.root), ...this.footPatrols.flatMap((f) => f.roots)];
   }
 
+  /** Representative roots (1 patrol car + up to 2 distinct foot-patrol officers) for fast GPU prewarm */
+  public getPrewarmRoots(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    if (this.patrols.length > 0) {
+      out.push(this.patrols[0].visuals.root);
+      if (this.patrols[0].standing[0]) out.push(this.patrols[0].standing[0]);
+    }
+    if (this.footPatrols.length > 0) {
+      out.push(...this.footPatrols[0].roots.slice(0, 2));
+    }
+    return out;
+  }
+
   /** Kick off network downloads for all police assets so they are ready when init() runs */
   public static prefetchAssets(): void {
     prefetchSharedGltf(POLICE_CAR_MODEL);

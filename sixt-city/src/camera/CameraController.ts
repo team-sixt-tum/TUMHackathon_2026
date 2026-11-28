@@ -109,6 +109,7 @@ export class CameraController {
     this.transitionBlend = 0.15;
     this.startBlend(newMode === 'vehicle' ? 0.9 : 0.7);
     if (newMode === 'vehicle' && vehicle) {
+      this.perspective = 'cockpit';
       this.vehicleOrbitOffset = 0;
       this.vehiclePitch = 0.20;
       this.cockpitLookYaw = 0;

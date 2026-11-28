@@ -2,42 +2,43 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Munich NPC Rig &amp; Outfit Showcase</title>
+    <title>Munich NPC Reference Lineup</title>
     <style>
-      html, body { margin: 0; padding: 0; overflow: hidden; background: #cfd8e3; font-family: system-ui, sans-serif; }
-      #label { position: fixed; top: 12px; left: 12px; background: rgba(18, 22, 28, 0.8); color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+      html, body { margin: 0; padding: 0; overflow: hidden; background: #bfd6f2; font-family: system-ui, sans-serif; }
+      #label { position: fixed; top: 12px; left: 12px; background: rgba(18, 22, 28, 0.82); color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
     </style>
   </head>
   <body>
-    <div id="label">Loading Munich NPCs...</div>
+    <div id="label">Loading 7 Munich Reference Outfits...</div>
     <script type="module">
       import * as THREE from 'three';
       import { NpcFactory } from '/src/npcs/npcFactory.ts';
+      import { REFERENCE_LINEUP } from '/src/npcs/munichOutfits.ts';
 
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled = true;
       document.body.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#c8d8e8');
+      scene.background = new THREE.Color('#bfd6f2');
 
-      const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
-      camera.position.set(0, 1.85, 9.2);
-      camera.lookAt(0, 0.95, 0);
+      const camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 1.15, 7.6);
+      camera.lookAt(0, 0.92, 0);
 
-      scene.add(new THREE.HemisphereLight('#ffffff', '#8c8a80', 1.15));
-      const sun = new THREE.DirectionalLight('#fff6e5', 1.8);
-      sun.position.set(6, 10, 8);
+      scene.add(new THREE.HemisphereLight('#ffffff', '#948d80', 1.15));
+      const sun = new THREE.DirectionalLight('#fff6e5', 1.85);
+      sun.position.set(5, 8, 9);
       sun.castShadow = true;
       scene.add(sun);
 
       const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(30, 30),
-        new THREE.MeshStandardMaterial({ color: '#d8d4ca', roughness: 0.92 })
+        new THREE.PlaneGeometry(40, 40),
+        new THREE.MeshStandardMaterial({ color: '#d4cfc5', roughness: 0.92 })
       );
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
@@ -46,35 +47,26 @@
       const factory = new NpcFactory();
       await factory.load();
 
-      // 8 NPCs in 2 rows of 4: front row = outfit 0 per face, back row = outfit 1 & 2 per face
-      // Front row (z = 1.1): 4 distinct faces in Trachten/Munich outfit #0
-      // Back row  (z = -1.2): same 4 faces in different Munich outfits (#1 / #2)
       const rng = () => 0.5;
       const npcs = [];
-      const placements = [
-        { v: 0, x: -2.4, z: 1.1, yaw: 0.25 },  // girl1 outfit 0 (Tannengrün & Karo)
-        { v: 1, x: -0.8, z: 1.1, yaw: 0.15 },  // girl2 outfit 0 (Dirndl-Look Tannengrün)
-        { v: 2, x:  0.8, z: 1.1, yaw: -0.15 }, // man1 outfit 0 (Loden-Janker & Trachtenhemd)
-        { v: 3, x:  2.4, z: 1.1, yaw: -0.25 }, // man2 outfit 0 (Trachtenhemd Blau-Weiß)
-        { v: 4, x: -2.4, z: -1.1, yaw: -0.2 }, // girl1 outfit 1 (Maximilianstraße Camel)
-        { v: 5, x: -0.8, z: -1.1, yaw: 0.2 },  // girl2 outfit 1 (Wiesn-Chic Bordeaux)
-        { v: 6, x:  0.8, z: -1.1, yaw: -0.2 }, // man1 outfit 1 (Anthrazit-Janker & Rotkaro)
-        { v: 11, x: 2.4, z: -1.1, yaw: 0.2 },  // man2 outfit 2 (Tannengrün Strick & Chino)
-      ];
-      placements.forEach((p, idx) => {
-        const npc = factory.create(p.v, rng);
+      const spacing = 0.86;
+      const startX = -((REFERENCE_LINEUP.length - 1) * spacing) / 2;
+
+      REFERENCE_LINEUP.forEach((spec, i) => {
+        const npc = factory.createSpecific(spec.modelId, spec.outfitIndex, rng);
         if (!npc) return;
-        npc.root.position.set(p.x, 0, p.z);
-        npc.root.rotation.y = p.yaw;
-        NpcFactory.setGait(npc, 1.3);
-        if (npc.walk) npc.walk.time = idx * 0.22;
+        npc.root.position.set(startX + i * spacing, 0, 0);
+        npc.root.rotation.y = 0;
+        // Show in slight subtle walk/idle stance so outfits & accessories are crystal clear
+        NpcFactory.setGait(npc, 0.9);
+        if (npc.walk) npc.walk.time = i * 0.18;
         npc.mixer.update(0.01);
         scene.add(npc.root);
         npcs.push(npc);
       });
 
       document.getElementById('label').textContent =
-        `Loaded ${npcs.length} Munich NPCs (${factory.templateCount} base faces × Munich outfits) — live Mixamo Walk`;
+        `Loaded ${npcs.length} Munich Reference Outfits — live Mixamo Walk + 4-tier LOD ready`;
 
       let last = performance.now();
       function animate(now) {

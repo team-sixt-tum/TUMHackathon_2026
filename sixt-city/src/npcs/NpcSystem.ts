@@ -1,19 +1,33 @@
 import * as THREE from 'three';
+import { prefetchSharedGltf } from '../engine/gltfLoader';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
 import { makeRng } from '../police/policeConfig';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, SpawnPose } from '../world/GameMap';
-import { NPC_EDGE_MARGIN, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
-import { NpcAvatar, NpcFactory } from './npcFactory';
+import { NPC_EDGE_MARGIN, NPC_MODELS, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
+import { NpcAvatar, NpcFactory, NpcLodLevel } from './npcFactory';
 import { PedestrianNetwork, WalkEdge } from './PedestrianNetwork';
 import { DynamicObstacle, PedestrianWalker } from './PedestrianWalker';
+
+/**
+ * Distance LOD thresholds (metres from active camera):
+ * - < LOD_CLOSE_M:  full rigged mesh + 3D Munich accessories + castShadow + 60 Hz animation
+ * - < LOD_MID_M:    rigged mesh, no accessories, no shadow, throttled 20 Hz animation
+ * - < LOD_FAR_M:    ~90-tri outfit-colored proxy (0 bones, 0 skinning, 0 shadows)
+ * - >= LOD_FAR_M:   culled (hidden, walker steps at 5 Hz in background)
+ */
+const LOD_CLOSE_M = 28;
+const LOD_MID_M = 68;
+const LOD_FAR_M = 160;
+/** Hysteresis band (m) so NPCs never flicker at LOD boundaries */
+const LOD_HYSTERESIS = 3.5;
 
 interface ActiveNpc {
   walker: PedestrianWalker;
   avatar: NpcAvatar;
   groundY: number;
   groundTimer: number;
-  /** Optional partner walking slightly beside this leader (when spawned as a pair) */
+  simAccum: number;
   partner?: {
     avatar: NpcAvatar;
     side: number;
@@ -27,7 +41,7 @@ interface ActiveNpc {
  * - Builds a strictly building-free, water-free, carriageway-aware PedestrianNetwork from MunichMap
  * - Populates sidewalks, pedestrian zones (Marienplatz, Kaufingerstraße, Theatinerstraße),
  *   and park walkways (Hofgarten) with Mixamo-animated locals dressed in Munich outfits
- * - Provides a simulation & live 3D heatmap overlay to verify movement quality
+ * - Uses 4-tier distance LOD + animation/simulation throttling so frame rate stays locked high
  */
 export class NpcSystem {
   private readonly factory = new NpcFactory();
@@ -39,7 +53,7 @@ export class NpcSystem {
   private playerPos: () => THREE.Vector3 | null = () => null;
   private extraObstacles: () => DynamicObstacle[] = () => [];
 
-  // Optional in-game live movement heatmap overlay (?npcHeatmap=1 or __SIXT_CITY__.toggleNpcHeatmap())
+  // Optional debug-only 3D ground heatmap (?npcHeatmap=1 or __SIXT_CITY__.toggleNpcHeatmap())
   private heatmapMesh: THREE.Mesh | null = null;
   private heatmapCanvas: HTMLCanvasElement | null = null;
   private heatmapCtx: CanvasRenderingContext2D | null = null;
@@ -60,6 +74,11 @@ export class NpcSystem {
     this.extraObstacles = fn;
   }
 
+  /** Kick off network downloads for all 4 NPC base GLBs so they overlap with fleet loading */
+  public static prefetchAssets(): void {
+    for (const spec of NPC_MODELS) prefetchSharedGltf(spec.url);
+  }
+
   public getRoots(): THREE.Object3D[] {
     const out: THREE.Object3D[] = [];
     for (const n of this.npcs) {
@@ -69,28 +88,61 @@ export class NpcSystem {
     return out;
   }
 
+  /** One representative root per unique NPC template (4 instead of 40) for fast GPU shader/geometry prewarm */
+  public getPrewarmRoots(): THREE.Object3D[] {
+    const seen = new Set<string>();
+    const out: THREE.Object3D[] = [];
+    for (const n of this.npcs) {
+      if (!seen.has(n.avatar.modelId)) {
+        seen.add(n.avatar.modelId);
+        out.push(n.avatar.root);
+      }
+      if (n.partner && !seen.has(n.partner.avatar.modelId)) {
+        seen.add(n.partner.avatar.modelId);
+        out.push(n.partner.avatar.root);
+      }
+      if (seen.size >= NPC_MODELS.length) break;
+    }
+    return out;
+  }
+
   /** Positions of all walking NPCs so patrol cars brake cleanly for them */
   public getObstaclePositions(): Array<{ x: number; z: number }> {
     const out: Array<{ x: number; z: number }> = [];
     for (const n of this.npcs) {
-      out.push({ x: n.avatar.root.position.x, z: n.avatar.root.position.z });
+      const p = n.walker.getPose();
+      out.push({ x: p.x, z: p.z });
       if (n.partner) out.push({ x: n.partner.avatar.root.position.x, z: n.partner.avatar.root.position.z });
     }
     return out;
   }
 
   public getInfo(): Record<string, number> {
-    const totalPeople = this.npcs.reduce((acc, n) => acc + (n.partner ? 2 : 1), 0);
+    let lod0 = 0, lod1 = 0, lod2 = 0, lod3 = 0;
+    const countLod = (a: NpcAvatar) => {
+      if (a.lod === 0) lod0++;
+      else if (a.lod === 1) lod1++;
+      else if (a.lod === 2) lod2++;
+      else lod3++;
+    };
+    for (const n of this.npcs) {
+      countLod(n.avatar);
+      if (n.partner) countLod(n.partner.avatar);
+    }
     const stats = this.net?.getStats() ?? { nodes: 0, edges: 0, crosswalks: 0, pedestrianEdges: 0, sidewalkEdges: 0 };
     return {
-      npcs: totalPeople,
+      npcs: lod0 + lod1 + lod2 + lod3,
       walkers: this.npcs.length,
       templates: this.factory.templateCount,
+      lod0Close: lod0,
+      lod1Mid: lod1,
+      lod2Proxy: lod2,
+      lod3Culled: lod3,
       ...stats,
     };
   }
 
-  public getNpcs(): Array<{ x: number; z: number; yaw: number; speed: number; model: string; outfit: string; kind: string }> {
+  public getNpcs(): Array<{ x: number; z: number; yaw: number; speed: number; model: string; outfit: string; kind: string; lod: number }> {
     return this.npcs.map((n) => {
       const p = n.walker.getPose();
       return {
@@ -101,6 +153,7 @@ export class NpcSystem {
         model: n.avatar.modelId,
         outfit: n.avatar.outfitId,
         kind: p.edgeKind,
+        lod: n.avatar.lod,
       };
     });
   }
@@ -127,7 +180,6 @@ export class NpcSystem {
 
   private spawnCrowd(targetCount: number, spawn: SpawnPose, rng: () => number, seed: number): void {
     const net = this.net!;
-    // Spawn on clean non-crosswalk edges (sidewalks, pedestrian zones, park paths)
     const eligible = net.edges.filter((e) => e.kind !== 'crosswalk' && e.kind !== 'connector' && e.length >= 2.0);
     if (eligible.length === 0) return;
 
@@ -137,7 +189,6 @@ export class NpcSystem {
       return Math.hypot(mx - spawn.x, mz - spawn.z);
     };
 
-    // Tiered spawn pools: lively crowd right around SIXT / Ludwigstraße + Odeonsplatz / Marienplatz / Altstadt
     const nearPool = eligible.filter((e) => {
       const d = midDist(e);
       return d >= 10 && d <= 95;
@@ -152,7 +203,6 @@ export class NpcSystem {
     let spawnedPeople = 0;
     let variantCursor = 0;
 
-    // Guarantee at least 6 visible locals strolling right around Ludwigstraße / SIXT station
     const nearTarget = Math.min(8, Math.ceil(targetCount * 0.22));
     const pedTarget = Math.min(12, Math.ceil(targetCount * 0.3));
 
@@ -191,10 +241,10 @@ export class NpcSystem {
         avatar,
         groundY: 0,
         groundTimer: rng() * 0.35,
+        simAccum: 0,
       };
       spawnedPeople++;
 
-      // Optionally pair up with a friend/partner walking slightly side-by-side if space allows
       if (spawnedPeople < targetCount && rng() < NPC_PAIR_SHARE) {
         const partnerAvatar = this.factory.create(variantCursor++, rng);
         if (partnerAvatar) {
@@ -222,7 +272,6 @@ export class NpcSystem {
     const fz = Math.cos(pose.yaw);
     const rx = -fz;
     const rz = fx;
-    // Try side-by-side first; if tight sidewalk near a wall/kerb, tuck cleanly single-file behind!
     let px = pose.x + rx * p.side + fx * p.along;
     let pz = pose.z + rz * p.side + fz * p.along;
     if (!this.net.isWalkablePoint(px, pz, pose.onCrosswalk)) {
@@ -241,14 +290,67 @@ export class NpcSystem {
     p.avatar.root.rotation.y = pose.yaw;
   }
 
-  /** Per rendered frame: advance walkers, blend walk/idle animation, update optional live heatmap */
-  public update(dt: number): void {
+  private pickLod(dist: number, current: NpcLodLevel): NpcLodLevel {
+    const h = LOD_HYSTERESIS;
+    if (current === 0) {
+      if (dist > LOD_FAR_M + h) return 3;
+      if (dist > LOD_MID_M + h) return 2;
+      if (dist > LOD_CLOSE_M + h) return 1;
+      return 0;
+    }
+    if (current === 1) {
+      if (dist < LOD_CLOSE_M - h) return 0;
+      if (dist > LOD_FAR_M + h) return 3;
+      if (dist > LOD_MID_M + h) return 2;
+      return 1;
+    }
+    if (current === 2) {
+      if (dist < LOD_CLOSE_M - h) return 0;
+      if (dist < LOD_MID_M - h) return 1;
+      if (dist > LOD_FAR_M + h) return 3;
+      return 2;
+    }
+    // current === 3
+    if (dist < LOD_CLOSE_M - h) return 0;
+    if (dist < LOD_MID_M - h) return 1;
+    if (dist < LOD_FAR_M - h) return 2;
+    return 3;
+  }
+
+  private animateAvatar(avatar: NpcAvatar, speed: number, dt: number): void {
+    if (avatar.lod === 3) return;
+    if (avatar.lod === 2) {
+      NpcFactory.updateProxyWalk(avatar, speed, dt);
+      return;
+    }
+    if (avatar.lod === 0) {
+      // Full 60 Hz skeletal animation when close
+      NpcFactory.setGait(avatar, speed);
+      avatar.mixer.update(dt);
+      return;
+    }
+    // LOD 1 (mid-range): throttle skeletal skinning to ~20 Hz (saves ~66% CPU skinning!)
+    avatar.animAccum += dt;
+    if (avatar.animAccum >= 0.05) {
+      NpcFactory.setGait(avatar, speed);
+      avatar.mixer.update(avatar.animAccum);
+      avatar.animAccum = 0;
+    }
+  }
+
+  /**
+   * Per rendered frame:
+   * - Updates distance-based 4-tier LOD from camera position
+   * - Throttles off-screen/far simulation and mid-range skeletal skinning
+   */
+  public update(dt: number, cameraPos?: THREE.Vector3): void {
     if (this.npcs.length === 0) return;
 
-    // Collect dynamic obstacles once per frame
+    const player = this.playerPos();
+    const refPos = cameraPos ?? player;
+
     const obs = this.obstacles;
     obs.length = 0;
-    const player = this.playerPos();
     if (player) obs.push({ x: player.x, z: player.z, r: 0.55, isVehicle: false });
     for (const v of this.vehicles.vehicles) {
       const pos = v.getPosition(this.tmp);
@@ -261,29 +363,41 @@ export class NpcSystem {
     }
 
     for (const n of this.npcs) {
-      const pose = n.walker.update(dt, obs);
+      const prevPose = n.walker.getPose();
+      const dist = refPos ? Math.hypot(prevPose.x - refPos.x, prevPose.z - refPos.z) : 0;
+      const nextLod = this.pickLod(dist, n.avatar.lod);
+      NpcFactory.setLod(n.avatar, nextLod);
+      if (n.partner) NpcFactory.setLod(n.partner.avatar, nextLod);
+
+      // LOD 3 (beyond 160 m): advance walker coarsely at 5 Hz in background, zero GPU/animation cost
+      if (nextLod === 3) {
+        n.simAccum += dt;
+        if (n.simAccum >= 0.2) {
+          n.walker.update(n.simAccum, []);
+          n.simAccum = 0;
+        }
+        continue;
+      }
+
+      // Catch up any accumulated distant sim delta smoothly when entering view
+      const stepDt = dt + n.simAccum;
+      n.simAccum = 0;
+      const pose = n.walker.update(stepDt, nextLod <= 1 ? obs : []);
+
       n.avatar.root.position.set(pose.x, n.groundY, pose.z);
       n.avatar.root.rotation.y = pose.yaw;
-
-      // Distance culling on skeletal animation updates: always animate within 115 m of player
-      const near = !player || Math.hypot(pose.x - player.x, pose.z - player.z) < 115;
-      if (near) {
-        NpcFactory.setGait(n.avatar, pose.speed);
-        n.avatar.mixer.update(dt);
-      }
+      this.animateAvatar(n.avatar, pose.speed, dt);
 
       if (n.partner) {
         this.placePartner(n, pose);
-        if (near) {
-          NpcFactory.setGait(n.partner.avatar, pose.speed);
-          n.partner.avatar.mixer.update(dt);
-        }
+        this.animateAvatar(n.partner.avatar, pose.speed, dt);
       }
 
-      n.groundTimer -= dt;
-      if (n.groundTimer <= 0) {
-        n.groundTimer = 0.45;
-        if (near) {
+      // Physics ground raycast only needed for close/mid visible rigged NPCs
+      if (nextLod <= 1) {
+        n.groundTimer -= dt;
+        if (n.groundTimer <= 0) {
+          n.groundTimer = nextLod === 0 ? 0.35 : 0.9;
           this.tmp.set(pose.x, 3, pose.z);
           const hit = this.physics.raycastWorld(this.tmp, this.down, 6);
           if (hit && hit.point.y < 1.2) n.groundY = hit.point.y;
@@ -314,7 +428,6 @@ export class NpcSystem {
     }
   }
 
-  /** Toggles an in-game 3D ground-plane heatmap showing where NPCs walk in real time */
   public setHeatmapVisible(visible: boolean): boolean {
     if (!this.net) return false;
     if (!this.heatmapMesh && visible) {
@@ -325,7 +438,6 @@ export class NpcSystem {
       const ctx = canvas.getContext('2d')!;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw network edges faintly so paths are immediately legible on the ground
       ctx.lineWidth = 1.2;
       for (const e of this.net.edges) {
         if (e.from > e.to) continue;
@@ -372,11 +484,6 @@ export class NpcSystem {
     return this.setHeatmapVisible(!(this.heatmapMesh?.visible ?? false));
   }
 
-  /**
-   * Debug / automated verification (mirrors PoliceSystem.simulate):
-   * Simulates `count` pedestrians for `seconds` of game time and audits every step for
-   * building clipping, water intrusions, non-crosswalk asphalt intrusions, yaw flips, and stuck time.
-   */
   public simulate(seconds = 300, count = 40, seed = 2026): Record<string, number> {
     const net = this.net;
     if (!net) return {};

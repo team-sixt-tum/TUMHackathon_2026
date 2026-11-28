@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
 import { IntroCutsceneScene } from '../intro/IntroCutsceneScene';
 import { DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
@@ -24,7 +25,7 @@ import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
 import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
-import { PhysicsWorld } from './PhysicsWorld';
+import { COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE, makeCollisionGroups, PhysicsWorld } from './PhysicsWorld';
 import { RendererManager } from './RendererManager';
 import { clearGltfCache } from './gltfLoader';
 import { clearSharedVehicleTemplates } from '../vehicles/VehicleAssetLoader';
@@ -98,6 +99,7 @@ export class GameEngine {
   private mode: ControlMode = 'character';
   private radioWheelOpen = false;
   private radioWheelSelected = 0;
+  private caraCallActive = false;
   private stickerWheelOpen = false;
   private stickerWheelSelected = 0;
   private stickerTargetLabel: string | null = null;
@@ -146,27 +148,30 @@ export class GameEngine {
 
     this.input = new InputManager(this.rendererManager.renderer.domElement);
 
-    // Weighted progress across ALL real loading phases (capped at 99% until final render finishes):
+    // Weighted progress across ALL real loading phases (strictly capped below 100% until ready):
     //   0.03 engine init
-    // + 0.20 Munich map build
-    // + 0.52 SIXT fleet models (all 15)
-    // + 0.09 police patrols & officers
-    // + 0.06 player character & animation retargeting
-    // + 0.08 physics warmup, GPU prewarm & intro staging
-    // = 0.98 max while loading -> transitions directly to ready (BOOK MY CAR) at 100%.
+    // + 0.18 Munich map build
+    // + 0.48 SIXT fleet models (all 15)
+    // + 0.08 police patrols & officers
+    // + 0.08 Munich civilian NPCs
+    // + 0.05 player character & animation retargeting
+    // + 0.08 physics warmup, stickers, GPU prewarm & intro staging
+    // = 0.98 max while loading -> transitions directly to ready (BOOK MY CAR) when done.
     let worldFraction = 0;
     let fleetFraction = 0;
     let policeFraction = 0;
+    let npcFraction = 0;
     let characterFraction = 0;
     let finalizeFraction = 0;
 
     const updateProgress = (stage?: string) => {
       const total =
         0.03 +
-        worldFraction * 0.2 +
-        fleetFraction * 0.52 +
-        policeFraction * 0.09 +
-        characterFraction * 0.06 +
+        worldFraction * 0.18 +
+        fleetFraction * 0.48 +
+        policeFraction * 0.08 +
+        npcFraction * 0.08 +
+        characterFraction * 0.05 +
         finalizeFraction * 0.08;
       this.setLoadProgress(total, stage);
     };
@@ -201,7 +206,7 @@ export class GameEngine {
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
     updateProgress('Preparing the SIXT fleet');
 
-    // Start police initialization concurrently with attaching & finishing the SIXT fleet
+    // Start police & Munich civilian NPC initialization concurrently with finishing the SIXT fleet
     let policePromise: Promise<void> = Promise.resolve();
     if (this.gameMap.getTrafficRoads) {
       PoliceSystem.prefetchAssets();
@@ -219,6 +224,23 @@ export class GameEngine {
       policeFraction = 1;
     }
 
+    let npcPromise: Promise<void> = Promise.resolve();
+    if (this.gameMap.getPedestrianData) {
+      NpcSystem.prefetchAssets();
+      this.npcs = new NpcSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
+      npcPromise = this.npcs
+        .init(this.gameMap, this.gameMap.playerSpawn, (stage) => {
+          npcFraction = Math.max(npcFraction, 0.45);
+          updateProgress(fleetFraction >= 1 && policeFraction >= 1 ? stage : undefined);
+        })
+        .then(() => {
+          npcFraction = 1;
+          updateProgress();
+        });
+    } else {
+      npcFraction = 1;
+    }
+
     const fleetPromise = this.vehicleManager
       .spawnFleet(() => {
         this.publishHudSnapshot(true);
@@ -228,22 +250,18 @@ export class GameEngine {
     await Promise.all([
       fleetPromise,
       policePromise,
+      npcPromise,
       Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]),
     ]);
     if (this.disposed) return;
 
-    finalizeFraction = 0.25;
-    updateProgress('Setting up the streets');
-
-    if (this.gameMap.getPedestrianData) {
-      this.npcs = new NpcSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
-      await this.npcs.init(this.gameMap, this.gameMap.playerSpawn, (stage) =>
-        this.setLoadProgress(0.992, stage)
-      );
-      if (this.disposed) return;
+    if (this.npcs) {
       this.police?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
       this.npcs.setExtraObstacleSource(() => this.police?.getObstacleList() ?? []);
     }
+
+    finalizeFraction = 0.25;
+    updateProgress('Setting up the streets');
     this.damageEffects = new DamageEffects();
     this.rendererManager.scene.add(this.damageEffects.group);
     void this.telemetryService.initSession(this.mapId, this.vehicleManager.getFleetConditionSnapshots());
@@ -311,18 +329,21 @@ export class GameEngine {
     // character, the phone and their shaders are all in place before PLAY can be pressed.
     this.stageIntroCutscene();
 
-    // Batched GPU prewarm for fleet, police, and upsell assets (avoids macOS Metal GPU timeouts)
+    // Batched GPU prewarm using representative roots per shared template (avoids 20+ redundant renders)
     const prewarmRoots: THREE.Object3D[] = [
       ...this.vehicleManager.vehicles.map((v) => v.visuals.root),
-      ...(this.police ? this.police.getRoots() : []),
-      ...(this.npcs ? this.npcs.getRoots() : []),
+      ...(this.police ? this.police.getPrewarmRoots() : []),
+      ...(this.npcs ? this.npcs.getPrewarmRoots() : []),
       ...(upsellPrewarmRoot ? [upsellPrewarmRoot] : []),
       // GTA map props (totem textures, bridge flags, flamingos) so driving never hitches
       ...['ViceCityProps', 'ViceWelcomeArch']
         .map((name) => this.gameMap.group.getObjectByName(name))
         .filter((obj): obj is THREE.Object3D => !!obj),
     ];
-    await this.rendererManager.prewarmAsync(prewarmRoots, () => this.disposed, 3);
+    await this.rendererManager.prewarmAsync(prewarmRoots, () => this.disposed, 3, (f) => {
+      finalizeFraction = 0.6 + f * 0.35;
+      updateProgress('Compiling shaders & staging scene');
+    });
     if (this.disposed) return;
     this.upsell?.endPrewarm();
 
@@ -432,6 +453,11 @@ export class GameEngine {
         const active = this.vehicleManager.getActiveVehicle();
         for (const v of this.vehicleManager.vehicles) v.visuals.root.visible = !hidden || (keepActive && v === active);
         this.lodTimer = -1e9; // freeze LOD so it does not re-show them
+      },
+      /** per car: largest gap (m) between visible body top and what the player stands on */
+      probeCarRoofs: () => this.debugProbeCarRoofs(),
+      teleportPlayer: (x: number, y: number, z: number) => {
+        if (this.mode === 'character') this.character.setActive(true, new THREE.Vector3(x, y, z));
       },
       setCharacterHidden: (hidden: boolean) => {
         this.rendererManager.scene.traverse((o) => {
@@ -548,7 +574,7 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
-      this.npcs?.update(frameDt);
+      this.npcs?.update(frameDt, this.rendererManager.camera.position);
       this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.vehicleManager.setCockpitDriverHidden(
         this.mode === 'vehicle' && this.cameraController.getPerspective() === 'cockpit'
@@ -631,11 +657,13 @@ export class GameEngine {
     const wreckedNow = !!activeCar && activeCar.damage.isWrecked();
     if (wreckedNow !== this.wasted) {
       this.wasted = wreckedNow;
+      this.audio.setWasted(wreckedNow);
       this.publishHudSnapshot(true);
     }
     if (this.wasted && activeCar) {
       if (this.input.consumePress('Enter') || this.input.consumePress('NumpadEnter')) {
         this.wasted = false;
+        this.audio.setWasted(false);
         this.repairVehicleInstance(activeCar, false);
         this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
         this.publishHudSnapshot(true);
@@ -658,7 +686,7 @@ export class GameEngine {
       this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
     }
     // R: in the car it opens / closes the radio wheel, on foot it turns the radio on / off
-    if (this.input.consumePress('KeyR')) {
+    if (!this.caraCallActive && this.input.consumePress('KeyR')) {
       if (!this.audio.hasRadio()) {
         this.showToast('Radio', 'No music files (public/audio/)', 2);
       } else if (this.mode === 'vehicle') {
@@ -685,7 +713,7 @@ export class GameEngine {
       this.handleStickerWheelInput();
     }
     // N: next song in the fixed playlist order
-    if (this.input.consumePress('KeyN')) {
+    if (!this.caraCallActive && this.input.consumePress('KeyN')) {
       if (!this.audio.hasRadio()) {
         this.showToast('Radio', 'No music files (public/audio/)', 2);
       } else {
@@ -711,18 +739,20 @@ export class GameEngine {
    * Slots: "Radio off" (RADIO_OFF, bottom centre) followed by every song in RADIO_TRACKS.
    * R, Enter or Esc close it.
    */
-  private setRadioWheelOpen(open: boolean): void {
+  private setRadioWheelOpen(open: boolean, silent = false): void {
     if (open === this.radioWheelOpen) return;
     this.radioWheelOpen = open;
     // the arrows steer the car otherwise; W/S/A/D keep driving while the wheel is open
     this.input.setSuppressedKeys(this.radioWheelOpen || this.stickerWheelOpen ? RADIO_WHEEL_KEYS : []);
     if (open) {
       this.radioWheelSelected = this.audio.isRadioOn() ? this.audio.getTrackIndex() : RADIO_OFF;
-    } else if (this.audio.isRadioOn()) {
-      const track = RADIO_TRACKS[this.audio.getTrackIndex()];
-      if (track) this.showToast('Radio', `♪ ${track.title} — ${track.artist}`, 2.2);
-    } else {
-      this.showToast('Radio', 'Off', 1.4);
+    } else if (!silent) {
+      if (this.audio.isRadioOn()) {
+        const track = RADIO_TRACKS[this.audio.getTrackIndex()];
+        if (track) this.showToast('Radio', `♪ ${track.title} — ${track.artist}`, 2.2);
+      } else {
+        this.showToast('Radio', 'Off', 1.4);
+      }
     }
     this.publishHudSnapshot(true);
   }
@@ -1169,9 +1199,19 @@ export class GameEngine {
     this.audio.phoneRing();
   }
 
-  /** Cara rings or is on the line: these keys belong to the phone, not to the car / radio */
+  /** Cara rings or is on the line: reserve phone keys (E / R) and shut off the radio */
   public setCallKeys(codes: string[]): void {
+    const active = codes.length > 0;
+    const changed = this.caraCallActive !== active;
+    this.caraCallActive = active;
     this.input?.setCallKeys(codes);
+    if (active && this.radioWheelOpen) {
+      this.setRadioWheelOpen(false, true);
+    }
+    this.audio.setRadioCallShutoff(active);
+    if (changed && this.ready) {
+      this.publishHudSnapshot(true);
+    }
   }
 
   /** Drive the 3D phone-to-ear pose (on foot), reserve Space for push-to-talk, and duck city audio */
@@ -1247,6 +1287,48 @@ export class GameEngine {
 
   public simulateExplosionOnActiveVehicle(): void {
     this.debugExplodeVehicle(undefined);
+  }
+
+  private debugProbeCarRoofs(): Array<{ id: string; worstSinkCm: number; worstFloatCm: number; samples: number }> {
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const groups = makeCollisionGroups(COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE);
+    const out: Array<{ id: string; worstSinkCm: number; worstFloatCm: number; samples: number }> = [];
+    for (const veh of this.vehicleManager.vehicles) {
+      const root = veh.visuals.root;
+      root.updateMatrixWorld(true);
+      const [, , cl] = veh.config.chassisDimensions;
+      const meshes: THREE.Object3D[] = [];
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.visible && !o.userData.interior) meshes.push(o);
+      });
+      let sink = 0;
+      let float = 0;
+      let n = 0;
+      for (let i = 0; i <= 20; i++) {
+        for (const lx of [-0.35, 0, 0.35]) {
+          const local = new THREE.Vector3(lx, 4, -cl * 0.5 + (cl * i) / 20);
+          const origin = local.applyMatrix4(root.matrixWorld);
+          ray.set(origin, down);
+          ray.far = 6;
+          const vis = ray.intersectObjects(meshes, false)[0];
+          if (!vis) continue;
+          const hit = this.physics.world.castRay(
+            new RAPIER.Ray(origin, { x: 0, y: -1, z: 0 }), 6, true, undefined, groups
+          );
+          if (!hit) continue;
+          const physY = origin.y - hit.timeOfImpact;
+          const d = vis.point.y - physY;
+          // only where you can stand: near-horizontal body surface above the sill
+          if (vis.point.y - root.position.y < 0.5) continue;
+          n++;
+          if (d > sink) sink = d;
+          if (-d > float) float = -d;
+        }
+      }
+      out.push({ id: veh.config.id, worstSinkCm: Math.round(sink * 100), worstFloatCm: Math.round(float * 100), samples: n });
+    }
+    return out;
   }
 
   private debugDamageVehicle(id?: string, amount = 35, dir?: [number, number, number]): unknown {

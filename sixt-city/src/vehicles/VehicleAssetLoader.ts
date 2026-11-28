@@ -232,6 +232,15 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
           matName.includes('window') ||
           matName.includes('windshield') ||
           (mat instanceof THREE.MeshPhysicalMaterial && mat.transmission > 0.35));
+      // Some Sketchfab/CSR2 interior atlases store specular/glossiness in the PNG alpha channel
+      // and export with alphaMode=BLEND (transparent=true, opacity=1, depthWrite=false), turning
+      // matte leather steering wheels invisible and breaking cabin depth sorting.
+      const isMisflaggedOpaqueInterior =
+        matName.includes('interior') &&
+        !matName.includes('glass') &&
+        !matName.includes('window') &&
+        mat.transparent &&
+        mat.opacity >= 0.95;
 
       if (mat instanceof THREE.MeshPhysicalMaterial) {
         if (isGlassMat) {
@@ -242,8 +251,15 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
           mat.clearcoat = 1.0;
           mat.depthWrite = false;
           mat.side = THREE.FrontSide;
-        } else if (mat.transmission > 0) {
-          mat.transmission = 0;
+        } else {
+          if (mat.transmission > 0) {
+            mat.transmission = 0;
+          }
+          if (isMisflaggedOpaqueInterior) {
+            mat.transparent = false;
+            mat.depthWrite = true;
+            mat.alphaTest = 0;
+          }
         }
         mat.envMapIntensity = Math.max(mat.envMapIntensity || 1, 1.3);
         mat.needsUpdate = true;
@@ -253,6 +269,10 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
           mat.opacity = isInsideWindow ? 0.1 : 0.28;
           mat.depthWrite = false;
           mat.side = THREE.FrontSide;
+        } else if (isMisflaggedOpaqueInterior) {
+          mat.transparent = false;
+          mat.depthWrite = true;
+          mat.alphaTest = 0;
         }
         mat.envMapIntensity = Math.max(mat.envMapIntensity || 1, 1.2);
         mat.needsUpdate = true;
@@ -464,14 +484,11 @@ function buildCompactedSubGeometry(
   const newVertCount = uniqueOldIndices.length;
 
   for (const attrName of Object.keys(sourceGeo.attributes)) {
-    // read through the attribute accessors: works for plain AND interleaved buffers
+    // Unpack into Float32Array via attribute accessors: works for plain, interleaved, and
+    // meshopt-quantized normalized integer buffers without truncating denormalized floats to 0.
     const srcAttr = sourceGeo.attributes[attrName] as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
     const itemSize = srcAttr.itemSize;
-    const srcArray = (srcAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
-      ? (srcAttr as THREE.InterleavedBufferAttribute).data.array
-      : (srcAttr as THREE.BufferAttribute).array;
-    const Ctor = srcArray.constructor as new (len: number) => THREE.TypedArray;
-    const dstArr = new Ctor(newVertCount * itemSize);
+    const dstArr = new Float32Array(newVertCount * itemSize);
     for (let i = 0; i < newVertCount; i++) {
       const oldIdx = uniqueOldIndices[i];
       const dstBase = i * itemSize;
@@ -479,8 +496,7 @@ function buildCompactedSubGeometry(
         dstArr[dstBase + k] = srcAttr.getComponent(oldIdx, k);
       }
     }
-    // keep raw (possibly quantised) values; normalisation flag stays the same
-    outGeo.setAttribute(attrName, new THREE.BufferAttribute(dstArr, itemSize, srcAttr.normalized));
+    outGeo.setAttribute(attrName, new THREE.BufferAttribute(dstArr, itemSize, false));
   }
 
   const IndexCtor = newVertCount > 65535 ? Uint32Array : Uint16Array;

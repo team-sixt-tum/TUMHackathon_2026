@@ -477,11 +477,13 @@ export class RendererManager {
   public async prewarmAsync(
     objects: THREE.Object3D[],
     isAborted: () => boolean = () => false,
-    batchSize = 3
+    batchSize = 3,
+    onProgress?: (fraction: number) => void
   ): Promise<void> {
     if (this.contextLost || isAborted()) return;
     // Compile all active materials once before drawing
     this.renderer.compile(this.scene, this.camera);
+    const total = Math.max(1, objects.length);
     for (let i = 0; i < objects.length; i += batchSize) {
       if (this.contextLost || isAborted()) return;
       const slice = objects.slice(i, i + batchSize);
@@ -498,6 +500,7 @@ export class RendererManager {
         c.o.frustumCulled = c.culled;
         c.o.visible = c.visible;
       }
+      onProgress?.(Math.min(1, (i + slice.length) / total));
       // Yield a frame between batches so Metal flushes command buffers cleanly
       await new Promise((r) => setTimeout(r, 16));
     }

@@ -34,7 +34,7 @@ export class InputManager {
       ) {
         e.preventDefault();
       }
-      if (!this.keysDown.has(code)) {
+      if (!e.repeat && !this.keysDown.has(code) && !this.blockedKeys.has(code) && !this.callKeys.has(code)) {
         this.justPressed.add(code);
       }
       this.keysDown.add(code);
@@ -136,6 +136,9 @@ export class InputManager {
    * e.g. Space while push-to-talk is active during an advisor phone call.
    */
   public setBlockedKeys(codes: string[]): void {
+    for (const c of this.blockedKeys) {
+      this.justPressed.delete(c);
+    }
     this.blockedKeys = new Set(codes);
     for (const c of codes) {
       this.justPressed.delete(c);
@@ -147,6 +150,9 @@ export class InputManager {
    * or is on the line, E / R answer the phone instead of leaving the car / opening the radio.
    */
   public setCallKeys(codes: string[]): void {
+    for (const c of this.callKeys) {
+      this.justPressed.delete(c);
+    }
     this.callKeys = new Set(codes);
     for (const c of codes) {
       this.justPressed.delete(c);
