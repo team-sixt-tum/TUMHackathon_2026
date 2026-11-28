@@ -42,7 +42,9 @@ export class VehicleController {
 
   private readonly physics: PhysicsWorld;
   private isDriven = false;
+  private settleStepsRemaining = 55;
   private currentSteer = 0;
+  private visualSteeringWheelAngle = 0;
   private currentThrottle = 0;
   private isBrakingVisual = false;
   private isReversingVisual = false;
@@ -209,6 +211,19 @@ export class VehicleController {
     const lateralSpeedMs = this.tempVel.dot(this.tempRight);
     const totalSpeedMs = Math.hypot(linvel.x, linvel.z);
     this.speedKmh = totalSpeedMs * 3.6;
+
+    // Fast-path for completely settled parked vehicles: skip redundant wheel raycasts while asleep
+    if (!this.isDriven && this.settleStepsRemaining <= 0) {
+      const speed3d = Math.hypot(linvel.x, linvel.y, linvel.z);
+      if (speed3d < 0.06 && this.chassisBody.isSleeping()) {
+        return;
+      }
+      if (speed3d > 0.12) {
+        this.settleStepsRemaining = 40;
+      }
+    } else if (this.settleStepsRemaining > 0) {
+      this.settleStepsRemaining--;
+    }
 
     let engineForce = 0;
     let frontBrake = 0;
@@ -559,9 +574,15 @@ export class VehicleController {
       }
     }
 
-    // Rotate real GLB steering wheel cleanly in-plane by a natural +/- 42 degrees
+    // Smoothly rotate the real GLB steering wheel in-plane (+/- 42 deg) with realistic power-steering feel
     if (this.visuals.steeringWheelNode) {
-      this.visuals.steeringWheelNode.rotation.z = -this.getSteerNormalized() * 0.74;
+      const targetAngle = -this.getSteerNormalized() * 0.74;
+      this.visualSteeringWheelAngle = THREE.MathUtils.lerp(
+        this.visualSteeringWheelAngle,
+        targetAngle,
+        0.22
+      );
+      this.visuals.steeringWheelNode.rotation.z = this.visualSteeringWheelAngle;
     }
   }
 

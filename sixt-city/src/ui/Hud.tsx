@@ -74,6 +74,12 @@ export const Hud: React.FC<HudProps> = ({
               <span>{hud.isSprinting ? 'SPRINTING' : 'EXPLORING ON FOOT'}</span>
             </>
           )}
+          <span style={{ opacity: 0.55 }}>•</span>
+          <span>
+            {hud.fleetLoadedCount < hud.fleetTotalCount
+              ? `LOADING FLEET ${hud.fleetLoadedCount}/${hud.fleetTotalCount}`
+              : `${hud.fleetTotalCount} CARS`}
+          </span>
         </div>
       </div>
 
