@@ -232,6 +232,8 @@ export interface HudNpcSpeech {
 
 export interface HudSnapshot {
   ready: boolean;
+  /** the opening call can start while the rest of the world still loads */
+  introReady: boolean;
   mode: ControlMode;
   cameraPerspective: CameraPerspective;
   speedKmh: number;
