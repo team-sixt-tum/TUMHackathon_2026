@@ -288,6 +288,45 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
+/** Clean, tidy SIXT racing finish sign ("FINISH TO BOOK") on a uniform black-and-white chequered surface */
+function gtaFinishBannerTexture(): THREE.CanvasTexture {
+  return canvasTex(1536, 320, (ctx) => {
+    // 1. Uniform black-and-white racing chequered pattern cleanly filling the entire sign
+    const cols = 24;
+    const rows = 5;
+    const sqW = 1536 / cols;
+    const sqH = 320 / rows;
+    for (let x = 0; x < cols; x++) {
+      for (let y = 0; y < rows; y++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#e8eaee' : '#14161d';
+        ctx.fillRect(x * sqW, y * sqH, sqW + 0.5, sqH + 0.5);
+      }
+    }
+
+    // Clean SIXT orange outer border flush to the edges
+    ctx.strokeStyle = '#ff5f00';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, 1522, 306);
+
+    // Massive, razor-sharp "FINISH TO BOOK" centered vertically over the uniform chequered pattern
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 186px Anton, Impact, "Arial Black", sans-serif';
+    ctx.lineJoin = 'round';
+    // Bold black outer contour for instant legibility over both white & black squares
+    ctx.lineWidth = 32;
+    ctx.strokeStyle = '#090a0e';
+    ctx.strokeText('FINISH TO BOOK', 1536 / 2, 164);
+    // Crisp SIXT orange inner rim
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#ff5f00';
+    ctx.strokeText('FINISH TO BOOK', 1536 / 2, 164);
+    // Pure bright white letter face
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('FINISH TO BOOK', 1536 / 2, 164);
+  }, true);
+}
+
 function bannerTexture(title: string, sub: string): THREE.CanvasTexture {
   return canvasTex(1024, 160, (ctx) => {
     const g = ctx.createLinearGradient(0, 0, 1024, 0);
@@ -540,7 +579,7 @@ export class UpsellRun {
     });
 
     if (fg) this.buildGateFinish(fg);
-    else this.buildArch(this.endS, 'FINISH', 'UPGRADES SAVED TO YOUR BOOKING', physics);
+    else this.buildArch(this.endS, 'FINISH TO BOOK', 'SIXT · BLAU WEISS CITY', physics);
     this.cover = this.createToken(COVER_ID, 'pkg:2', -1, 1, 0, 0, 0);
     this.cover.root.scale.setScalar(COVER_SCALE);
     this.cover.label.center.set(0.5, 0.5);
@@ -638,56 +677,111 @@ export class UpsellRun {
     this.group.add(arch);
   }
 
-  /** Finish banner hung between the gateway's columns, glowing jambs and a chequered line */
+  /** Tidy, symmetrical SIXT "FINISH TO BOOK" banners & giant chequered finish line on BOTH front and back of the Siegestor */
   private buildGateFinish(fg: NonNullable<UpsellRunPath['finishGate']>): void {
     const gate = new THREE.Group();
     gate.position.set(fg.x, 0, fg.z);
     gate.rotation.y = fg.yaw;
-    const front = fg.depth / 2 + 0.75;
-    const tex = bannerTexture('FINISH', 'UPGRADES SAVED TO YOUR BOOKING');
+    // Clear of both south (+Z) and north (-Z) Corinthian columns
+    const faceZ = fg.depth / 2 + 1.75;
+
+    // 1. Tidy uniform chequered "FINISH TO BOOK" sign mounted symmetrically on BOTH front & back!
+    const tex = gtaFinishBannerTexture();
     this.textures.push(tex);
-    const bannerMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(1.15, 1.15, 1.15), side: THREE.DoubleSide });
-    // between the columns flanking the centre arch, below its springing line
-    const bw = Math.min(7.0, fg.width + 1.4);
-    const bh = bw * (160 / 1024);
-    const banner = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), bannerMat);
-    const by = Math.min(fg.height - 0.9, 6.3);
-    banner.position.set(0, by, front);
-    gate.add(banner);
-    const metal = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.7, roughness: 0.35 });
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(bw + 1.4, 0.16, 0.16), metal);
-    bar.position.set(0, by + bh / 2 + 0.12, front);
-    gate.add(bar);
-    for (const sx of [-1, 1]) {
-      const cable = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.04), metal);
-      cable.position.set(sx * (bw / 2 - 0.3), by + bh / 2 + 0.02, front);
-      gate.add(cable);
+    const bannerMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: new THREE.Color('#c8cad2'),
+    });
+    const darkHousing = new THREE.MeshStandardMaterial({ color: '#15171d', roughness: 0.55, metalness: 0.35 });
+    const neonOrange = new THREE.MeshStandardMaterial({ color: '#ff6a00', emissive: '#ff5f00', emissiveIntensity: 0.85, roughness: 0.3 });
+
+    const bw = 17.6;
+    const bh = 3.65;
+    const by = 9.4;
+
+    const backingGeo = new THREE.BoxGeometry(bw + 0.3, bh + 0.28, 0.32);
+    const faceGeo = new THREE.PlaneGeometry(bw, bh);
+    const railGeo = new THREE.BoxGeometry(bw + 0.32, 0.2, 0.4);
+    const tieGeo = new THREE.BoxGeometry(0.24, 0.24, 1.9);
+
+    for (const side of [1, -1]) {
+      const z = side * faceZ;
+
+      const backing = new THREE.Mesh(backingGeo, darkHousing);
+      backing.position.set(0, by, z);
+      gate.add(backing);
+
+      const face = new THREE.Mesh(faceGeo, bannerMat);
+      face.position.set(0, by, z + side * 0.17);
+      if (side < 0) face.rotation.y = Math.PI;
+      gate.add(face);
+
+      // Flush SIXT-orange top & bottom frame rails (exact housing width — clean & tidy)
+      const topRail = new THREE.Mesh(railGeo, neonOrange);
+      topRail.position.set(0, by + bh / 2 + 0.18, z);
+      gate.add(topRail);
+
+      const botRail = new THREE.Mesh(railGeo, neonOrange);
+      botRail.position.set(0, by - bh / 2 - 0.18, z);
+      gate.add(botRail);
+
+      for (const sx of [-1, 1]) {
+        const tie = new THREE.Mesh(tieGeo, darkHousing);
+        tie.position.set(sx * 7.4, by, z - side * 0.95);
+        gate.add(tie);
+      }
     }
-    // glowing strips on the arch jambs
-    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(2.2), toneMapped: false });
-    const jamb = new THREE.BoxGeometry(0.1, fg.height - 0.6, 0.1);
-    for (const sx of [-1, 1]) {
-      const strip = new THREE.Mesh(jamb, glow);
-      strip.position.set(sx * (fg.width / 2 - 0.06), (fg.height - 0.6) / 2, fg.depth / 2 + 0.06);
-      gate.add(strip);
+
+    // 2. Crisp SIXT-orange glowing arch jambs on BOTH south & north entrances
+    const jamb = new THREE.BoxGeometry(0.18, fg.height - 0.3, 0.18);
+    for (const side of [1, -1]) {
+      for (const sx of [-1, 1]) {
+        const strip = new THREE.Mesh(jamb, neonOrange);
+        strip.position.set(sx * (fg.width / 2 - 0.08), (fg.height - 0.3) / 2, side * (fg.depth / 2 + 0.1));
+        gate.add(strip);
+      }
     }
-    // chequered finish line across the opening
-    const chk = canvasTex(256, 32, (ctx) => {
-      for (let x = 0; x < 16; x++) {
-        for (let y = 0; y < 2; y++) {
-          ctx.fillStyle = (x + y) % 2 ? '#111111' : '#f4f4f4';
-          ctx.fillRect(x * 16, y * 16, 16, 16);
+
+    // 3. Pure black-and-white chequered finish line on BOTH front & back + running straight through the center arch
+    const chk = canvasTex(512, 128, (ctx) => {
+      const cols = 16;
+      const rows = 4;
+      const cw = 512 / cols;
+      const ch = 128 / rows;
+      for (let x = 0; x < cols; x++) {
+        for (let y = 0; y < rows; y++) {
+          ctx.fillStyle = (x + y) % 2 ? '#12141a' : '#e8eaee';
+          ctx.fillRect(x * cw, y * ch, cw, ch);
         }
       }
     });
     this.textures.push(chk);
-    const line = new THREE.Mesh(
-      new THREE.PlaneGeometry(fg.width, fg.width / 8),
-      new THREE.MeshBasicMaterial({ map: chk, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
-    );
-    line.rotation.x = -Math.PI / 2;
-    line.position.set(0, 0.03, front - 0.4);
-    gate.add(line);
+    const chkMat = new THREE.MeshBasicMaterial({
+      map: chk,
+      color: new THREE.Color('#d2d4dc'),
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+    });
+
+    const lineGeo = new THREE.PlaneGeometry(16.4, 4.0);
+    for (const side of [1, -1]) {
+      const finishLine = new THREE.Mesh(lineGeo, chkMat);
+      finishLine.rotation.x = -Math.PI / 2;
+      finishLine.position.set(0, 0.035, side * (faceZ + 1.5));
+      finishLine.renderOrder = 8;
+      gate.add(finishLine);
+    }
+
+    // Matching chequered carpet cleanly connecting both lines right through the open center arch
+    const archCarpet = new THREE.Mesh(new THREE.PlaneGeometry(fg.width - 0.2, fg.depth + 2.6), chkMat);
+    archCarpet.rotation.x = -Math.PI / 2;
+    archCarpet.position.set(0, 0.032, 0);
+    archCarpet.renderOrder = 8;
+    gate.add(archCarpet);
+
     for (const o of gate.children) o.castShadow = false;
     this.group.add(gate);
   }

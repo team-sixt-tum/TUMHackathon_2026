@@ -70,8 +70,10 @@ export class UpsellController {
   private approachCache: { key: string; pts: number[] | null } | null = null;
   private onRun = false;
   private finishedShown = false;
-  /** the car has really driven the run (not entered the finish from the far side) */
+  /** the car has really driven the run (non-gate fallback) */
   private armed = false;
+  /** armed to trigger the Siegestor finish gate from EITHER direction (front or back) once outside the gate */
+  private gateArmed = false;
   private finishSeq = 0;
   private voiceSeq = 0;
   private readonly carForward = new THREE.Vector3();
@@ -137,6 +139,7 @@ export class UpsellController {
     this.routeTimer = ROUTE_INTERVAL;
     this.finishedShown = false;
     this.armed = false;
+    this.gateArmed = false;
     this.clearCover();
     this.coverDone = null;
     this.wreckInfo = null;
@@ -248,16 +251,39 @@ export class UpsellController {
 
     const loc = this.run.locate(carPos.x, carPos.z);
     this.onRun = loc.onRun;
-    if (loc.onRun && loc.s > this.run.startS && loc.s < this.run.endS - 30) this.armed = true;
-    // crossed the finish line: the HUD fades out and the booking opens (App)
-    if (loc.onRun && loc.s > this.run.endS && !this.finishedShown && this.armed) {
-      this.finishedShown = true;
-      this.armed = false;
-      const count = upsellStore.getLoadout(v.id).entries.length;
-      this.finishInfo = { seq: ++this.finishSeq, count, until: this.time + 4 };
-      this.audio.pickup('protection');
+    const fg = this.map.upsellRun?.finishGate;
+    if (fg) {
+      // Allow entering the Siegestor finish gate cleanly from EITHER the front (south) OR the back (north)!
+      const dx = carPos.x - fg.x;
+      const dz = carPos.z - fg.z;
+      const sinY = Math.sin(fg.yaw);
+      const cosY = Math.cos(fg.yaw);
+      const localX = dx * cosY - dz * sinY;
+      const localZ = dx * sinY + dz * cosY;
+      const inGate = Math.abs(localX) <= fg.width * 0.5 + 1.4 && Math.abs(localZ) <= fg.depth * 0.5 + 1.8;
+      if (Math.hypot(dx, dz) > 18) {
+        this.gateArmed = true;
+        this.finishedShown = false;
+      }
+      if (inGate && this.gateArmed && !this.finishedShown) {
+        this.finishedShown = true;
+        this.gateArmed = false;
+        const count = upsellStore.getLoadout(v.id).entries.length;
+        this.finishInfo = { seq: ++this.finishSeq, count, until: this.time + 4 };
+        this.audio.pickup('protection');
+      }
+    } else {
+      if (loc.onRun && loc.s > this.run.startS && loc.s < this.run.endS - 30) this.armed = true;
+      // crossed the finish line: the HUD fades out and the booking opens (App)
+      if (loc.onRun && loc.s > this.run.endS && !this.finishedShown && this.armed) {
+        this.finishedShown = true;
+        this.armed = false;
+        const count = upsellStore.getLoadout(v.id).entries.length;
+        this.finishInfo = { seq: ++this.finishSeq, count, until: this.time + 4 };
+        this.audio.pickup('protection');
+      }
+      if (loc.s < this.run.startS) this.finishedShown = false;
     }
-    if (loc.s < this.run.startS) this.finishedShown = false;
     if (this.finishInfo && this.time > this.finishInfo.until) this.finishInfo = null;
 
     if (car) this.updateCover(dt, v, carPos, car);
