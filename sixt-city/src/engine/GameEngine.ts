@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
+import { InsuranceGates, INSURANCE_GATE_AHEAD } from '../upsell/InsuranceGates';
+import type { InsuranceGateRequest } from '../upsell/insuranceGateData';
 import { IntroCutsceneScene, EXIT_SECONDS as INTRO_EXIT_SECONDS } from '../intro/IntroCutsceneScene';
 import { DonutCircle, DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
 import { GameAudio } from '../audio/GameAudio';
@@ -63,6 +65,8 @@ export type HudListener = (snapshot: HudSnapshot) => void;
 const CARA_CALL_SPEED_CAP_KMH = 25;
 /** world speed while the Wasted screen is up (GTA-style slow motion) */
 const WASTED_TIME_SCALE = 0.5;
+/** the insurance gates: the world crawls so the player can read the offers and steer through one */
+const INSURANCE_TIME_SCALE = 0.14;
 const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
 /** What the finale needs of a donut area (a turnaround plaza, or open street) */
@@ -132,6 +136,9 @@ export class GameEngine {
   private introCutscene: IntroCutsceneScene | null = null;
   /** The opening call plays once per page load: once it is over it can never be staged again */
   private introFinished = false;
+  /** the insurance choice standing on the road ahead (null: none) */
+  private insuranceGates: InsuranceGates | null = null;
+  private insuranceGateMeta: { mode: 'repair' | 'nextTime' | 'checkpoint'; rawDamageEur: number } | null = null;
   private bookingShowroom: BookingShowroomScene | null = null;
   private driveOffCutscene: DriveOffCutsceneScene | null = null;
   private readonly groundRayOrigin = new THREE.Vector3();
@@ -609,6 +616,7 @@ export class GameEngine {
         this.character.placeAt(x, z, yaw);
         this.cameraController.snapBehindCharacter(new THREE.Vector3(x, 0, z), yaw);
       },
+      startInsuranceGates: (request: InsuranceGateRequest) => this.startInsuranceGates(request),
       bookAnotherCar: () => this.bookAnotherCar(),
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
@@ -866,7 +874,7 @@ export class GameEngine {
       this.handleGlobalInputs();
 
       // Wasted slow motion: ease the world clock down to WASTED_TIME_SCALE (and back up after the claim)
-      const targetScale = this.wasted ? WASTED_TIME_SCALE : 1;
+      const targetScale = this.wasted ? WASTED_TIME_SCALE : this.insuranceGates ? INSURANCE_TIME_SCALE : 1;
       this.timeScale += (targetScale - this.timeScale) * Math.min(1, realDt * 4);
       if (Math.abs(targetScale - this.timeScale) < 0.001) this.timeScale = targetScale;
       frameDt = realDt * this.timeScale;
@@ -996,6 +1004,7 @@ export class GameEngine {
       this.bookingShowroom.update(frameDt);
     }
 
+    this.updateInsuranceGates(realDt);
     this.runWarmStep();
 
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
@@ -1106,6 +1115,12 @@ export class GameEngine {
   }
 
   private handleGlobalInputs(): void {
+    if (this.insuranceGates) {
+      for (let i = 0; i < 3; i++) {
+        if (this.input.consumePress(`Digit${i + 1}`) || this.input.consumePress(`Numpad${i + 1}`)) this.chooseInsuranceGate(i);
+      }
+      if (this.input.consumePress('KeyX') || this.input.consumePress('Digit0')) this.insuranceGates?.skip();
+    }
     // Wasted screen: the active car is a total loss; Enter = continue with SIXT Insurance
     const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
     const wreckedNow = !!activeCar && activeCar.damage.isWrecked();
@@ -1469,6 +1484,7 @@ export class GameEngine {
     return {
       ready: false,
       introReady: this.introReady,
+      insuranceGates: false,
       mode: 'character',
       cameraPerspective: 'chase',
       speedKmh: 0,
@@ -2143,6 +2159,57 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
+  /**
+   * The insurance choice as holographic gates across the road ahead, with the world in slow
+   * motion (see InsuranceGates). The player drives through one or presses 1-3; X skips.
+   */
+  public startInsuranceGates(request: InsuranceGateRequest): void {
+    const car = this.vehicleManager.getActiveVehicle();
+    if (!car || this.mode !== 'vehicle') return;
+    this.insuranceGates?.dispose();
+    const pos = car.getPosition(new THREE.Vector3());
+    const yaw = car.getYaw();
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const ground =
+      this.groundHeightAt(pos.x + fx * INSURANCE_GATE_AHEAD, pos.z + fz * INSURANCE_GATE_AHEAD, pos.y) ??
+      this.groundHeightAt(pos.x, pos.z, pos.y) ??
+      pos.y - 0.5;
+    this.insuranceGates = new InsuranceGates(this.rendererManager.scene, request, { x: pos.x, z: pos.z }, { x: fx, z: fz }, ground);
+    this.insuranceGateMeta = { mode: request.mode, rawDamageEur: request.rawDamageEur };
+    this.publishHudSnapshot(true);
+  }
+
+  private chooseInsuranceGate(index: number): void {
+    const key = this.insuranceGates?.pick(index) ?? null;
+    if (key) this.applyGateChoice(key);
+  }
+
+  private applyGateChoice(key: string): void {
+    const meta = this.insuranceGateMeta;
+    if (meta) this.applyInsuranceChoice(key, meta.mode, meta.rawDamageEur);
+  }
+
+  private updateInsuranceGates(realDt: number): void {
+    const gates = this.insuranceGates;
+    if (!gates) return;
+    const car = this.mode === 'vehicle' && !this.wasted ? this.vehicleManager.getActiveVehicle() : null;
+    if (!car) {
+      gates.skip();
+      this.tempVehPos.set(0, 0, 0);
+    } else {
+      car.getPosition(this.tempVehPos);
+    }
+    const res = gates.update(realDt, this.tempVehPos.x, this.tempVehPos.z);
+    if (res.picked) this.applyGateChoice(res.picked);
+    if (res.done) {
+      gates.dispose();
+      this.insuranceGates = null;
+      this.insuranceGateMeta = null;
+      this.publishHudSnapshot(true);
+    }
+  }
+
   public applyInsuranceChoice(
     pkgKey: string,
     mode: 'repair' | 'nextTime' | 'checkpoint',
@@ -2736,6 +2803,7 @@ export class GameEngine {
     return {
       ready: this.ready,
       introReady: this.introReady,
+      insuranceGates: this.insuranceGates !== null,
       mode: this.mode,
       cameraPerspective: this.cameraController.getPerspective(),
       speedKmh,
@@ -2796,6 +2864,8 @@ export class GameEngine {
     this.pendingTimeouts.clear();
     this.introCutscene?.dispose();
     this.introCutscene = null;
+    this.insuranceGates?.dispose();
+    this.insuranceGates = null;
     this.carjack?.dispose();
     this.carjack = null;
     this.bookingShowroom?.dispose();

@@ -13,6 +13,8 @@ import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
 import { CaraCall } from './ui/CaraCall';
 import { Hud } from './ui/Hud';
 import { InsuranceOptionsModal } from './ui/InsuranceOptionsModal';
+import { InsuranceGateHint } from './ui/InsuranceGateHint';
+import { buildInsuranceGateRequest } from './upsell/insuranceGateData';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { MobileControls } from './ui/MobileControls';
@@ -22,6 +24,7 @@ import { StickerWheel } from './ui/StickerWheel';
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
   introReady: false,
+  insuranceGates: false,
   mode: 'character',
   cameraPerspective: 'chase',
   speedKmh: 0,
@@ -205,6 +208,13 @@ export const App: React.FC = () => {
     if (!picker || picker.seq === lastInsurancePickerSeq.current) return;
     lastInsurancePickerSeq.current = picker.seq;
     if (!vehicle || bookingVehicle || bookingSuccess || hud.wasted) return;
+    if (!isMobile) {
+      // desktop: the options stand in the world as gates while the game runs in slow motion
+      void buildInsuranceGateRequest(vehicle, mcpFleet, hud.drivingStyle, picker.rawDamageEur, picker.mode).then((request) =>
+        engineRef.current?.startInsuranceGates(request)
+      );
+      return;
+    }
     setInsurancePrompt({
       vehicle,
       rawDamageEur: picker.rawDamageEur,
@@ -503,6 +513,8 @@ export const App: React.FC = () => {
           onClose={handleCloseInsurancePrompt}
         />
       )}
+
+      {hud.insuranceGates && <InsuranceGateHint />}
 
       {finishing && (
         <div className="finish-tx" key={finishing.seq}>
