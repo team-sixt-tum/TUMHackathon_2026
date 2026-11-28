@@ -116,7 +116,7 @@ export function bookingEmailPlugin(): Plugin {
         readEnvValue(['RESEND_FROM', 'RESEND_FROM_EMAIL']) ||
         'SIXT Rent a Car <onboarding@resend.dev>';
 
-      const { subject, html, text, invoiceNumber } = buildSixtConfirmationEmail(payload);
+      const { subject, html, text, invoiceNumber } = await buildSixtConfirmationEmail(payload);
       const pdfBytes = await generateSixtBookingPdf({ ...payload, invoiceNumber });
       const safeFileCode = payload.reservationCode.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'SIXT';
 

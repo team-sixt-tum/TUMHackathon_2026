@@ -45,6 +45,8 @@ export interface EdgePlaza {
     z: number;
     radius: number;
     hasFountain: boolean;
+    /** a bespoke landmark fountain (munichLandmarks) stands on this island: only the curb is built here */
+    bespokeFountain?: boolean;
   } | null;
   /** Granite bollards along the curved promenade curb (physically stop cars cleanly) */
   bollards: Array<{ x: number; z: number }>;

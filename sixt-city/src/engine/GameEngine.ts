@@ -26,6 +26,7 @@ import { CabinMirrorRenderer, updateSharedCluster } from '../vehicles/CabinInstr
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
+import { restingRideHeight } from '../vehicles/rideHeight';
 import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
 import { cullHiddenInterior, CullResult, setInteriorCullingEnabled } from '../vehicles/InteriorCulling';
 import { MunichMap } from '../world/munich/MunichMap';
@@ -48,6 +49,7 @@ export type HudListener = (snapshot: HudSnapshot) => void;
  */
 /** top speed while Cara rings or is on the line */
 const CARA_CALL_SPEED_CAP_KMH = 25;
+const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
 export class GameEngine {
   private readonly container: HTMLElement;
@@ -107,6 +109,7 @@ export class GameEngine {
   private introCutscene: IntroCutsceneScene | null = null;
   private bookingShowroom: BookingShowroomScene | null = null;
   private driveOffCutscene: DriveOffCutsceneScene | null = null;
+  private readonly groundRayOrigin = new THREE.Vector3();
 
   private mode: ControlMode = 'character';
   private radioWheelOpen = false;
@@ -1289,6 +1292,7 @@ export class GameEngine {
       continueFromCar: rollOn !== null,
       donut: rollOn?.donut ?? null,
       getCharacterModel: () => this.character.getModelGroup(),
+      getGroundHeight: (x, z, nearY) => this.groundHeightAt(x, z, nearY),
       setShadowFocus: (x, z) => {
         if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
       },
@@ -1296,15 +1300,23 @@ export class GameEngine {
     this.vehicleManager.updateLod(vehicle.visuals.root.position);
   }
 
+  /** Height of the driveable surface at a point: the first static geometry below nearY + 1 m */
+  private groundHeightAt(x: number, z: number, nearY: number): number | null {
+    const hit = this.physics.raycastWorld(this.groundRayOrigin.set(x, nearY + 1, z), GROUND_RAY_DOWN, 6);
+    return hit ? hit.point.y : null;
+  }
+
   /** Puts the car on the road just before the finish gate, facing through it. False: the map has no gate */
   private stageAtFinishGate(vehicle: VehicleController): boolean {
     const fg = this.gameMap.upsellRun?.finishGate;
     if (!fg) return false;
     const d = fg.depth / 2 + 6;
+    const x = fg.x + Math.sin(fg.yaw) * d;
+    const z = fg.z + Math.cos(fg.yaw) * d;
     vehicle.teleportTo(
-      fg.x + Math.sin(fg.yaw) * d,
-      vehicle.config.spawnPosition[1],
-      fg.z + Math.cos(fg.yaw) * d,
+      x,
+      (this.groundHeightAt(x, z, 0.5) ?? 0) + restingRideHeight(vehicle.config),
+      z,
       fg.yaw + Math.PI
     );
     vehicle.updateVisuals(1);

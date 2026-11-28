@@ -5,6 +5,7 @@ import { fetchAndParseGltf, loadSharedGltf } from '../engine/gltfLoader';
 import { VehicleConfig } from '../types/game';
 import { attachLicensePlatesToGltfVehicle } from './LicensePlateBuilder';
 import { buildProceduralVehicle, BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
+import { restingWheelBottomY as getRestingWheelBottomY } from './rideHeight';
 
 /**
  * Loads an external GLB/glTF vehicle model from `config.modelPath`, automatically
@@ -193,9 +194,8 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
   const scaledCenter = new THREE.Vector3();
   scaledBox.getCenter(scaledCenter);
 
-  const wheelY = config.wheelPositions[0][1];
-  const restingWheelBottomY =
-    wheelY - config.physics.suspensionRestLength * 0.84 - config.physics.wheelRadius;
+  // The road, in chassis space, under a car standing still: the tyres are stood exactly on it
+  const restingWheelBottomY = getRestingWheelBottomY(config);
 
   scaleGroup.position.set(
     -scaledCenter.x + config.positionOffset[0],

@@ -248,6 +248,8 @@ export function buildEdgePlazaProps(
 
     // Outer stepped granite island curb + lush raised emerald turf
     addCyl(rondellGeo, x, z, 0.0, 0.34, radius, radius - 0.06, cCurb, 24, true);
+    // the island carries a bespoke landmark fountain (munichLandmarks): just the curb plinth here
+    if (rd.bespokeFountain) continue;
     addCyl(rondellGeo, x, z, 0.34, 0.42, radius - 0.35, radius - 0.42, cTurf, 20, true);
 
     if (hasFountain) {

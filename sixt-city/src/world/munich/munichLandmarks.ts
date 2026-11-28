@@ -19,6 +19,8 @@ export interface MunichLandmarksOptions {
   waterPolys: Array<{ o: Ring; hs?: Ring[] }>;
   isFree: (x: number, z: number, r: number) => boolean;
   onCarriageway: (x: number, z: number) => boolean;
+  /** turnaround island behind the Siegestor (Leopoldstraße): gets a Gärtner-Brunnen sized to it */
+  siegestorRondell?: { x: number; z: number; radius: number } | null;
 }
 
 /**
@@ -911,10 +913,16 @@ function buildLmuFountain(
   mats: Materials,
   physics: PhysicsWorld,
   anim: AnimatedWater,
-  phaseOffset: number
+  phaseOffset: number,
+  /** uniform size factor and ground height (a smaller copy standing on a traffic island) */
+  scale = 1,
+  baseY = 0,
+  /** false where the spot already has its own collider */
+  collider = true
 ): THREE.Group {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.position.set(x, baseY, z);
+  g.scale.setScalar(scale);
 
   // 1. 16-sided stepped granite terrace & straight-walled paneled basin (exact real LMU look)
   const step1 = new THREE.Mesh(new THREE.CylinderGeometry(6.25, 6.38, 0.22, 16), mats.granite);
@@ -1101,7 +1109,7 @@ function buildLmuFountain(
   g.add(points);
   anim.particles.push({ positions, attr, specs });
 
-  physics.addStaticCylinder(x, 0.85, z, 0.85, 5.95);
+  if (collider) physics.addStaticCylinder(x, baseY + 0.85 * scale, z, 0.85 * scale, 5.95 * scale);
   return g;
 }
 
@@ -3400,6 +3408,13 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
   group.add(buildLmuFountain(16.2, -1075.2, mats, opts.physics, anim, 0));
   group.add(buildLmuFountain(68.0, -1059.2, mats, opts.physics, anim, 1.7));
 
+  // 3b. The same Gärtner-Brunnen on the turnaround island behind the Siegestor, sized to the
+  // island so the driving loop around it stays free (the island brings its own collider)
+  const sr = opts.siegestorRondell;
+  if (sr) {
+    group.add(buildLmuFountain(sr.x, sr.z, mats, opts.physics, anim, 3.3, sr.radius / 6.38, 0.34, false));
+  }
+
   // 4. Reiterstandbild König Ludwig I. am Odeonsplatz
   group.add(buildKingLudwigMonument(mats, opts.physics));
 
@@ -3533,6 +3548,7 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
     { n: 'Theatinerkirche St. Kajetan', x: -279.32, z: -113.32 },
     { n: 'Bazargebäude · Odeonsplatz', x: -170.95, z: -275.75 },
   ];
+  if (sr) landmarks.push({ n: 'Brunnen am Siegestor · Leopoldstraße', x: sr.x, z: sr.z });
 
   const keepClearZones = [
     { x: -255.1, z: -75.3, r: 22 },

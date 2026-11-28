@@ -24,25 +24,26 @@ npm run preview
 
 ---
 
-### Deployment (Vercel, project root `sixt-city`)
+### Deployment (Docker)
 
-The server routes live in `sixt-city/api/` (Vercel serverless functions) and the shared code in
-`sixt-city/lib/`. The browser cannot do their work itself: the SIXT MCP server sends no CORS
-headers, and the OpenAI key has to stay on the server.
+The server routes are Vite middlewares defined in `vite.config.ts` and `server/`, with shared code
+in `lib/`. The browser cannot do their work itself: the SIXT MCP server sends no CORS headers, and
+the OpenAI and Resend keys have to stay on the server.
 
 | Route | What it does |
 | --- | --- |
 | `POST /api/sixt-mcp` | forwards JSON-RPC calls to the SIXT Customer MCP |
 | `POST /api/intro/realtime-session` | short-lived voice session for the intro call (Rico) |
 | `POST /api/cara/realtime-session` | short-lived voice session for the in-game calls (Cara) |
+| `POST /api/booking/send-confirmation` | sends the booking confirmation email and PDF invoice via Resend |
 
-- **Vercel**: create the project with Root Directory `sixt-city`. Vite is detected, `npm run build`
-  produces `dist/`, and `api/` is deployed as functions. Add `OPENAI_KEY` under Settings →
-  Environment Variables and redeploy. Without it the calls fall back to text.
-- **Local**: `npm run dev` or `npm run preview` serves the same routes. The key is read from
-  `sixt-city/.env` (gitignored, a line `OPENAI_KEY=...`) or the environment.
-- **Not on serverless**: the driving-telemetry and protection routes (`/api/telemetry`,
-  `/api/protection`) store files on disk and only run in dev and preview. The game works without them.
+- **Docker**: build the repository-root `Dockerfile` (build context = repo root). The image runs
+  `vite preview` on `$PORT` (default 8080), which serves the built game and all routes above.
+- **Local**: `npm run dev` or `npm run preview` serves the same routes.
+- **Environment**: `OPENAI_KEY` for the voice calls (without it they fall back to text),
+  `RESEND_API_KEY` and optionally `RESEND_FROM` for the confirmation email (without the key no
+  email is sent). Read from the environment or from `sixt-city/.env` (gitignored).
+- A static-only host is not enough: the routes need the Node server.
 
 ## Map
 
