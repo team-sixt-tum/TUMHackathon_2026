@@ -239,6 +239,12 @@ export class GameAudio {
     return this.radioOn && this.radioAvailable;
   }
 
+  /** Switch the radio off (the "Radio off" slot of the radio wheel) */
+  public turnRadioOff(): void {
+    this.radioOn = false;
+    this.syncRadioPlayback();
+  }
+
   /** Toggle the radio; returns the now-playing track, or null when off / unavailable */
   public toggleRadio(): RadioTrack | null {
     this.radioOn = !this.radioOn;

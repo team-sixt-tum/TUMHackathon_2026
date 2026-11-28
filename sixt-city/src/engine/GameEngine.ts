@@ -4,7 +4,7 @@ import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
-import { RADIO_TRACKS } from '../config/radioConfig';
+import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { UpsellController } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
@@ -429,8 +429,9 @@ export class GameEngine {
   }
 
   /**
-   * Radio wheel (in the car): arrow keys step around the circle and tune in live,
-   * one slot per song in RADIO_TRACKS. R, Enter or Esc close it.
+   * Radio wheel (in the car): arrow keys step around the circle and tune in live.
+   * Slots: "Radio off" (RADIO_OFF, bottom centre) followed by every song in RADIO_TRACKS.
+   * R, Enter or Esc close it.
    */
   private setRadioWheelOpen(open: boolean): void {
     if (open === this.radioWheelOpen) return;
@@ -438,10 +439,12 @@ export class GameEngine {
     // the arrows steer the car otherwise; W/S/A/D keep driving while the wheel is open
     this.input.setSuppressedKeys(open ? RADIO_WHEEL_KEYS : []);
     if (open) {
-      this.radioWheelSelected = this.audio.getTrackIndex();
+      this.radioWheelSelected = this.audio.isRadioOn() ? this.audio.getTrackIndex() : RADIO_OFF;
     } else if (this.audio.isRadioOn()) {
       const track = RADIO_TRACKS[this.audio.getTrackIndex()];
       if (track) this.showToast('Radio', `♪ ${track.title} — ${track.artist}`, 2.2);
+    } else {
+      this.showToast('Radio', 'Off', 1.4);
     }
     this.publishHudSnapshot(true);
   }
@@ -452,8 +455,13 @@ export class GameEngine {
     if (this.input.consumePress('ArrowRight') || this.input.consumePress('ArrowDown')) step += 1;
     if (this.input.consumePress('ArrowLeft') || this.input.consumePress('ArrowUp')) step -= 1;
     if (step !== 0 && count > 0) {
-      this.radioWheelSelected = (((this.radioWheelSelected + step) % count) + count) % count;
-      this.audio.selectTrack(this.radioWheelSelected);
+      // positions around the wheel: 0 = Radio off, 1..count = songs
+      const slots = count + 1;
+      const pos = this.radioWheelSelected === RADIO_OFF ? 0 : this.radioWheelSelected + 1;
+      const next = (((pos + step) % slots) + slots) % slots;
+      this.radioWheelSelected = next === 0 ? RADIO_OFF : next - 1;
+      if (this.radioWheelSelected === RADIO_OFF) this.audio.turnRadioOff();
+      else this.audio.selectTrack(this.radioWheelSelected);
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('Enter') || this.input.consumePress('Escape')) {

@@ -1260,13 +1260,13 @@ body,
 
 .radio-wheel {
   position: relative;
-  width: 440px;
-  height: 440px;
+  width: 520px;
+  height: 520px;
 }
 
 .radio-wheel-ring {
   position: absolute;
-  inset: 50px;
+  inset: 55px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 0 60px rgba(255, 95, 0, 0.12);
@@ -1276,44 +1276,75 @@ body,
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 78px;
-  height: 78px;
+  width: 80px;
+  height: 80px;
   border-radius: 50%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(20, 22, 30, 0.82);
+  background: rgba(20, 22, 30, 0.9);
   border: 2px solid rgba(255, 255, 255, 0.18);
-  color: var(--text-muted);
+  opacity: 0.55;
+  filter: saturate(0.7);
   transition: width 0.15s ease, height 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease,
-    color 0.15s ease;
+    opacity 0.15s ease, filter 0.15s ease;
 }
 
-.radio-slot-mono {
-  font-family: 'Rajdhani', 'Inter', sans-serif;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: 1px;
+.radio-slot-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
 }
 
-.radio-slot-number {
-  position: absolute;
-  top: 6px;
-  font-size: 10px;
-  opacity: 0.7;
-}
-
+/* the song that is on air stays bright even when not highlighted */
 .radio-slot.playing {
-  color: var(--text-primary);
+  opacity: 0.9;
+  filter: none;
 }
 
 .radio-slot.selected {
-  width: 96px;
-  height: 96px;
-  color: #fff;
-  background: rgba(255, 95, 0, 0.22);
-  border-color: var(--sixt-orange);
+  width: 100px;
+  height: 100px;
+  opacity: 1;
+  filter: none;
+  border: 3px solid var(--sixt-orange);
   box-shadow: 0 0 0 4px rgba(255, 95, 0, 0.25), 0 0 32px rgba(255, 95, 0, 0.55);
+}
+
+/* "Radio off" slot, bottom centre */
+.radio-slot-off {
+  background: #050506;
+  opacity: 0.8;
+}
+
+.radio-off-icon {
+  width: 62%;
+  height: 62%;
+  color: #e5262b;
+}
+
+.radio-slot-off.selected {
+  border-color: #e5262b;
+  box-shadow: 0 0 0 4px rgba(229, 38, 43, 0.25), 0 0 32px rgba(229, 38, 43, 0.5);
+}
+
+.radio-wheel-cover {
+  display: block;
+  width: 116px;
+  height: 116px;
+  margin: 0 auto 10px;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+}
+
+.radio-wheel-off-text {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 1px;
 }
 
 .radio-wheel-center {

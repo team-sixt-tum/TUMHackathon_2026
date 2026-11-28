@@ -10,6 +10,8 @@ export interface RadioTrack {
   artist: string;
   /** Path relative to public/ */
   url: string;
+  /** Cover image (square), path relative to public/ */
+  cover: string;
 }
 
 /**
@@ -20,7 +22,11 @@ export const RADIO_TRACKS: RadioTrack[] = playlist.tracks.map((t) => ({
   title: t.title,
   artist: t.artist,
   url: `/audio/sixt-fm/${t.file}`,
+  cover: `/audio/sixt-fm/${t.cover}`,
 }));
+
+/** Radio wheel selection value for the "Radio off" slot (bottom centre of the wheel) */
+export const RADIO_OFF = -1;
 
 /**
  * Loading-screen theme (original track made with the Gemini app). Plays only while the
