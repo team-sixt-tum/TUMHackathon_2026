@@ -3215,34 +3215,39 @@ function buildMunichStreetIcons(
     opts.physics.addStaticCylinder(sx, 1.5, sz, 1.5, 0.16);
   }
 
-  // --- Classic German / Munich MVG "H" Haltestelle signs
+  // --- Classic German / Munich MVG "H" Haltestelle signs (Zeichen 224)
   const hTex = canvasTexture(
-    256,
+    512,
     (ctx, s) => {
-      ctx.fillStyle = '#f2c300';
+      ctx.fillStyle = '#f4c300';
       ctx.fillRect(0, 0, s, s);
+      // Outer crisp green ring (Zeichen 224)
       ctx.beginPath();
-      ctx.arc(s / 2, s / 2, s * 0.42, 0, Math.PI * 2);
+      ctx.arc(s / 2, s / 2, s * 0.435, 0, Math.PI * 2);
       ctx.strokeStyle = '#006b3c';
-      ctx.lineWidth = 22;
+      ctx.lineWidth = s * 0.085;
       ctx.stroke();
+      // Bold upright green "H"
       ctx.fillStyle = '#006b3c';
-      ctx.font = '900 144px Inter, Arial, sans-serif';
+      ctx.font = `900 ${Math.round(s * 0.56)}px Inter, Arial, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('H', s / 2, s / 2 + 8);
+      ctx.fillText('H', s / 2, s / 2 + s * 0.03);
     },
     false
   );
-  const hMat = new THREE.MeshStandardMaterial({ map: hTex, roughness: 0.35 });
-  const hRimMat = new THREE.MeshStandardMaterial({ color: '#f2c300', roughness: 0.35 });
+  const hFaceMat = new THREE.MeshStandardMaterial({ map: hTex, roughness: 0.35, metalness: 0.05 });
+  const hRimMat = new THREE.MeshStandardMaterial({ color: '#006b3c', roughness: 0.4, metalness: 0.25 });
   const mvgBlue = new THREE.MeshStandardMaterial({ color: '#004c97', roughness: 0.45 });
+  const timetablePaper = new THREE.MeshStandardMaterial({ color: '#f3f1ea', roughness: 0.7 });
 
   // Open rim cylinder + upright front/back CircleGeometry faces (CylinderGeometry cap UVs are rotated 90° when stood upright)
-  const hPoleGeo = new THREE.CylinderGeometry(0.045, 0.055, 3.25, 8);
-  const hRimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.06, 24, 1, true);
-  const hFaceGeo = new THREE.CircleGeometry(0.28, 24);
-  const hTimetableGeo = new THREE.BoxGeometry(0.42, 0.72, 0.08);
+  const hRimGeo = new THREE.CylinderGeometry(0.30, 0.30, 0.076, 28, 1, true);
+  hRimGeo.rotateX(Math.PI / 2);
+  const hFaceGeo = new THREE.CircleGeometry(0.296, 28);
+  const hPoleGeo = new THREE.CylinderGeometry(0.036, 0.046, 2.99, 10);
+  const timetableBoxGeo = new THREE.BoxGeometry(0.42, 0.72, 0.12);
+  const timetableFaceGeo = new THREE.PlaneGeometry(0.34, 0.54);
 
   const busStops: Array<{ x: number; z: number; yaw: number }> = [
     { x: -124.0, z: -565.0, yaw: -0.3 }, // Ludwigstraße south of BSB
@@ -3259,27 +3264,38 @@ function buildMunichStreetIcons(
     stop.position.set(sx, 0, sz);
     stop.rotation.y = bs.yaw;
 
+    // Pole seats cleanly into the bottom of the rim (top y = 2.99, radius 0.036 < rim half-depth 0.038)
     const pole = new THREE.Mesh(hPoleGeo, silverMat);
-    pole.position.y = 1.625;
+    pole.position.y = 1.495;
     stop.add(pole);
 
-    const discRim = new THREE.Mesh(hRimGeo, hRimMat);
-    discRim.rotation.x = Math.PI / 2;
-    discRim.position.y = 3.28;
-    stop.add(discRim);
+    // Clean green metallic rim + two upright CircleGeometry faces (front + back) so "H" is never rotated/smeared
+    const rim = new THREE.Mesh(hRimGeo, hRimMat);
+    rim.position.y = 3.28;
+    stop.add(rim);
 
-    const discFront = new THREE.Mesh(hFaceGeo, hMat);
-    discFront.position.set(0, 3.28, 0.03);
-    stop.add(discFront);
+    const frontFace = new THREE.Mesh(hFaceGeo, hFaceMat);
+    frontFace.position.set(0, 3.28, 0.038);
+    stop.add(frontFace);
 
-    const discBack = new THREE.Mesh(hFaceGeo, hMat);
-    discBack.rotation.y = Math.PI;
-    discBack.position.set(0, 3.28, -0.03);
-    stop.add(discBack);
+    const backFace = new THREE.Mesh(hFaceGeo, hFaceMat);
+    backFace.position.set(0, 3.28, -0.038);
+    backFace.rotation.y = Math.PI;
+    stop.add(backFace);
 
-    const timetable = new THREE.Mesh(hTimetableGeo, mvgBlue);
+    // MVG timetable housing (0.12 m deep > 0.09 m pole diameter so the pole never clips through)
+    const timetable = new THREE.Mesh(timetableBoxGeo, mvgBlue);
     timetable.position.y = 1.65;
     stop.add(timetable);
+
+    const ttFront = new THREE.Mesh(timetableFaceGeo, timetablePaper);
+    ttFront.position.set(0, 1.63, 0.062);
+    stop.add(ttFront);
+
+    const ttBack = new THREE.Mesh(timetableFaceGeo, timetablePaper);
+    ttBack.position.set(0, 1.63, -0.062);
+    ttBack.rotation.y = Math.PI;
+    stop.add(ttBack);
 
     castReceive(stop);
     g.add(stop);
