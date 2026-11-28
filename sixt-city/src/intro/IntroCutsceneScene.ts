@@ -686,6 +686,7 @@ export class IntroCutsceneScene {
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
     }
+    this.centreInFreeArea();
     this.camera.updateProjectionMatrix();
     this.setShadowFocus(this.eye.x, this.eye.z);
   }
@@ -724,6 +725,28 @@ export class IntroCutsceneScene {
     }
     this.camera.fov = this.savedFov;
     this.camera.near = this.savedNear;
+    this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * The phone panel covers the right part of the screen (the bottom part on a phone held upright):
+   * slide the picture so what the camera looks at sits in the middle of the free area instead of
+   * the middle of the screen, where the panel would half hide it.
+   */
+  private centreInFreeArea(): void {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const cls = document.documentElement.classList;
+    let dx = 0;
+    let dy = 0;
+    if (cls.contains('mobile-portrait')) dy = Math.min(h * 0.3, 0.6 * h * 0.5);
+    else if (cls.contains('mobile-landscape')) dx = Math.min(330, w * 0.5) / 2;
+    else dx = (304 + 26 + 20) / 2;
+    if (dx === 0 && dy === 0) {
+      this.camera.clearViewOffset();
+      return;
+    }
+    this.camera.setViewOffset(w, h, dx, dy, w, h);
   }
 }

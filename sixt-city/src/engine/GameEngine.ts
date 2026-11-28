@@ -357,7 +357,7 @@ export class GameEngine {
     // nothing pops in once the call starts
     if (this.introCutscene) {
       updateProgress('Putting traffic on the Autobahn');
-      await Promise.race([this.introCutscene.trafficReady, new Promise((r) => setTimeout(r, 6000))]);
+      await Promise.race([this.introCutscene.trafficReady, new Promise((r) => setTimeout(r, 2500))]);
       if (this.disposed) return;
     }
     // From here the call can play: the frame loop runs (paused world, intro scene only) while
