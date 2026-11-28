@@ -1,17 +1,23 @@
 import * as THREE from 'three';
 import { GameAudio } from '../audio/GameAudio';
+import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
-import { COASTAL_ZONES, getLocationName, isOnRoadSurface } from '../config/worldLayout';
+import { RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
-import { WorldBuilder } from '../world/WorldBuilder';
+import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource } from '../world/GameMap';
+import { MiamiMap } from '../world/MiamiMap';
+import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
 import { ProceduralTextures } from './ProceduralTextures';
 import { RendererManager } from './RendererManager';
+
+/** Keys the radio wheel takes over from steering while it is open */
+const RADIO_WHEEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 export type HudListener = (snapshot: HudSnapshot) => void;
 
@@ -28,7 +34,10 @@ export class GameEngine {
   private rendererManager!: RendererManager;
   private physics!: PhysicsWorld;
   private textures!: ProceduralTextures;
-  private worldBuilder!: WorldBuilder;
+  private gameMap!: GameMap;
+  private mapId: MapId = 'munich';
+  private landmarkTimer = 0;
+  private lastLandmark: string | null = null;
   private vehicleManager!: VehicleManager;
   private character!: CharacterController;
   private cameraController!: CameraController;
@@ -45,8 +54,15 @@ export class GameEngine {
   private rescueTimer = 0;
   private flipTimer = 0;
   private lastImpact = 0;
+  private lodTimer = 0;
+  private loadProgress = 0;
+  private loadStage = 'Starting engine';
+  /** Debug/tests: fixed camera [px, py, pz, tx, ty, tz] overriding the game camera */
+  private debugView: number[] | null = null;
 
   private mode: ControlMode = 'character';
+  private radioWheelOpen = false;
+  private radioWheelSelected = 0;
   private debugMode = false;
   private pausedForMenu = false;
   private ready = false;
@@ -64,6 +80,7 @@ export class GameEngine {
   private currentFps = 60;
 
   private readonly tempPlayerPos = new THREE.Vector3();
+  private readonly tempFocusPos = new THREE.Vector3();
   private readonly onResizeBound: () => void;
 
   constructor(container: HTMLElement, onHudUpdate: HudListener) {
@@ -72,7 +89,8 @@ export class GameEngine {
     this.onResizeBound = () => this.rendererManager?.resize();
   }
 
-  public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
+  public async init(initialQuality: GraphicsQuality = 'high', mapId: MapId = 'munich'): Promise<void> {
+    this.mapId = mapId;
     this.rendererManager = new RendererManager(this.container, initialQuality);
     this.textures = new ProceduralTextures();
     this.physics = new PhysicsWorld();
@@ -81,14 +99,50 @@ export class GameEngine {
     if (this.disposed) return;
 
     this.input = new InputManager(this.rendererManager.renderer.domElement);
-    this.worldBuilder = new WorldBuilder(this.rendererManager.scene, this.physics, this.textures);
+
+    // Smart loading: the showroom cars download in parallel while the city is being built
     this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
-    await this.vehicleManager.spawnFleet(() => this.publishHudSnapshot(true));
+    let worldFraction = 0;
+    let carFraction = 0;
+    const progress = (stage?: string) => {
+      this.setLoadProgress(worldFraction * 0.7 + carFraction * 0.3, stage);
+    };
+    this.vehicleManager.prefetchHeroes((loaded, total) => {
+      carFraction = loaded / total;
+      progress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
+    });
+    // stream the rest of the fleet while the start screen is open or the player is slow / on foot
+    this.vehicleManager.setStreamGate(() => {
+      if (this.pausedForMenu) return true;
+      const v = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+      return !v || v.getSpeedMs() < 6;
+    });
+
+    if (mapId === 'miami') {
+      progress('Building Miami Beach');
+      this.gameMap = new MiamiMap(this.rendererManager.scene, this.physics, this.textures);
+      worldFraction = 1;
+    } else {
+      this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
+        worldFraction = p;
+        progress(stage);
+      });
+      if (this.disposed) return;
+      this.rendererManager.scene.add(this.gameMap.group);
+    }
+    progress('Preparing the SIXT fleet');
+    setActiveMinimapSource(this.gameMap.minimap);
+    this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
+
+    await this.vehicleManager.spawnFleet(() => this.publishHudSnapshot(true), this.gameMap.vehicleSpawns);
 
     if (this.disposed) return;
 
     this.character = new CharacterController(this.rendererManager.scene, this.physics);
     this.cameraController = new CameraController(this.rendererManager.camera, this.physics);
+    const spawn = this.gameMap.playerSpawn;
+    this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
+    this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
     this.tireEffects = new TireEffects();
     this.rendererManager.scene.add(this.tireEffects.group);
 
@@ -117,6 +171,19 @@ export class GameEngine {
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
       getLastImpact: () => this.lastImpact,
       enterVehicleById: (id: string) => this.debugEnterVehicleById(id),
+      getRenderInfo: () => {
+        const i = this.rendererManager.renderer.info;
+        return {
+          calls: i.render.calls,
+          triangles: i.render.triangles,
+          geometries: i.memory.geometries,
+          textures: i.memory.textures,
+          pixelRatio: this.rendererManager.renderer.getPixelRatio(),
+        };
+      },
+      setDebugView: (view: number[] | null) => {
+        this.debugView = view;
+      },
       getWheelPivotRotationX: () => {
         const v = this.vehicleManager.getActiveVehicle();
         return v ? v.visuals.wheelNodes.map((n) => +n.rotation.x.toFixed(3)) : null;
@@ -183,11 +250,23 @@ export class GameEngine {
         this.vehicleManager.getActiveVehicle()
       );
       this.updateDrivingFeedback(frameDt);
+      this.lodTimer += frameDt;
+      if (this.lodTimer > 0.25) {
+        this.lodTimer = 0;
+        this.vehicleManager.updateLod(this.rendererManager.camera.position);
+      }
+      if (this.debugView) {
+        const [px, py, pz, tx, ty, tz] = this.debugView;
+        this.rendererManager.camera.position.set(px, py, pz);
+        this.rendererManager.camera.lookAt(tx, ty, tz);
+        if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(tx, tz);
+      }
       this.input.endFrame();
     }
 
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
-    this.worldBuilder.update(this.elapsedTime);
+    this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
+    if (!this.pausedForMenu) this.rendererManager.adaptResolution(frameDt);
     this.rendererManager.render(this.elapsedTime);
 
     // Throttled HUD update (~18 Hz) so React stays lightweight
@@ -209,18 +288,70 @@ export class GameEngine {
       this.audio.setMuted(!this.audio.isMuted());
       this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
     }
-    if (this.input.consumePress('KeyN')) {
+    // R: in the car it opens / closes the radio wheel, on foot it turns the radio on / off
+    if (this.input.consumePress('KeyR')) {
       if (!this.audio.hasRadio()) {
-        this.showToast('Radio', 'No music file (public/audio/radio.mp3)', 2);
+        this.showToast('Radio', 'No music files (public/audio/)', 2);
+      } else if (this.mode === 'vehicle') {
+        this.setRadioWheelOpen(!this.radioWheelOpen);
       } else {
         const track = this.audio.toggleRadio();
-        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (N)', 2.2);
+        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (R)', 2.2);
+      }
+      this.publishHudSnapshot(true);
+    }
+    if (this.radioWheelOpen) {
+      this.handleRadioWheelInput();
+    }
+    // N: next song in the fixed playlist order
+    if (this.input.consumePress('KeyN')) {
+      if (!this.audio.hasRadio()) {
+        this.showToast('Radio', 'No music files (public/audio/)', 2);
+      } else {
+        const track = this.audio.nextTrack();
+        this.radioWheelSelected = this.audio.getTrackIndex();
+        if (track && !this.radioWheelOpen) {
+          this.showToast('Radio', `⏭ ${track.title} — ${track.artist}`, 2.2);
+        }
       }
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
       this.publishHudSnapshot(true);
+    }
+  }
+
+  /**
+   * Radio wheel (in the car): arrow keys step around the circle and tune in live,
+   * one slot per song in RADIO_TRACKS. R, Enter or Esc close it.
+   */
+  private setRadioWheelOpen(open: boolean): void {
+    if (open === this.radioWheelOpen) return;
+    this.radioWheelOpen = open;
+    // the arrows steer the car otherwise; W/S/A/D keep driving while the wheel is open
+    this.input.setSuppressedKeys(open ? RADIO_WHEEL_KEYS : []);
+    if (open) {
+      this.radioWheelSelected = this.audio.getTrackIndex();
+    } else if (this.audio.isRadioOn()) {
+      const track = RADIO_TRACKS[this.audio.getTrackIndex()];
+      if (track) this.showToast('Radio', `♪ ${track.title} — ${track.artist}`, 2.2);
+    }
+    this.publishHudSnapshot(true);
+  }
+
+  private handleRadioWheelInput(): void {
+    const count = RADIO_TRACKS.length;
+    let step = 0;
+    if (this.input.consumePress('ArrowRight') || this.input.consumePress('ArrowDown')) step += 1;
+    if (this.input.consumePress('ArrowLeft') || this.input.consumePress('ArrowUp')) step -= 1;
+    if (step !== 0 && count > 0) {
+      this.radioWheelSelected = (((this.radioWheelSelected + step) % count) + count) % count;
+      this.audio.selectTrack(this.radioWheelSelected);
+      this.publishHudSnapshot(true);
+    }
+    if (this.input.consumePress('Enter') || this.input.consumePress('Escape')) {
+      this.setRadioWheelOpen(false);
     }
   }
 
@@ -234,6 +365,7 @@ export class GameEngine {
       }
       return false;
     } else {
+      this.setRadioWheelOpen(false);
       const exitPos = this.vehicleManager.exitActiveVehicle();
       this.audio.thud(2.2);
       this.rescueTimer = 0;
@@ -262,6 +394,53 @@ export class GameEngine {
   }
 
   /** Debug/tests: jump straight into a specific fleet car */
+  private setLoadProgress(progress: number, stage?: string): void {
+    this.loadProgress = Math.max(this.loadProgress, Math.min(1, progress));
+    if (stage) this.loadStage = stage;
+    if (!this.ready) this.onHudUpdate({ ...this.buildLoadingSnapshot() });
+  }
+
+  /** Minimal snapshot while the world is still loading (most systems do not exist yet) */
+  private buildLoadingSnapshot(): HudSnapshot {
+    return {
+      ready: false,
+      mode: 'character',
+      cameraPerspective: 'chase',
+      speedKmh: 0,
+      gearLabel: 'P',
+      rpmRatio: 0,
+      isDrifting: false,
+      isHandbraking: false,
+      isSprinting: false,
+      toast: null,
+      fade: false,
+      audioMuted: false,
+      playerX: 0,
+      playerZ: 0,
+      playerYaw: 0,
+      cameraYaw: 0,
+      currentStreet: '',
+      loadProgress: this.loadProgress,
+      loadStage: this.loadStage,
+      mapId: this.mapId,
+      mapSubtitle: MAP_LABELS[this.mapId].subtitle,
+      mapAttribution: null,
+      activeVehicle: null,
+      nearbyVehicle: null,
+      vehicles: [],
+      fleetLoadedCount: 0,
+      fleetTotalCount: VEHICLE_REGISTRY.length,
+      fps: 0,
+      pointerLocked: false,
+      quality: 'high',
+      debugMode: false,
+      radioOn: false,
+      radioTrackIndex: 0,
+      radioWheelOpen: false,
+      radioWheelSelected: 0,
+    };
+  }
+
   private debugEnterVehicleById(id: string): boolean {
     const vehicle = this.vehicleManager.vehicles.find((v) => v.config.id === id);
     if (!vehicle) return false;
@@ -271,6 +450,7 @@ export class GameEngine {
   }
 
   public setPausedForMenu(paused: boolean): void {
+    if (paused) this.setRadioWheelOpen(false);
     this.pausedForMenu = paused;
     this.input?.setUiBlocked(paused);
     this.audio.setSuspended(paused);
@@ -323,6 +503,10 @@ export class GameEngine {
   private updateDrivingFeedback(dt: number): void {
     const vehicle = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
 
+    const focus = vehicle ? vehicle.getPosition(this.tempFocusPos) : this.character.getPosition(this.tempFocusPos);
+    if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(focus.x, focus.z);
+    this.updateLandmarks(dt, focus.x, focus.z);
+
     if (vehicle) {
       const impact = vehicle.consumeImpact();
       if (impact > 1.2) {
@@ -363,11 +547,14 @@ export class GameEngine {
     }
 
     // Drove into the surf (the pier deck is higher up) or fell out of the world
-    const inOcean = pos.x > COASTAL_ZONES.shorelineX && pos.y < 0.6;
-    if (inOcean || pos.y < -3) {
+    if (this.gameMap.isInWater(pos.x, pos.y, pos.z) || pos.y < -3) {
       this.rescueTimer = 0.9;
       this.fade = true;
-      this.showToast('Splash!', 'The ocean is not a parking spot — towing you back.', 3);
+      this.showToast(
+        'Splash!',
+        this.mapId === 'munich' ? 'The Isar is not a parking spot — towing you back.' : 'The ocean is not a parking spot — towing you back.',
+        3
+      );
       this.publishHudSnapshot(true);
       return;
     }
@@ -395,11 +582,23 @@ export class GameEngine {
     const pos = vehicle.getPosition(new THREE.Vector3());
     const ok =
       force ||
-      (isOnRoadSurface(pos.x, pos.z) &&
+      (this.gameMap.isOnRoadSurface(pos.x, pos.z) &&
         vehicle.getUpY() > 0.9 &&
         vehicle.countGroundedWheels() >= 3 &&
         vehicle.getSpeedMs() < 30);
     if (ok) this.safeSpot = { x: pos.x, y: Math.max(pos.y, 0.4) + 0.6, z: pos.z, yaw: vehicle.getYaw() };
+  }
+
+  /** Notify when passing a named sight (Munich: Frauenkirche, Siegestor, ...) */
+  private updateLandmarks(dt: number, x: number, z: number): void {
+    this.landmarkTimer += dt;
+    if (this.landmarkTimer < 0.5) return;
+    this.landmarkTimer = 0;
+    const name = this.gameMap.landmarkNear(x, z);
+    if (name && name !== this.lastLandmark) {
+      this.lastLandmark = name;
+      if (!this.fade) this.showToast('Landmark', name, 3.5);
+    }
   }
 
   private showToast(title: string, text: string, seconds = 3): void {
@@ -453,7 +652,12 @@ export class GameEngine {
       playerZ: pz,
       playerYaw: pyaw,
       cameraYaw: this.cameraController.getYaw(),
-      currentStreet: getLocationName(px, pz),
+      currentStreet: this.gameMap.getLocationName(px, pz),
+      loadProgress: 1,
+      loadStage: 'Ready',
+      mapId: this.mapId,
+      mapSubtitle: MAP_LABELS[this.mapId].subtitle,
+      mapAttribution: this.gameMap.attribution ?? null,
       activeVehicle: activeVehicle ? activeVehicle.config : null,
       nearbyVehicle,
       vehicles: this.vehicleManager.getMinimapMarkers(),
@@ -470,6 +674,9 @@ export class GameEngine {
       fade: this.fade,
       audioMuted: this.audio.isMuted(),
       radioOn: this.audio.isRadioOn(),
+      radioTrackIndex: this.audio.getTrackIndex(),
+      radioWheelOpen: this.radioWheelOpen,
+      radioWheelSelected: this.radioWheelSelected,
     };
   }
 
@@ -490,7 +697,8 @@ export class GameEngine {
     this.tireEffects?.dispose();
     this.character?.dispose();
     this.vehicleManager?.dispose();
-    this.worldBuilder?.dispose();
+    this.gameMap?.dispose();
+    setActiveMinimapSource(null);
     this.textures?.dispose();
     this.physics?.dispose();
     this.rendererManager?.dispose();

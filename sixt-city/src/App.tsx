@@ -7,6 +7,11 @@ import { McpFleetState } from './types/mcp';
 import { BookingModal } from './ui/BookingModal';
 import { Hud } from './ui/Hud';
 import { LoadingScreen } from './ui/LoadingScreen';
+import { RadioWheel } from './ui/RadioWheel';
+import { getMapIdFromUrl } from './world/GameMap';
+
+/** Map chosen via ?map=munich|miami (Munich is the default) */
+const MAP_ID = getMapIdFromUrl();
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -22,6 +27,9 @@ const INITIAL_HUD: HudSnapshot = {
   fade: false,
   audioMuted: false,
   radioOn: false,
+  radioTrackIndex: 0,
+  radioWheelOpen: false,
+  radioWheelSelected: 0,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -30,6 +38,11 @@ const INITIAL_HUD: HudSnapshot = {
   activeVehicle: null,
   nearbyVehicle: null,
   vehicles: [],
+  loadProgress: 0,
+  loadStage: 'Starting engine',
+  mapId: 'munich',
+  mapSubtitle: '',
+  mapAttribution: null,
   fleetLoadedCount: 0,
   fleetTotalCount: 15,
   fps: 60,
@@ -68,7 +81,7 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     engine
-      .init('high')
+      .init('high', MAP_ID)
       .then(() => {
         if (!cancelled) {
           engine.setPausedForMenu(true);
@@ -162,7 +175,13 @@ export const App: React.FC = () => {
       />
 
       {!hasEnteredWorld && (
-        <LoadingScreen ready={hud.ready} onStart={handleStartWorld} />
+        <LoadingScreen
+          ready={hud.ready}
+          mapId={MAP_ID}
+          progress={hud.loadProgress}
+          stage={hud.loadStage}
+          onStart={handleStartWorld}
+        />
       )}
 
       {hasEnteredWorld && (
@@ -175,6 +194,14 @@ export const App: React.FC = () => {
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
           onResetVehicle={handleResetVehicle}
+        />
+      )}
+
+      {hasEnteredWorld && hud.radioWheelOpen && hud.mode === 'vehicle' && (
+        <RadioWheel
+          selected={hud.radioWheelSelected}
+          playingIndex={hud.radioTrackIndex}
+          radioOn={hud.radioOn}
         />
       )}
 

@@ -6,6 +6,7 @@ export class InputManager {
   private isPointerDragging = false;
   private pointerLocked = false;
   private uiBlocked = false;
+  private suppressedKeys = new Set<string>();
   private readonly targetElement: HTMLElement;
 
   private readonly onKeyDown: (e: KeyboardEvent) => void;
@@ -119,15 +120,24 @@ export class InputManager {
     return this.pointerLocked;
   }
 
+  /**
+   * Hide these keys from held-key queries (isDown / isAnyDown) while an overlay uses
+   * them, e.g. the radio wheel takes the arrow keys so they stop steering the car.
+   * consumePress still reports them, so the overlay can read single presses.
+   */
+  public setSuppressedKeys(codes: string[]): void {
+    this.suppressedKeys = new Set(codes);
+  }
+
   public isDown(code: string): boolean {
-    if (this.uiBlocked) return false;
+    if (this.uiBlocked || this.suppressedKeys.has(code)) return false;
     return this.keysDown.has(code);
   }
 
   public isAnyDown(codes: string[]): boolean {
     if (this.uiBlocked) return false;
     for (const c of codes) {
-      if (this.keysDown.has(c)) return true;
+      if (this.keysDown.has(c) && !this.suppressedKeys.has(c)) return true;
     }
     return false;
   }

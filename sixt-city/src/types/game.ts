@@ -149,11 +149,25 @@ export interface HudSnapshot {
   audioMuted: boolean;
   /** In-car radio playing (false when off or the music file is missing) */
   radioOn: boolean;
+  /** Index into RADIO_TRACKS of the song that is loaded / playing */
+  radioTrackIndex: number;
+  /** In-car radio wheel (R while driving) is open */
+  radioWheelOpen: boolean;
+  /** Highlighted song in the radio wheel */
+  radioWheelSelected: number;
   playerX: number;
   playerZ: number;
   playerYaw: number;
   cameraYaw: number;
   currentStreet: string;
+  /** 0..1 loading progress and the current loading step (start screen) */
+  loadProgress: number;
+  loadStage: string;
+  /** Active map ('munich' | 'miami') and its HUD subtitle */
+  mapId: string;
+  mapSubtitle: string;
+  /** Map data attribution that must be shown (OpenStreetMap), if any */
+  mapAttribution: string | null;
   activeVehicle: VehicleConfig | null;
   nearbyVehicle: NearbyVehicleInfo | null;
   vehicles: MinimapVehicleMarker[];

@@ -1234,6 +1234,137 @@ body,
   }
 }
 
+/* ---------- In-car radio wheel (R while driving) ---------- */
+.radio-wheel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(circle at center, rgba(8, 9, 14, 0.78) 0%, rgba(8, 9, 14, 0.5) 38%, transparent 68%);
+  animation: radio-wheel-in 0.18s ease-out;
+}
+
+@keyframes radio-wheel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.radio-wheel {
+  position: relative;
+  width: 440px;
+  height: 440px;
+}
+
+.radio-wheel-ring {
+  position: absolute;
+  inset: 50px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 60px rgba(255, 95, 0, 0.12);
+}
+
+.radio-slot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 22, 30, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  color: var(--text-muted);
+  transition: width 0.15s ease, height 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease,
+    color 0.15s ease;
+}
+
+.radio-slot-mono {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.radio-slot-number {
+  position: absolute;
+  top: 6px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.radio-slot.playing {
+  color: var(--text-primary);
+}
+
+.radio-slot.selected {
+  width: 96px;
+  height: 96px;
+  color: #fff;
+  background: rgba(255, 95, 0, 0.22);
+  border-color: var(--sixt-orange);
+  box-shadow: 0 0 0 4px rgba(255, 95, 0, 0.25), 0 0 32px rgba(255, 95, 0, 0.55);
+}
+
+.radio-wheel-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 230px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.radio-wheel-label {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--sixt-orange-bright);
+  font-weight: 700;
+}
+
+.radio-wheel-title {
+  margin-top: 6px;
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.radio-wheel-artist {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.radio-wheel-hint {
+  margin-top: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.radio-wheel-hint kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  margin: 0 2px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--text-primary);
+
 
 /* ==================== LIVE SIXT MUNICH MCP HUD & MODAL ==================== */
 
@@ -1597,4 +1728,111 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* ---------- Map switch (splash) & map data attribution ---------- */
+.splash-map-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.splash-map-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.splash-map-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.splash-map-btn.active {
+  background: var(--sixt-orange);
+  border-color: var(--sixt-orange);
+  color: #fff;
+  cursor: default;
+}
+
+.map-attribution {
+  position: fixed;
+  right: 10px;
+  bottom: 4px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* ---------- Loading progress (splash) ---------- */
+.splash-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 12px;
+}
+
+.splash-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.splash-progress-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--sixt-orange), var(--sixt-orange-bright));
+  border-radius: inherit;
+  transition: width 0.25s ease;
+}
+
+.splash-progress-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ---------- Map switch & progress on the slide-show loader ---------- */
+.gta-map-switch {
+  position: absolute;
+  left: 28px;
+  bottom: 28px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: rgba(10, 11, 14, 0.62);
+  backdrop-filter: blur(10px);
+}
+
+.gta-loader-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.gta-progress {
+  width: 220px;
+}
+
+.gta-loader-stage {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }

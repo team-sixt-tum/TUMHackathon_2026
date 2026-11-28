@@ -24,6 +24,15 @@ npm run preview
 
 ---
 
+## Maps
+
+| Map | URL | What it is |
+| --- | --- | --- |
+| **München Altstadt** (default) | `http://localhost:3000/` or `?map=munich` | Detailed playable Altstadt inside the Altstadtring (Stachus, Marienplatz, Frauenkirche, Odeonsplatz, Isartor, Sendlinger Tor, south end of Ludwigstraße; ~1.6 × 1.5 km) built from OpenStreetMap: every building with facades and roofs, lane markings that stop at junctions, edge and stop lines, zebra crossings, street lamps, traffic lights, tram tracks, trees. The surrounding city is a non-collidable backdrop fading into haze; barriers mark where the playable area ends. SIXT pop-up station with the fleet on Ludwigstraße. GTA-style afternoon sky and colour grade. |
+| **Miami Beach** | `?map=miami` | The original hand-built golden-hour Miami block with the SIXT flagship lot. |
+
+The start screen has a switch for both maps. Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
+
 ## Controls
 
 ### On Foot
@@ -43,7 +52,7 @@ npm run preview
 | `A` `D` / `Left` `Right` | Steer (speed-sensitive) |
 | `Space` | Handbrake & controlled drifting |
 | `C` | Switch camera perspective (Chase / Cockpit) |
-| `R` | Reset vehicle upright |
+| `X` | Reset vehicle upright |
 | `E` | Exit vehicle safely |
 | `B` | Open "Book this car" overlay |
 
@@ -51,7 +60,9 @@ npm run preview
 | Key | Action |
 | --- | --- |
 | `M` | Mute / unmute all sound |
-| `N` | In-car radio on / off |
+| `R` | In the car: open / close the radio wheel. On foot: radio on / off |
+| `←` `→` | Radio wheel open: pick a song (arrows don't steer while it is open) |
+| `N` | Next song (fixed playlist order) |
 | `F3` | Toggle FPS counter & debug telemetry |
 | `Esc` | Release pointer lock / close booking overlay |
 
@@ -103,11 +114,19 @@ src/
 
 ## In-Car Radio (Music)
 
-The radio track lives at `public/audio/radio.mp3` (licensed for this project; do not
-reuse it elsewhere). Title, artist, path and volumes are set in
-`src/config/radioConfig.ts`; add more tracks there. If a file is missing the game runs
-silently as before. The radio plays loud in the car, quiet and muffled on foot,
-pauses with the booking overlay and is muted by `M`.
+The radio tracks live in `public/audio/` (`radio.mp3`, `radio2.mp3`; licensed for this
+project, do not reuse them elsewhere). Title, artist, path, order and volumes are set in
+`src/config/radioConfig.ts`; add more tracks there. The playlist plays in that fixed
+order and starts over after the last song. A missing file is skipped; if all are
+missing the game runs silently as before.
+
+The music always plays: quieter on foot, louder in the car (full and unfiltered in the
+cockpit view). On foot `R` turns the radio on / off and `N` skips to the next song.
+
+In the car `R` opens the radio wheel (`src/ui/RadioWheel.tsx`): one slot per song,
+arranged in a circle. The arrow keys step around it and tune in immediately; `R`,
+`Enter` or `Esc` close it. While it is open the arrows don't steer, `W`/`S`/`A`/`D` keep
+driving. The radio pauses with the booking overlay and is muted by `M`.
 
 ---
 

@@ -388,6 +388,12 @@ export class CharacterController {
     }
   }
 
+  /** Put the character at a map's spawn point (feet on the ground at y = 0) */
+  public placeAt(x: number, z: number, yaw: number): void {
+    this.facingYaw = yaw;
+    this.setActive(true, new THREE.Vector3(x, this.feetOffset + 0.21, z));
+  }
+
   public isActive(): boolean {
     return this.active;
   }
