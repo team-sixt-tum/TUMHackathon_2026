@@ -32,7 +32,7 @@ import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
-import { DamageCoverCard, UpsellFeed, UpsellTray, useUpsellVersion } from './UpsellHud';
+import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersion } from './UpsellHud';
 
 interface HudProps {
   hud: HudSnapshot;
@@ -359,6 +359,7 @@ export const Hud: React.FC<HudProps> = ({
                   ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
                   ['E', 'Aussteigen'],
                   ['F', 'SIXT Reparatur'],
+                  ['I', 'Item-Info'],
                   ['Q', 'Upgrade abwerfen'],
                   ['B', 'Buchen'],
                   ['R', 'Radio-Rad'],
@@ -606,6 +607,12 @@ export const Hud: React.FC<HudProps> = ({
         <>
           <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
           <DamageCoverCard state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+          <NearbyItemCard
+            state={hud.upsell}
+            vehicle={hud.activeVehicle}
+            mcpFleet={mcpFleet}
+            hidden={hud.wasted || hud.radioWheelOpen}
+          />
         </>
       )}
 

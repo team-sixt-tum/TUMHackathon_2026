@@ -296,7 +296,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-/** Clean, tidy SIXT racing finish sign ("FINISH TO BOOK") on a uniform black-and-white chequered surface */
+/** Clean, tidy SIXT racing finish sign with a uniform black-and-white chequered surface */
 function gtaFinishBannerTexture(): THREE.CanvasTexture {
   return canvasTex(1536, 320, (ctx) => {
     // 1. Uniform black-and-white racing chequered pattern cleanly filling the entire sign
@@ -315,24 +315,7 @@ function gtaFinishBannerTexture(): THREE.CanvasTexture {
     ctx.strokeStyle = '#ff5f00';
     ctx.lineWidth = 14;
     ctx.strokeRect(7, 7, 1522, 306);
-
-    // Massive, razor-sharp "FINISH TO BOOK" centered vertically over the uniform chequered pattern
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '900 186px Anton, Impact, "Arial Black", sans-serif';
-    ctx.lineJoin = 'round';
-    // Bold black outer contour for instant legibility over both white & black squares
-    ctx.lineWidth = 32;
-    ctx.strokeStyle = '#090a0e';
-    ctx.strokeText('FINISH TO BOOK', 1536 / 2, 164);
-    // Crisp SIXT orange inner rim
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#ff5f00';
-    ctx.strokeText('FINISH TO BOOK', 1536 / 2, 164);
-    // Pure bright white letter face
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('FINISH TO BOOK', 1536 / 2, 164);
-  }, true);
+  });
 }
 
 /** Motorsport SIXT-orange & carbon racing marquee banner for Item Drive gantries */
@@ -544,6 +527,8 @@ export class UpsellRun {
   public readonly cover: UpsellToken;
   /** 1: the cover offer is about to run out (token blinks) */
   public coverBlink = 0;
+  /** token id currently targeted by proximity inspect ([I] Info): highlighted with a pulsing lock-on ring */
+  public focusedTokenId: number | null = null;
   private time = 0;
   /** tokens for voice-booked options (not part of the run, never picked up by position) */
   private readonly flyPool: UpsellToken[] = [];
@@ -901,7 +886,7 @@ export class UpsellRun {
     this.group.add(arch);
   }
 
-  /** Tidy, symmetrical SIXT "FINISH TO BOOK" banners & giant chequered finish line on BOTH front and back of the Siegestor */
+  /** Tidy, symmetrical chequered finish banners & giant chequered finish line on BOTH front and back of the Siegestor */
   private buildGateFinish(fg: NonNullable<UpsellRunPath['finishGate']>): void {
     const gate = new THREE.Group();
     gate.position.set(fg.x, 0, fg.z);
@@ -909,7 +894,7 @@ export class UpsellRun {
     // Clear of both south (+Z) and north (-Z) Corinthian columns
     const faceZ = fg.depth / 2 + 1.75;
 
-    // 1. Tidy uniform chequered "FINISH TO BOOK" sign mounted symmetrically on BOTH front & back!
+    // 1. Tidy uniform chequered finish sign mounted symmetrically on BOTH front & back!
     const tex = gtaFinishBannerTexture();
     this.textures.push(tex);
     const bannerMat = new THREE.MeshBasicMaterial({
@@ -1231,9 +1216,12 @@ export class UpsellRun {
         const on = this.coverBlink <= 0 || Math.sin(t * 16) > -0.2;
         tk.float.visible = tk.beam.visible = on;
       }
-      tk.float.position.y = FLOAT_Y + Math.sin(t * 2.2 + tk.phase) * 0.12;
-      tk.float.rotation.y = t * 1.9 + tk.phase;
-      const pulse = 1 + Math.sin(t * 4 + tk.phase) * 0.04;
+      const focused = tk.id === this.focusedTokenId;
+      tk.float.position.y = FLOAT_Y + Math.sin(t * 2.2 + tk.phase) * 0.12 + (focused ? 0.14 : 0);
+      tk.float.rotation.y = t * (focused ? 2.5 : 1.9) + tk.phase;
+      const haloScale = focused ? 1.2 + Math.sin(t * 7) * 0.08 : 1;
+      tk.halo.scale.setScalar(haloScale);
+      const pulse = focused ? 1.2 + Math.sin(t * 7) * 0.07 : 1 + Math.sin(t * 4 + tk.phase) * 0.04;
       tk.ground.scale.setScalar(pulse);
       tk.label.visible = dist < (tk.secret ? SECRET_LABEL_DIST : LABEL_DIST);
       if (tk.label.visible) {

@@ -2530,7 +2530,22 @@ body,
 .fx-drive-strip {
   flex-direction: row;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.66), rgba(8, 10, 14, 0.48));
+  border: 1px solid var(--fx-line);
+  border-top: 1.5px solid var(--fx-accent);
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  white-space: nowrap;
+}
+
+.fx-drive-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
 }
 
 .fx-drive-name {
@@ -3174,43 +3189,31 @@ body,
 /* collected upgrades above the car name */
 .ux-tray {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  margin-bottom: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 0;
 }
 
-.ux-tray-head {
-  display: flex;
+.ux-tray-price-group {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: 600 10px/1 var(--fx-mono);
-  letter-spacing: 0.22em;
-  color: var(--fx-dim);
-}
-
-.ux-tray-progress {
-  color: var(--fx-text);
-}
-
-.ux-tray-progress.route {
-  color: #c79bff;
 }
 
 .ux-tray-total {
   font-family: var(--fx-display);
-  font-size: 15px;
+  font-size: 18px;
   letter-spacing: 0.03em;
-  color: var(--fx-text);
+  color: #ffb347;
+  line-height: 1;
 }
 
 .ux-tray-chips {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 5px;
-  max-width: 280px;
+  gap: 6px;
 }
 
 .ux-chip {
@@ -6802,4 +6805,330 @@ body,
   font-family: inherit;
   font-size: 11px;
   color: #fff;
+}
+
+/* ==================== NEARBY ITEM PROXIMITY PROMPT & MCP INFO CARD ==================== */
+.ux-inspect {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 9;
+  pointer-events: none;
+  max-width: min(440px, calc(100vw - 48px));
+  animation: fx-rise 0.2s ease-out both;
+}
+
+.ux-inspect-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 10px;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.66), rgba(8, 10, 14, 0.48));
+  border: 1px solid var(--fx-line);
+  border-top: 1.5px solid var(--ux-c);
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  color: var(--fx-text);
+  cursor: pointer;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.ux-inspect-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
+  border: 1.5px solid var(--ux-c);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ux-c) 45%, transparent);
+  overflow: hidden;
+}
+
+.ux-inspect-chip.sm {
+  width: 30px;
+  height: 30px;
+}
+
+.ux-inspect-chip.lg {
+  width: 42px;
+  height: 42px;
+}
+
+.ux-inspect-bar-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+}
+
+.ux-inspect-bar-title {
+  font-family: var(--fx-display);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--fx-text);
+}
+
+.ux-inspect-bar-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--fx-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ux-inspect-bar-price {
+  color: var(--ux-c);
+}
+
+.ux-inspect-bar-dist {
+  font-family: var(--fx-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fx-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.ux-inspect-action {
+  color: var(--ux-c);
+  cursor: pointer;
+}
+
+.ux-inspect-action kbd {
+  border-color: var(--ux-c);
+  color: var(--ux-c);
+}
+
+.ux-inspect-action.on {
+  color: var(--fx-text);
+}
+
+.ux-inspect-action.on kbd {
+  border-color: rgba(255, 255, 255, 0.4);
+  color: var(--fx-text);
+}
+
+/* Expanded SIXT MCP Item Info Card (matches .fx-car-card) */
+.ux-inspect-card {
+  width: min(430px, calc(100vw - 48px));
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.78), rgba(8, 10, 14, 0.62));
+  border: 1px solid var(--fx-line);
+  border-top: 1.5px solid var(--ux-c);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+  pointer-events: auto;
+  animation: fx-fade 0.16s ease-out both;
+}
+
+.ux-inspect-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px 11px;
+}
+
+.ux-inspect-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ux-inspect-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ux-inspect-kind {
+  font-family: var(--fx-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--ux-c);
+  text-transform: uppercase;
+}
+
+.ux-inspect-code {
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--fx-line);
+  font-family: var(--fx-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--fx-dim);
+}
+
+.ux-inspect-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #ffd23f;
+}
+
+.ux-inspect-title {
+  font-family: var(--fx-display);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1.08;
+  color: var(--fx-text);
+}
+
+.ux-inspect-price-col {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.ux-inspect-price {
+  font-family: var(--fx-display);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--ux-c);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ux-inspect-trip {
+  font-family: var(--fx-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--fx-dim);
+  white-space: nowrap;
+}
+
+.ux-inspect-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 16px 12px;
+  border-top: 1px solid var(--fx-line);
+}
+
+.ux-inspect-desc {
+  margin: 0;
+  font-family: var(--fx-sans, system-ui, sans-serif);
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.ux-inspect-deductible {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  padding: 4px 9px;
+  border-radius: 4px;
+  background: rgba(255, 179, 71, 0.1);
+  border: 1px solid rgba(255, 179, 71, 0.32);
+  font-family: var(--fx-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #ffd08a;
+}
+
+.ux-inspect-deductible.zero {
+  background: rgba(70, 230, 140, 0.1);
+  border-color: rgba(70, 230, 140, 0.35);
+  color: #6df2a7;
+}
+
+.ux-inspect-features {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ux-inspect-features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--fx-sans, system-ui, sans-serif);
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.ux-inspect-features li svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ux-c);
+}
+
+.ux-inspect-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+}
+
+.ux-inspect-compat {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 4px;
+  font-family: var(--fx-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+}
+
+.ux-inspect-compat svg {
+  flex: none;
+}
+
+.ux-inspect-compat.ok {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--fx-line);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.ux-inspect-compat.upgrade {
+  background: color-mix(in srgb, var(--ux-c) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ux-c) 42%, transparent);
+  color: #fff;
+}
+
+.ux-inspect-compat.blocked {
+  background: rgba(255, 59, 74, 0.12);
+  border: 1px solid rgba(255, 59, 74, 0.4);
+  color: #ff9ba3;
+}
+
+.ux-inspect-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 16px 10px;
+  border-top: 1px solid var(--fx-line);
 }
