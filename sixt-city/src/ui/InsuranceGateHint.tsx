@@ -19,10 +19,6 @@ export const InsuranceGateHint: React.FC<InsuranceGateHintProps> = ({ summary })
       </span>
       <span className="ins-gate-tip-sep" />
       <span>
-        <kbd>I</kbd> details
-      </span>
-      <span className="ins-gate-tip-sep" />
-      <span>
         <kbd>Enter</kbd> confirm
       </span>
       <span className="ins-gate-tip-sep" />
