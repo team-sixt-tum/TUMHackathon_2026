@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
-import { getSelectedMapId, MAP_LABELS, MapId, switchMap } from '../world/GameMap';
+import { getSelectedMapId, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
@@ -26,7 +26,7 @@ const SLIDES: LoadingSlide[] = [
   {
     id: 'isar',
     image: '/loading/slide-04-isar.jpg',
-    lines: ['Von 0 auf Isar', 'in 4,2 Sekunden.'],
+    lines: [], // filled per city (its river or sea), see slideLines()
   },
   {
     id: 'odeonsplatz',
@@ -41,6 +41,26 @@ const SLIDES: LoadingSlide[] = [
 ];
 
 const SLIDE_DURATION_MS = 5600;
+
+/** The water of each city, for the "0 to ..." slide */
+const CITY_WATER: Record<MapId, string> = {
+  munich: 'Isar',
+  berlin: 'Spree',
+  paris: 'Seine',
+  barcelona: 'Mittelmeer',
+  rome: 'Tiber',
+  amsterdam: 'Amstel',
+  newyork: 'Hudson',
+  hamburg: 'Alster',
+  frankfurt: 'Main',
+  mallorca: 'Mittelmeer',
+};
+
+function slideLines(slide: LoadingSlide): string[] {
+  if (slide.id !== 'isar') return slide.lines;
+  const water = CITY_WATER[getSelectedMapId()] ?? 'Isar';
+  return [`Von 0 auf ${water}`, 'in 4,2 Sekunden.'];
+}
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, onStart }) => {
   const [slideState, setSlideState] = useState<{ active: number; prev: number | null }>({
@@ -112,7 +132,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
                 draggable={false}
               />
               <div className="gta-slide-slogan">
-                {slide.lines.map((line, li) => (
+                {slideLines(slide).map((line, li) => (
                   <span key={li} className="gta-slogan-line">
                     {line}
                   </span>
@@ -126,27 +146,6 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
       {/* Fixed GTA SIXT VI logo always locked at exact top-center across all slides */}
       <div className="gta-top-logo" aria-hidden="true">
         <img src="/loading/gta-sixt-logo.png" alt="GTA SIXT VI" draggable={false} />
-      </div>
-
-      {/* City switch: reloads the game in the other city */}
-      <div className="gta-city-switch" role="radiogroup" aria-label="City">
-        {(Object.keys(MAP_LABELS) as MapId[]).map((id) => {
-          const active = id === getSelectedMapId();
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              className={`gta-city-btn${active ? ' active' : ''}`}
-              onClick={() => {
-                if (!active) switchMap(id);
-              }}
-            >
-              {MAP_LABELS[id].name.toUpperCase()}
-            </button>
-          );
-        })}
       </div>
 
       {/* Minimal loader when loading, SIXT orange PLAY button when ready */}

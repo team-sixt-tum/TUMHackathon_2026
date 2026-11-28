@@ -758,52 +758,6 @@ body,
   justify-content: center;
 }
 
-/* CITY SWITCH (München / Berlin) */
-
-.gta-city-switch {
-  position: absolute;
-  left: 50%;
-  top: calc(46% + clamp(98px, 13.5vh, 144px) + 78px);
-  transform: translateX(-50%);
-  z-index: 4;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  max-width: min(92vw, 760px);
-  gap: 6px;
-  padding: 5px;
-  border-radius: 24px;
-  border: 3px solid #000000;
-  background: rgba(14, 8, 30, 0.72);
-  backdrop-filter: blur(6px);
-}
-
-.gta-city-btn {
-  min-width: 112px;
-  padding: 8px 20px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  font-family: 'SixtCondensedBlack', 'Helvetica Neue', 'Anton', 'Oswald', sans-serif;
-  font-stretch: condensed;
-  font-size: 15px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.gta-city-btn:hover {
-  color: #ffffff;
-}
-
-.gta-city-btn.active {
-  background: linear-gradient(180deg, #ff7a1a 0%, #ff5f00 100%);
-  color: #ffffff;
-  cursor: default;
-}
-
 /* LOADER & NEON PINK BOOK MY CAR BUTTON */
 
 .gta-minimal-loader {
