@@ -210,42 +210,47 @@ const VEHICLE_MATCH_RULES: Record<string, MatchRule[]> = {
   ],
   'abarth-500': [
     { patterns: ['abarth 500', 'fiat 500'] },
+    { patterns: ['fiat', 'mini cooper', 'mini ', 'seat ibiza', 'vw polo', 'opel corsa', 'peugeot 208'], exclude: ['countryman'] },
   ],
   'audi-rs6-avant': [
     { patterns: ['audi rs6', 'audi rs 6'] },
     { patterns: ['audi a6 avant'], exclude: ['e-tron'] },
-    { patterns: ['audi a6 avant'] },
+    { patterns: ['audi a6 avant', 'audi a5 avant', 'audi a4 avant'] },
   ],
   'bmw-m3-touring': [
     { patterns: ['bmw m3 touring'] },
     { patterns: ['bmw 3 series touring'], preferredGroupTypes: ['STATION_WAGON'] },
+    { patterns: ['bmw 520 touring', 'bmw 5 series touring', 'bmw i5 touring'], preferredGroupTypes: ['STATION_WAGON'] },
   ],
   'bmw-m5-g90-2025': [
     { patterns: ['bmw m5'], exclude: ['m50'] },
-    { patterns: ['bmw 520', 'bmw 5 series'], exclude: ['touring'] },
+    { patterns: ['bmw 520', 'bmw 5 series', 'bmw 7 series'], exclude: ['touring'] },
   ],
   'vw-golf-r-2025': [
     { patterns: ['vw golf r'] },
     { patterns: ['vw golf'], exclude: ['estate', 'variant'] },
-    { patterns: ['vw golf'] },
+    { patterns: ['vw golf', 'audi a3 sportback', 'bmw 1 series'] },
   ],
   'bmw-x5-2024': [
     { patterns: ['bmw x5 xdrive'], preferredGroupTypes: ['SUV'] },
-    { patterns: ['bmw x5'], preferredGroupTypes: ['SUV'] },
+    { patterns: ['bmw x5', 'bmw x3', 'bmw ix'], preferredGroupTypes: ['SUV'] },
   ],
   'vw-tiguan-2024': [
     { patterns: ['vw tiguan'], preferredGroupTypes: ['SUV'] },
+    { patterns: ['vw tayron', 'vw t-roc', 'skoda kodiaq'], preferredGroupTypes: ['SUV'] },
   ],
   'bmw-m340i-g20': [
     { patterns: ['bmw m340'] },
     { patterns: ['bmw 3 series'], exclude: ['touring'] },
+    { patterns: ['bmw 4 series gran coupe', 'bmw 520', 'bmw 1 series'], exclude: ['touring'] },
   ],
   'vw-touran': [
     { patterns: ['vw touran'], preferredGroupTypes: ['VAN'] },
+    { patterns: ['vw caddy', 'bmw 2 series active tourer', 'peugeot rifter'], preferredGroupTypes: ['VAN'] },
   ],
   'vw-t-cross': [
     { patterns: ['vw t-cross'] },
-    { patterns: ['vw t-roc'] },
+    { patterns: ['vw t-roc', 'vw taigo', 'audi q2'] },
   ],
   // Extra GLBs present in repo/models/ in case they are added to VEHICLE_REGISTRY
   'tesla-model-y': [{ patterns: ['tesla model y'] }],
@@ -395,7 +400,23 @@ export function matchOfferForVehicle(
     return toMcpVehicleOffer(bestGeneric, meta, false, 1);
   }
 
-  return null;
+  // Final same-category fallback so no fleet car is left without a live Munich offer
+  // even when a specific model is temporarily sold out on a live date
+  const categoryToGroups: Record<string, string[]> = {
+    Sports: ['CONVERTIBLE', 'PREMIUM_COUPE'],
+    Coupe: ['PREMIUM_COUPE', 'CONVERTIBLE'],
+    'Luxury SUV': ['SUV'],
+    SUV: ['SUV'],
+    Wagon: ['STATION_WAGON'],
+    Sedan: ['SEDAN'],
+    Van: ['VAN'],
+    Compact: ['SEDAN', 'HATCHBACK', 'SUV'],
+  };
+  const desiredGroups = categoryToGroups[vehicle.category] ?? [];
+  const sameCategoryPool = allOffers.filter((o) => desiredGroups.includes(o.group_type));
+  const fallbackPool = sameCategoryPool.length > 0 ? sameCategoryPool : allOffers;
+  const fallbackBest = chooseBestCandidate(fallbackPool, preferAutomatic);
+  return toMcpVehicleOffer(fallbackBest, meta, false, fallbackPool.length);
 }
 
 export function formatMcpPrice(amount: number, currency = 'EUR'): string {
@@ -673,10 +694,30 @@ class SixtMcpFleetStore {
 
       publishProgress(1, totalPages === 1);
 
-      // 4. Stream remaining pages in parallel batches so all 15 cars get matched quickly
+      // 4. Stream remaining pages in parallel batches (with 1 automatic retry for transient errors)
       if (totalPages > 1) {
-        const batchSize = 5;
+        const batchSize = 3;
         let loadedPages = 1;
+        const fetchOfferPage = async (page: number): Promise<GetOffersResponse> => {
+          const pageArgs = {
+            pickup_location_selection_id: pickupSel.location_selection_id,
+            return_location_selection_id: returnSel.location_selection_id,
+            pickup_date: pickupDate,
+            return_date: returnDate,
+            pickup_time: '10:00',
+            return_time: '10:00',
+            offer_matrix_id: offerMatrixId,
+            page,
+            language: 'en',
+          };
+          try {
+            return await callMcpTool<GetOffersResponse>('GetOffers', pageArgs);
+          } catch {
+            await new Promise((r) => setTimeout(r, 250));
+            return await callMcpTool<GetOffersResponse>('GetOffers', pageArgs);
+          }
+        };
+
         for (let start = 2; start <= totalPages; start += batchSize) {
           if (token !== this.activeLoadToken) return;
           const pageNums: number[] = [];
@@ -684,21 +725,7 @@ class SixtMcpFleetStore {
             pageNums.push(p);
           }
 
-          const batchResults = await Promise.allSettled(
-            pageNums.map((page) =>
-              callMcpTool<GetOffersResponse>('GetOffers', {
-                pickup_location_selection_id: pickupSel.location_selection_id,
-                return_location_selection_id: returnSel.location_selection_id,
-                pickup_date: pickupDate,
-                return_date: returnDate,
-                pickup_time: '10:00',
-                return_time: '10:00',
-                offer_matrix_id: offerMatrixId,
-                page,
-                language: 'en',
-              })
-            )
-          );
+          const batchResults = await Promise.allSettled(pageNums.map((page) => fetchOfferPage(page)));
 
           if (token !== this.activeLoadToken) return;
 
