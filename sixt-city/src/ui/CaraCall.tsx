@@ -738,8 +738,8 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       }
       if (p !== 'idle' || !enabledRef.current) return;
       const h = hudRef.current;
-      // she only rings while you drive, and only when there is something to talk about
-      if (h.mode !== 'vehicle' || !h.activeVehicle || h.radioWheelOpen) return;
+      // she only rings while you drive (never while wasted), and only when there is something to talk about
+      if (h.wasted || h.mode !== 'vehicle' || !h.activeVehicle || h.radioWheelOpen) return;
       if (pitchQueue(h.activeVehicle, h, declined.current).length === 0) return;
       nextCallIn.current -= 1;
       if (nextCallIn.current <= 0) {

@@ -519,7 +519,81 @@ function computeVertexWeights(v, spec, skel) {
 
 /* ------------------------------------------------------------------ main builder */
 
-function resizeTextures(root, forceJpeg = false) {
+/**
+ * Pads pure-black (#000000) UV-atlas gutter pixels outward from neighboring colored pixels
+ * on a 24/32-bit uncompressed BMP buffer so simplification & mipmaps never bleed black seams.
+ */
+function dilateBlackGuttersBmp(bmpBuf, passes = 10) {
+  const dataOff = bmpBuf.readUInt32LE(10);
+  const w = bmpBuf.readInt32LE(18);
+  const hRaw = bmpBuf.readInt32LE(22);
+  const h = Math.abs(hRaw);
+  const bpp = bmpBuf.readUInt16LE(28);
+  const bytesPerPx = bpp >> 3;
+  if (bytesPerPx < 3 || w <= 0 || h <= 0) return;
+  const stride = Math.ceil((w * bytesPerPx) / 4) * 4;
+
+  const isBlack = (idx) => bmpBuf[idx] < 14 && bmpBuf[idx + 1] < 14 && bmpBuf[idx + 2] < 14;
+  // Store RGB in a flat working copy
+  let cur = new Uint8Array(w * h * 3);
+  let valid = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const si = dataOff + y * stride + x * bytesPerPx;
+      const di = (y * w + x) * 3;
+      cur[di] = bmpBuf[si];
+      cur[di + 1] = bmpBuf[si + 1];
+      cur[di + 2] = bmpBuf[si + 2];
+      valid[y * w + x] = isBlack(si) ? 0 : 1;
+    }
+  }
+  const next = new Uint8Array(cur.length);
+  const nextValid = new Uint8Array(valid.length);
+  for (let pass = 0; pass < passes; pass++) {
+    next.set(cur);
+    nextValid.set(valid);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (valid[p]) continue;
+        let bSum = 0, gSum = 0, rSum = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= w || (dx === 0 && dy === 0)) continue;
+            const np = ny * w + nx;
+            if (!valid[np]) continue;
+            bSum += cur[np * 3];
+            gSum += cur[np * 3 + 1];
+            rSum += cur[np * 3 + 2];
+            cnt++;
+          }
+        }
+        if (cnt > 0) {
+          next[p * 3] = Math.round(bSum / cnt);
+          next[p * 3 + 1] = Math.round(gSum / cnt);
+          next[p * 3 + 2] = Math.round(rSum / cnt);
+          nextValid[p] = 1;
+        }
+      }
+    }
+    cur.set(next);
+    valid.set(nextValid);
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const si = dataOff + y * stride + x * bytesPerPx;
+      const di = (y * w + x) * 3;
+      bmpBuf[si] = cur[di];
+      bmpBuf[si + 1] = cur[di + 1];
+      bmpBuf[si + 2] = cur[di + 2];
+    }
+  }
+}
+
+function resizeTextures(root, forceJpeg = false, padBlackGutters = false) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'npc-tex-'));
   for (const [i, tex] of root.listTextures().entries()) {
     const img = tex.getImage();
@@ -532,10 +606,19 @@ function resizeTextures(root, forceJpeg = false) {
     const width = Number((info.match(/pixelWidth: (\d+)/) || [])[1] || 512);
     const max = String(Math.min(width, width >= 1024 ? 1024 : 512));
     const outFile = path.join(tmp, `${i}-out.${hasAlpha ? 'png' : 'jpg'}`);
-    const args = hasAlpha
-      ? ['-Z', max, inFile, '--out', outFile]
-      : ['-Z', max, '-s', 'format', 'jpeg', '-s', 'formatOptions', '85', inFile, '--out', outFile];
-    execFileSync('sips', args, { stdio: 'ignore' });
+    if (padBlackGutters) {
+      const bmpFile = path.join(tmp, `${i}.bmp`);
+      execFileSync('sips', ['-Z', max, '-s', 'format', 'bmp', inFile, '--out', bmpFile], { stdio: 'ignore' });
+      const bmpBuf = fs.readFileSync(bmpFile);
+      dilateBlackGuttersBmp(bmpBuf, 12);
+      fs.writeFileSync(bmpFile, bmpBuf);
+      execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85', bmpFile, '--out', outFile], { stdio: 'ignore' });
+    } else {
+      const args = hasAlpha
+        ? ['-Z', max, inFile, '--out', outFile]
+        : ['-Z', max, '-s', 'format', 'jpeg', '-s', 'formatOptions', '85', inFile, '--out', outFile];
+      execFileSync('sips', args, { stdio: 'ignore' });
+    }
     tex.setImage(new Uint8Array(fs.readFileSync(outFile))).setMimeType(hasAlpha ? 'image/png' : 'image/jpeg');
   }
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -699,14 +782,16 @@ async function buildNpc(spec) {
     }
   }
   if (spec.simplifyRatio < 0.99) {
-    // Weld only vertices that share identical position AND UV so UV island borders stay intact
-    await srcDoc.transform(weld({ tolerance: 0.0005 }));
+    // Weld closely matching vertices; keep UV borders locked on body, allow stronger reduction on hair
+    await srcDoc.transform(weld({ tolerance: 0.001 }));
     for (const prim of bakedPrims) {
+      const matName = prim.getMaterial()?.getName() || '';
+      const isGirl1Hair = spec.splitGirl1Body && matName === 'modddif_material_0.003';
       simplifyPrimitive(prim, {
         simplifier: MeshoptSimplifier,
-        ratio: spec.simplifyRatio,
-        error: spec.splitGirl1Body ? 0.03 : 0.015,
-        lockBorder: true,
+        ratio: isGirl1Hair ? 0.14 : spec.simplifyRatio,
+        error: isGirl1Hair ? 0.08 : spec.splitGirl1Body ? 0.045 : 0.015,
+        lockBorder: !isGirl1Hair,
       });
     }
   }
@@ -800,7 +885,7 @@ async function buildNpc(spec) {
 
   // Deduplicate textures/accessors (keep distinct semantic material names intact!) & prune
   await srcDoc.transform(dedup({ propertyTypes: [PropertyType.TEXTURE, PropertyType.ACCESSOR] }), prune());
-  resizeTextures(root, spec.splitGirl1Body);
+  resizeTextures(root, spec.splitGirl1Body, spec.splitGirl1Body);
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const outPath = path.join(OUT_DIR, spec.out);

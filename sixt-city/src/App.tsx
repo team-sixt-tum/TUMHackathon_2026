@@ -317,7 +317,7 @@ export const App: React.FC = () => {
         <CaraCall
           engine={engineRef.current}
           hud={hud}
-          enabled={!bookingVehicle && !bookingSuccess && !finishing}
+          enabled={!bookingVehicle && !bookingSuccess && !finishing && !hud.wasted}
           onOpenBooking={handleOpenBooking}
         />
       )}

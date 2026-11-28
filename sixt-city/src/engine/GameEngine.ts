@@ -574,7 +574,7 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
-      this.npcs?.update(frameDt);
+      this.npcs?.update(frameDt, this.rendererManager.camera.position);
       this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.vehicleManager.setCockpitDriverHidden(
         this.mode === 'vehicle' && this.cameraController.getPerspective() === 'cockpit'

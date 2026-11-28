@@ -19,6 +19,9 @@ import {
 } from '../config/radioConfig';
 import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
 
+/** Optional user-supplied Wasted SFX drop-in; falls back to the procedural GTA-V-style synth if absent */
+const CUSTOM_WASTED_SFX_URL = '/audio/sfx/wasted.mp3';
+
 /**
  * Procedural vehicle audio (Web Audio API, no sample files):
  * combustion engine (detuned oscillators -> waveshaper -> lowpass with idle "lope"),
@@ -63,6 +66,8 @@ export class GameAudio {
   private wasted = false;
   private wastedReverbBuf: AudioBuffer | null = null;
   private wastedSfxOut: GainNode | null = null;
+  private customWastedBuf: AudioBuffer | null = null;
+  private customWastedChecked = false;
   private engGain!: GainNode;
   private engFilter!: BiquadFilterNode;
   private engOsc: Array<{ osc: OscillatorNode; mult: number }> = [];
@@ -253,6 +258,7 @@ export class GameAudio {
 
     this.setupRadio(ctx);
     this.getWastedReverbBuffer(ctx);
+    void this.preloadCustomWastedSfx(ctx);
     if (this.suspended) void ctx.suspend();
   }
 
@@ -435,6 +441,20 @@ export class GameAudio {
     }
   }
 
+  private async preloadCustomWastedSfx(ctx: AudioContext): Promise<void> {
+    if (this.customWastedChecked) return;
+    this.customWastedChecked = true;
+    try {
+      const res = await fetch(CUSTOM_WASTED_SFX_URL);
+      if (!res.ok) return;
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('text/html')) return;
+      this.customWastedBuf = await ctx.decodeAudioData(await res.arrayBuffer());
+    } catch {
+      this.customWastedBuf = null;
+    }
+  }
+
   /** Lazily generates a lush 3.4 s dark stereo hall impulse response for the GTA Wasted reverb */
   private getWastedReverbBuffer(ctx: AudioContext): AudioBuffer {
     if (this.wastedReverbBuf && this.wastedReverbBuf.sampleRate === ctx.sampleRate) {
@@ -479,6 +499,23 @@ export class GameAudio {
     out.gain.setValueAtTime(1.15, t);
     out.connect(this.master);
     this.wastedSfxOut = out;
+
+    // If the user placed a custom public/audio/sfx/wasted.mp3, play it directly
+    if (this.customWastedBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.customWastedBuf;
+      src.connect(out);
+      src.start(t);
+      src.onended = () => {
+        if (this.wastedSfxOut === out) this.wastedSfxOut = null;
+        try {
+          out.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      return;
+    }
 
     // Warm saturation bus for punchy sub & brass weight
     const drive = ctx.createWaveShaper();
