@@ -300,41 +300,6 @@ export class Flat {
     }
   }
 
-  /** Dashed line along a polyline */
-  dashes(pts: Ring, width: number, col: THREE.Color, offset: number, dash: number, gap: number): void {
-    const n = pts.length / 2;
-    let carry = 0;
-    for (let i = 0; i < n - 1; i++) {
-      const x0 = pts[i * 2];
-      const z0 = pts[i * 2 + 1];
-      const x1 = pts[i * 2 + 2];
-      const z1 = pts[i * 2 + 3];
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      if (len < 0.01) continue;
-      const dx = (x1 - x0) / len;
-      const dz = (z1 - z0) / len;
-      const nx = -dz;
-      const nz = dx;
-      let t = carry;
-      while (t < len) {
-        const a = Math.max(0, t);
-        const b = Math.min(len, t + dash);
-        if (b - a > 0.3) {
-          const ax = x0 + dx * a + nx * offset;
-          const az = z0 + dz * a + nz * offset;
-          const bx = x0 + dx * b + nx * offset;
-          const bz = z0 + dz * b + nz * offset;
-          const w = width / 2;
-          this.tri(ax + nx * w, az + nz * w, ax - nx * w, az - nz * w, bx + nx * w, bz + nz * w, col);
-          this.tri(ax - nx * w, az - nz * w, bx - nx * w, bz - nz * w, bx + nx * w, bz + nz * w, col);
-        }
-        t += dash + gap;
-      }
-      carry = t - len;
-      if (carry > dash + gap) carry = 0;
-    }
-  }
-
   mesh(material: THREE.Material, order: number, y = 0): THREE.Mesh {
     const n = this.p.length / 2;
     const pos = new Float32Array(n * 3);

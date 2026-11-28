@@ -22,7 +22,7 @@ import { buildChunkedInstances } from './chunkedInstances';
 import { normalizeMunichRoads } from './roadCleanup';
 import { buildMunichLandmarks, REPLACED_BUILDING_IDS } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
-import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
+import { buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
 
 /** Architectural realism fixes for prominent Munich OSM buildings (missing heights, wrong roof colors/shapes) */
@@ -254,8 +254,8 @@ export class MunichMap implements GameMap {
       });
 
     const paveTex = canvasTexture(512, (ctx, s) => {
-      speckle(ctx, s, '#a39f95', 60, 9000, 2);
-      ctx.strokeStyle = 'rgba(70,66,60,0.35)';
+      speckle(ctx, s, '#c8c4bc', 34, 7000, 1.8);
+      ctx.strokeStyle = 'rgba(82,79,73,0.28)';
       ctx.lineWidth = 1.5;
       const n = 8;
       const st = s / n;
@@ -268,48 +268,21 @@ export class MunichMap implements GameMap {
       }
     });
     const asphaltTex = canvasTexture(512, (ctx, s) => {
-      const rnd = speckle(ctx, s, '#38393c', 70, 30000, 1.3);
-      ctx.strokeStyle = 'rgba(20,20,20,0.25)';
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 9; i++) {
-        ctx.beginPath();
-        let x = rnd() * s;
-        let y = rnd() * s;
-        ctx.moveTo(x, y);
-        for (let k = 0; k < 6; k++) {
-          x += (rnd() - 0.5) * 80;
-          y += (rnd() - 0.5) * 80;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
+      speckle(ctx, s, '#3b3d41', 36, 18000, 1.2);
     });
     const grassTex = canvasTexture(256, (ctx, s) => {
-      const rnd = speckle(ctx, s, '#6f9a4a', 130, 9000, 3);
-      for (let i = 0; i < 2500; i++) {
-        ctx.fillStyle = `rgba(${50 + rnd() * 60},${110 + rnd() * 70},${30 + rnd() * 40},0.35)`;
+      const rnd = speckle(ctx, s, '#6f9a4a', 110, 8000, 2.8);
+      for (let i = 0; i < 2200; i++) {
+        ctx.fillStyle = `rgba(${50 + rnd() * 60},${110 + rnd() * 70},${30 + rnd() * 40},0.32)`;
         ctx.fillRect(rnd() * s, rnd() * s, 1.5, 3);
       }
     });
-    const cobbleTex = canvasTexture(512, (ctx, s) => {
-      const rnd = speckle(ctx, s, '#9d978c', 60, 6000, 2);
-      const n = 16;
-      const st = s / n;
-      for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          const v = 150 + rnd() * 50;
-          ctx.fillStyle = `rgba(${v},${v - 5},${v - 14},0.5)`;
-          ctx.fillRect(c * st + (r % 2 ? st / 2 : 0) + 1.5, r * st + 1.5, st - 3, st - 3);
-          if (r % 2 && c === n - 1) ctx.fillRect(-st / 2 + 1.5, r * st + 1.5, st - 3, st - 3);
-        }
-      }
-    });
 
-    // 1 – base ground (clean Munich granite sidewalk pavement everywhere)
+    // 1 – base ground (uniform clean Munich granite slab pavement everywhere)
     const size = 6000;
     const base = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
-      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xdddad3, roughness: 0.94, depthWrite: false })
+      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xe6e3dc, roughness: 0.92, depthWrite: false })
     );
     base.geometry.rotateX(-Math.PI / 2);
     const buv = base.geometry.attributes.uv as THREE.BufferAttribute;
@@ -319,10 +292,13 @@ export class MunichMap implements GameMap {
     base.frustumCulled = false;
     this.group.add(base);
 
-    // 2 – parks, lawns, woods
+    // 2 – real OSM parks and lawns only (skip tiny <45 m² sidewalk tree-pit squares)
     const green = new Flat(7);
     const gcol = [null, new THREE.Color('#ffffff'), new THREE.Color('#cfe0c4'), new THREE.Color('#e8d9b0')];
-    for (const g of map.green) green.poly(g.o, g.hs, gcol[g.k ?? 1] ?? gcol[1]!);
+    for (const g of map.green) {
+      if (Math.abs(ringArea(g.o)) < 45) continue;
+      green.poly(g.o, g.hs, gcol[g.k ?? 1] ?? gcol[1]!);
+    }
     this.group.add(green.mesh(stdMat(grassTex), 2, 0.002));
 
     // 3 – water (Isar, fountains, ponds)
@@ -341,41 +317,31 @@ export class MunichMap implements GameMap {
     });
     this.group.add(water.mesh(waterMat, 3, 0.003));
 
-    // 4 – plazas, pedestrian zones, park paths, and crisp raised-look granite kerbs
-    const pave = new Flat(5);
-    const cPath = new THREE.Color('#dcd2bc');
-    const cPathHard = new THREE.Color('#cbc7be');
-    const cPlaza = new THREE.Color('#e6e2d8');
-    const cKerb = new THREE.Color('#c2bfb8');
-    const cGutter = new THREE.Color('#27292e');
-    const cPed = new THREE.Color('#dbd6ca');
-    for (const r of map.roads) if (r.c === 4) pave.ribbon(r.p, r.w, r.s ? cPathHard : cPath, 0, false);
-    for (const a of map.areas) pave.poly(a.o, a.hs, cPlaza);
-    for (const r of map.roads) if (r.c === 3) pave.ribbon(r.p, r.w, cPed);
-    // Clean wide granite kerb framing all drivable roads, with crisp dark curb-lip gutter shadow
+    // 4 – unified slab pavement on plazas, pedestrian zones & subtle granite curb lip (no random cobble switching!)
+    const pave = new Flat(6);
+    const cPath = new THREE.Color('#dfd7c5');
+    const cSlab = new THREE.Color('#e6e3dc');
+    const cKerb = new THREE.Color('#cbc7bf');
+    for (const r of map.roads) if (r.c === 4) pave.ribbon(r.p, r.w, cPath, 0, false);
+    for (const a of map.areas) pave.poly(a.o, a.hs, cSlab);
+    for (const r of map.roads) if (r.c === 3) pave.ribbon(r.p, r.w, cSlab);
     for (const r of map.roads) {
-      if (r.c === 1 || r.c === 2) pave.ribbon(r.p, r.w + 1.25, cKerb);
-      else if (r.c === 0) pave.ribbon(r.p, r.w + 0.55, cKerb);
+      if (r.c === 1 || r.c === 2) pave.ribbon(r.p, r.w + 0.55, cKerb);
     }
-    for (const r of map.roads) {
-      if (r.c <= 2) pave.ribbon(r.p, r.w + 0.28, cGutter);
-    }
-    this.group.add(pave.mesh(stdMat(cobbleTex), 4, 0.006));
+    this.group.add(pave.mesh(stdMat(paveTex, { roughness: 0.92 }), 4, 0.006));
 
-    // 5 – unified seamless dark charcoal asphalt (no jagged width jumps or tram-bed scars!)
+    // 5 – clean, simple, uniform dark charcoal asphalt (no messy road markings or service stubs)
     const asph = new Flat(9);
     const cAsphalt = new THREE.Color('#ffffff');
-    const cSvc = new THREE.Color('#e5e3de');
-    for (const cls of [0, 1, 2]) {
+    for (const cls of [1, 2]) {
       for (const r of map.roads) {
-        if (r.c === cls) asph.ribbon(r.p, r.w, cls === 0 ? cSvc : cAsphalt);
+        if (r.c === cls) asph.ribbon(r.p, r.w, cAsphalt);
       }
     }
     this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.88 }), 5, 0.012));
 
-    // 6 – clean StVO lane markings, directional arrows, crosswalks, stop bars & flush tram rails
+    // Junction graph (used for spacing street lamps cleanly away from intersections)
     this.junctions = findJunctions(map.roads);
-    this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY));
 
     // drivable road lookup grid (street names, rescue spots)
     map.roads.forEach((r, idx) => {

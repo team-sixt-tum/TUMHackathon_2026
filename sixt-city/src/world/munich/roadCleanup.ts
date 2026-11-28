@@ -34,7 +34,7 @@ function cleanPolyline(p: Ring, locked: Set<string>): Ring {
       const d2 = Math.hypot(p[i * 2 + 2] - x, p[i * 2 + 3] - z);
       if (d1 > 0.01 && d2 > 0.01) {
         const dot = ((x - px) * (p[i * 2 + 2] - x) + (z - pz) * (p[i * 2 + 3] - z)) / (d1 * d2);
-        if (dot > 0.9985) continue;
+        if (dot > 0.995) continue;
       }
     }
     out.push(x, z);
@@ -76,7 +76,8 @@ export function normalizeMunichRoads(roads: MunichRoad[], greenPolys: MunichPoly
     } else if (r.c === 3) {
       other.push({ ...r, w: 8.0 });
     } else if (r.c === 0) {
-      other.push({ ...r, w: 4.2, l: 1 });
+      // Skip messy narrow service/driveway stubs cutting across sidewalks
+      continue;
     } else if (r.c === 1) {
       drivable.push(r.o ? { ...r, w: 6.0, l: 1 } : { ...r, w: 7.6, l: 2 });
     } else if (r.o) {
