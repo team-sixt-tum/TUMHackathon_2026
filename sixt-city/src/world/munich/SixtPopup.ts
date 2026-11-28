@@ -6,6 +6,8 @@ import { BAZAR_ODEONSPLATZ } from './munichLandmarks';
 interface PopupOptions {
   /** parked fleet cars: marked bays */
   bays: SpawnPose[];
+  /** shared world-space Y rotation for the wind direction so all SIXT and arch flags blow together */
+  windYaw?: number;
 }
 
 const SIXT_ORANGE = '#ff5f00';
@@ -100,15 +102,27 @@ interface WindFlag {
   geo: THREE.PlaneGeometry;
   w: number;
   phase: number;
+  zOffset: number;
 }
 
-/** Cloth flag hanging from its left edge; the vertices are moved by `waveFlags` every frame */
-function createFlag(w: number, h: number, mat: THREE.Material, flags: WindFlag[]): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(w, h, 14, 6);
-  geo.translate(w / 2, 0, 0);
-  const mesh = new THREE.Mesh(geo, mat);
-  flags.push({ geo, w, phase: flags.length * 1.7 });
-  return mesh;
+/**
+ * Double-sided cloth flag hanging from its left edge (front + back planes so the SIXT logo
+ * reads left-to-right from both sides, never mirrored); vertices are moved by `waveFlags` every frame.
+ */
+function createFlag(w: number, h: number, mat: THREE.Material, flags: WindFlag[], phaseIndex: number): [THREE.Mesh, THREE.Mesh] {
+  const phase = phaseIndex * 1.7;
+  const frontGeo = new THREE.PlaneGeometry(w, h, 14, 6);
+  frontGeo.translate(w / 2, 0, 0);
+  const front = new THREE.Mesh(frontGeo, mat);
+  flags.push({ geo: frontGeo, w, phase, zOffset: 0.002 });
+
+  const backGeo = new THREE.PlaneGeometry(w, h, 14, 6);
+  backGeo.rotateY(Math.PI);
+  backGeo.translate(w / 2, 0, 0);
+  const back = new THREE.Mesh(backGeo, mat);
+  flags.push({ geo: backGeo, w, phase, zOffset: -0.002 });
+
+  return [front, back];
 }
 
 function waveFlags(flags: WindFlag[], t: number): void {
@@ -121,7 +135,7 @@ function waveFlags(flags: WindFlag[], t: number): void {
       const gust = 0.75 + 0.25 * Math.sin(t * 0.7 + f.phase);
       const z =
         k * gust * f.w * (0.16 * Math.sin(x * 4.2 - t * 6.2 + f.phase) + 0.07 * Math.sin(x * 9.0 - t * 9.5 + y * 2.4 + f.phase));
-      pos.setZ(i, z);
+      pos.setZ(i, z + f.zOffset);
     }
     pos.needsUpdate = true;
     f.geo.computeVertexNormals();
@@ -182,18 +196,27 @@ export function buildSixtPopup(physics: PhysicsWorld, o: PopupOptions): THREE.Gr
   add(new THREE.PlaneGeometry(logoW, logoH), signMat, 0, roofY + atticH / 2, zA + 0.56, false).name = 'SixtBazarLogo';
   box(logoW + 0.2, logoH + 0.2, 0.1, orange, 0, roofY + atticH / 2, zA + 0.5, false);
 
-  // --- SIXT flags in the wind
+  // --- SIXT flags in the wind (every SIXT flag & welcome-arch Bavarian flag shares one wind direction)
   const flags: WindFlag[] = [];
   const animated = new Set<THREE.Object3D>();
-  const flagMat = new THREE.MeshStandardMaterial({ map: flagTexture(), roughness: 0.75, side: THREE.DoubleSide });
+  const keepClear: Array<{ x: number; z: number; r: number }> = [];
+  const flagMat = new THREE.MeshStandardMaterial({ map: flagTexture(), roughness: 0.75, side: THREE.FrontSide });
+  const flagRotY = o.windYaw !== undefined ? o.windYaw - B.yaw : -1.771;
+  let flagCount = 0;
   const flagpole = (x: number, baseY: number, z: number, height: number, fw: number, fh: number) => {
     add(new THREE.CylinderGeometry(0.05, 0.075, height, 8), trim, x, baseY + height / 2, z);
     add(new THREE.SphereGeometry(0.13, 8, 6), gold, x, baseY + height + 0.1, z, false);
-    const flag = createFlag(fw, fh, flagMat, flags);
-    flag.position.set(x + 0.06, baseY + height - fh / 2 - 0.14, z);
-    flag.castShadow = true;
-    brand.add(flag);
-    animated.add(flag);
+    const [front, back] = createFlag(fw, fh, flagMat, flags, flagCount++);
+    const fx = x + Math.cos(flagRotY) * 0.06;
+    const fy = baseY + height - fh / 2 - 0.14;
+    const fz = z - Math.sin(flagRotY) * 0.06;
+    for (const side of [front, back]) {
+      side.rotation.y = flagRotY;
+      side.position.set(fx, fy, fz);
+      brand.add(side);
+      animated.add(side);
+    }
+    front.castShadow = true;
   };
   // along the pavilion's roof edge, either side of the attic
   for (const x of [-15.9, -12.3, -8.7, 8.7, 12.3, 15.9]) {
@@ -205,11 +228,28 @@ export function buildSixtPopup(physics: PhysicsWorld, o: PopupOptions): THREE.Gr
   const sy = Math.sin(B.yaw);
   for (const x of [-7.33, 7.33]) {
     const z = zF + 2.4;
+    const wx = B.x + x * cy + z * sy;
+    const wz = B.z - x * sy + z * cy;
     box(0.6, 0.4, 0.6, trim, x, 0.2, z, false);
     flagpole(x, 0.4, z, 10, 3.2, 2.0);
-    physics.addStaticBox(B.x + x * cy + z * sy, 1.2, B.z - x * sy + z * cy, 0.3, 1.2, 0.3, 0.6, 0.05, B.yaw);
+    physics.addStaticBox(wx, 1.2, wz, 0.3, 1.2, 0.3, 0.6, 0.05, B.yaw);
+    keepClear.push({ x: wx, z: wz, r: 1.2 });
+  }
+  // four symmetric promenade SIXT flags framing both corners of the central pavilion (x = ±17.1)
+  // on both sides of Odeonsplatz (~5.1 m behind each kerb, road centerline at z ≈ 33.0),
+  // blowing in the same wind as the building & arch flags
+  for (const x of [-17.1, 17.1]) {
+    for (const z of [zF + 11.0, zF + 35.0]) {
+      const wx = B.x + x * cy + z * sy;
+      const wz = B.z - x * sy + z * cy;
+      box(0.5, 0.3, 0.5, trim, x, 0.15, z, false);
+      flagpole(x, 0.3, z, 4.6, 2.3, 1.45);
+      physics.addStaticBox(wx, 1.2, wz, 0.28, 1.2, 0.28, 0.6, 0.05, B.yaw);
+      keepClear.push({ x: wx, z: wz, r: 1.2 });
+    }
   }
   g.userData.animated = animated;
+  g.userData.keepClear = keepClear;
   g.userData.update = (t: number) => waveFlags(flags, t);
   waveFlags(flags, 0);
 

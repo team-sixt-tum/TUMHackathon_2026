@@ -778,6 +778,8 @@ export interface ViceCityArchOptions {
   banner?: CityArchBanner;
   /** pylon flags (default: Bavarian Rautenflagge) */
   drawFlag?: FlagDrawer;
+  /** shared world-space Y rotation for flag fly direction so all station flags blow in one wind */
+  windYaw?: number;
 }
 
 /**
@@ -840,7 +842,7 @@ export function buildViceWelcomeArch(o: ViceCityArchOptions): THREE.Group {
     // Clean waving 3D Bavarian Rautenflagge atop each outer bridge pylon (blowing in the same breeze)
     const pylonFlag = createCityFlagpole(o.drawFlag, 3.6, 2.7, 1.65, o.windUniform);
     pylonFlag.position.set(px, height + 1.5, 0);
-    pylonFlag.rotation.y = -0.2;
+    pylonFlag.rotation.y = o.windYaw !== undefined ? o.windYaw - yaw : -0.2;
     g.add(pylonFlag);
 
     // Vertical neon accent tubes on inner & outer faces
