@@ -8,11 +8,14 @@ import { SpawnPose } from '../world/GameMap';
 import { upsellStore } from '../upsell/upsellStore';
 import { seatedOccupants } from '../character/SeatedOccupants';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
-import { ParkedCarBatch } from './ParkedCarBatch';
+import { ParkedCarBatch, ParkedCarBuilder } from './ParkedCarBatch';
 import { VehicleController } from './VehicleController';
 
+/** Time per frame spent baking a parked car (ParkedCarBatch) */
+const BAKE_BUDGET_MS = 3;
+
 /** Number of showroom hero cars awaited before enabling Play; remaining fleet streams seamlessly in background */
-const INITIAL_HERO_COUNT = 6;
+export const INITIAL_HERO_COUNT = 6;
 
 export class VehicleManager {
   public readonly vehicles: VehicleController[] = [];
@@ -128,6 +131,22 @@ export class VehicleManager {
     return this.vehicles.filter((v) => !v.config.isPolice).length;
   }
 
+  /** Runs on every car model once it is loaded (e.g. hidden-interior culling, needs the renderer) */
+  private visualsProcessor: ((visuals: Awaited<ReturnType<typeof loadVehicleVisuals>>, cfg: VehicleConfig) => Promise<void>) | null = null;
+
+  public setVisualsProcessor(fn: (visuals: Awaited<ReturnType<typeof loadVehicleVisuals>>, cfg: VehicleConfig) => Promise<void>): void {
+    this.visualsProcessor = fn;
+  }
+
+  public async processVisuals(visuals: Awaited<ReturnType<typeof loadVehicleVisuals>>, cfg: VehicleConfig): Promise<void> {
+    try {
+      await this.visualsProcessor?.(visuals, cfg);
+    } catch (err) {
+      // never lose a car over an optimisation
+      console.warn(`[VehicleManager] could not process ${cfg.id}:`, err);
+    }
+  }
+
   /** A car managed elsewhere (parked police car) joins the drivable vehicles */
   public addVehicle(controller: VehicleController): void {
     if (!this.vehicles.includes(controller)) this.vehicles.push(controller);
@@ -148,6 +167,10 @@ export class VehicleManager {
       this.parked.delete(controller);
     }
     this.calm.delete(controller);
+    if (this.baking?.vehicle === controller) {
+      this.baking.builder.abort();
+      this.baking = null;
+    }
     return true;
   }
 
@@ -161,6 +184,8 @@ export class VehicleManager {
     if (this.disposed) return;
 
     for (let i = 0; i < heroBatch.length; i++) {
+      await this.processVisuals(heroVisuals[i], heroBatch[i]);
+      if (this.disposed) return;
       this.attachVehicle(heroBatch[i], heroVisuals[i]);
     }
     onFleetCountChanged?.();
@@ -180,6 +205,8 @@ export class VehicleManager {
         if (this.disposed) return;
         try {
           const visuals = await this.visualsFor(cfg);
+          if (this.disposed) return;
+          await this.processVisuals(visuals, cfg);
           if (this.disposed) return;
           this.attachVehicle(cfg, visuals);
           onFleetCountChanged?.();
@@ -210,6 +237,10 @@ export class VehicleManager {
   /** seconds each car has been parked, asleep and unchanged */
   private readonly calm = new Map<VehicleController, number>();
   private parkedEnabled = true;
+  /** the one car currently being baked (a few ms per frame) */
+  private baking: { vehicle: VehicleController; builder: ParkedCarBuilder; ms: number } | null = null;
+  /** debug: how often and how long parked cars were baked */
+  private readonly bakeStats = { builds: 0, drops: 0, totalMs: 0, maxMs: 0 };
   private lastLodTime = 0;
   private readonly lodState = new Map<VehicleController, { visible: boolean; shadow: boolean; interior: boolean; level: number; near: boolean }>();
 
@@ -261,7 +292,6 @@ export class VehicleManager {
     const now = performance.now();
     const dt = Math.min(1, (now - (this.lastLodTime || now)) / 1000);
     this.lastLodTime = now;
-    let built = false;
     for (const v of this.vehicles) {
       const batch = this.parked.get(v);
       const lod = this.lodState.get(v);
@@ -281,38 +311,65 @@ export class VehicleManager {
       }
       const calm = (this.calm.get(v) ?? 0) + dt;
       this.calm.set(v, calm);
-      if (this.parked.has(v) || built || calm < 1.5) continue;
+      if (this.parked.has(v) || this.baking || calm < 1.5) continue;
+      // one car at a time; the work itself runs in small slices every frame (stepBaking)
       const exclude = new Set<THREE.Object3D>();
       if (v.visuals.shadowProxy) exclude.add(v.visuals.shadowProxy);
       exclude.add(v.upgrades.object);
       const stickerGroup = v.visuals.root.userData.stickerGroup as THREE.Object3D | undefined;
       if (stickerGroup) exclude.add(stickerGroup);
-      const b = ParkedCarBatch.build(v.visuals.root, exclude, sig);
-      if (b) this.parked.set(v, b);
-      // a car that has nothing to merge is not retried every tick
-      else this.calm.set(v, -1e9);
-      built = true;
+      this.baking = { vehicle: v, builder: ParkedCarBatch.start(v.visuals.root, exclude, sig), ms: 0 };
     }
+  }
+
+  /** A few milliseconds of baking per frame; dropped if the car moves or changes meanwhile */
+  private stepBaking(): void {
+    const job = this.baking;
+    if (!job) return;
+    const v = job.vehicle;
+    const lod = this.lodState.get(v);
+    const sig = `${damageSignature(v)}|${lod?.interior ? 1 : 0}`;
+    if (!this.parkedEnabled || v === this.activeVehicle || !this.vehicles.includes(v) || !v.chassisBody.isSleeping() || sig !== job.builder.signatureKey) {
+      job.builder.abort();
+      this.baking = null;
+      this.calm.set(v, 0);
+      return;
+    }
+    const t0 = performance.now();
+    const res = job.builder.step(BAKE_BUDGET_MS);
+    const ms = performance.now() - t0;
+    job.ms += ms;
+    this.bakeStats.maxMs = Math.max(this.bakeStats.maxMs, ms);
+    if (res === 'pending') return;
+    this.baking = null;
+    this.bakeStats.builds++;
+    this.bakeStats.totalMs += job.ms;
+    if (res) this.parked.set(v, res);
+    // a car that has nothing to merge is not retried every tick
+    else this.calm.set(v, -1e9);
   }
 
   /** Debug / A-B: switch parked-car baking on or off */
   public setParkedBatching(on: boolean): void {
     this.parkedEnabled = on;
     if (!on) {
+      this.baking?.builder.abort();
+      this.baking = null;
       for (const b of this.parked.values()) b.dispose();
       this.parked.clear();
     }
     this.calm.clear();
   }
 
-  public getParkedStats(): { cars: number; merged: number; drawCalls: number } {
+  public getParkedStats(): { cars: number; merged: number; drawCalls: number; builds: number; drops: number; avgMs: number; maxMs: number } {
     let merged = 0;
     let drawCalls = 0;
     for (const b of this.parked.values()) {
       merged += b.mergedMeshes;
       drawCalls += b.drawCalls;
     }
-    return { cars: this.parked.size, merged, drawCalls };
+    const bs = this.bakeStats;
+    return { cars: this.parked.size, merged, drawCalls, builds: bs.builds, drops: bs.drops, avgMs: +(bs.totalMs / Math.max(1, bs.builds)).toFixed(1), maxMs: +bs.maxMs.toFixed(1) };
   }
 
   public getActiveVehicle(): VehicleController | null {
@@ -424,10 +481,12 @@ export class VehicleManager {
 
   public updateVisuals(alpha: number): void {
     // a baked car that wakes up (hit, pushed, entered) or gets a dent shows its live meshes this frame
+    this.stepBaking();
     for (const [v, b] of this.parked) {
       const lod = this.lodState.get(v);
       const sig = `${damageSignature(v)}|${lod?.interior ? 1 : 0}`;
       if (v === this.activeVehicle || !v.chassisBody.isSleeping() || b.signature !== sig) {
+        this.bakeStats.drops++;
         b.dispose();
         this.parked.delete(v);
         this.calm.set(v, 0);
@@ -464,6 +523,8 @@ export class VehicleManager {
     this.unsubscribeOccupants();
     for (const b of this.parked.values()) b.dispose();
     this.parked.clear();
+    this.baking?.builder.abort();
+    this.baking = null;
     for (const v of this.vehicles) {
       this.scene.remove(v.visuals.root);
       v.dispose();

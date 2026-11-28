@@ -817,8 +817,63 @@ function introRealtimePlugin(): Plugin {
   };
 }
 
+/**
+ * Production (vite preview): sends the .br / .gz files written by tools/precompress.mjs and sets
+ * cache headers (hashed assets are immutable). Falls through to the normal static server.
+ */
+function precompressedStatic(): Plugin {
+  const dist = path.resolve(__dirname, 'dist');
+  const TYPES: Record<string, string> = {
+    '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
+    '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
+    '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml',
+  };
+  return {
+    name: 'precompressed-static',
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+        let rel: string;
+        try {
+          rel = decodeURIComponent((req.url ?? '/').split('?')[0]);
+        } catch {
+          return next();
+        }
+        if (rel.endsWith('/')) rel += 'index.html';
+        const file = path.join(dist, rel);
+        if (!file.startsWith(dist + path.sep)) return next();
+        const type = TYPES[path.extname(file).toLowerCase()];
+        if (!type) return next();
+        const accept = String(req.headers['accept-encoding'] ?? '');
+        const enc = /\bbr\b/.test(accept) && fs.existsSync(file + '.br') ? 'br' : /\bgzip\b/.test(accept) && fs.existsSync(file + '.gz') ? 'gzip' : null;
+        if (!enc) return next();
+        const src = file + (enc === 'br' ? '.br' : '.gz');
+        const stat = fs.statSync(src);
+        const size = stat.size;
+        // cheap revalidation once max-age is over (big models: 304 instead of a new download)
+        const etag = `"${enc}-${size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
+        res.setHeader('ETag', etag);
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : rel.endsWith('.html') ? 'no-cache' : 'public, max-age=3600');
+        if (req.headers['if-none-match'] === etag) {
+          res.statusCode = 304;
+          return res.end();
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', type);
+        res.setHeader('Content-Encoding', enc);
+        res.setHeader('Content-Length', String(size));
+        if (req.method === 'HEAD') return res.end();
+        fs.createReadStream(src).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    precompressedStatic(),
     react(),
     sharedParentModelsPlugin(),
     sixtMcpProxyPlugin(),
@@ -828,6 +883,10 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+  },
+  // the deployed preview server answers on its Cloud Run hostname
+  preview: {
+    allowedHosts: true,
   },
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d-compat'],

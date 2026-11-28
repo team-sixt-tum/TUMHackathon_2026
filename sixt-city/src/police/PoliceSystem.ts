@@ -19,11 +19,11 @@ import { FootPatrol } from './FootPatrol';
 import { OFFICER_MODELS, Officer, OfficerFactory } from './officers';
 import { Obstacle, PatrolDriver } from './PatrolDriver';
 import { applyPoliceLook } from './policeLivery';
+import { ParkedCarBatch, ParkedCarBuilder } from '../vehicles/ParkedCarBatch';
 import {
   makeRng,
-  MAX_PATROL_CARS,
+  patrolCarCount,
   PARKED_DURATION,
-  PATROL_CAR_SHARE,
   PATROL_EDGE_MARGIN,
   POLICE_CAR_MODEL,
   POLICE_OFFICER_STANDING_MODEL,
@@ -93,7 +93,13 @@ interface Patrol {
   roll: number;
   spin: number;
   steer: number;
+  /** while the AI drives: the static body baked into one mesh per material (see ParkedCarBatch) */
+  batch: ParkedCarBatch | null;
+  baking: ParkedCarBuilder | null;
 }
+
+/** Time per frame spent baking a driving patrol car */
+const PATROL_BAKE_BUDGET_MS = 3;
 
 /**
  * Police patrols: BMW patrol cars with two officers each drive the Munich streets on the right
@@ -112,6 +118,7 @@ export class PoliceSystem {
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  /** officer models and patrol-car visuals, built ahead by prepare() */
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -120,8 +127,9 @@ export class PoliceSystem {
   ) {}
 
   /** Number of officers and cars actually placed */
-  public getInfo(): { cars: number; parked: number; stolen: number; officers: number; footPatrols: number; lanes: number } {
+  public getInfo(): { cars: number; parked: number; stolen: number; officers: number; footPatrols: number; lanes: number; baked: number } {
     return {
+      baked: this.patrols.filter((p) => p.batch).length,
       cars: this.patrols.length,
       parked: this.patrols.filter((p) => p.controller && !p.stolen).length,
       stolen: this.patrols.filter((p) => p.stolen).length,
@@ -245,7 +253,7 @@ export class PoliceSystem {
     if (!map.getTrafficRoads) return;
     const { count, seed } = policeSettings();
     const pairs = Math.floor(count / 2);
-    const cars = Math.min(MAX_PATROL_CARS, pairs === 0 ? 0 : Math.max(1, Math.round(pairs * PATROL_CAR_SHARE)));
+    const cars = patrolCarCount(count);
     if (cars === 0) return;
     this.rng = makeRng(seed);
     this.net = new TrafficNetwork(map.getTrafficRoads(PATROL_EDGE_MARGIN));
@@ -266,6 +274,12 @@ export class PoliceSystem {
         idx === 0 && firstCarVisuals
           ? firstCarVisuals
           : await loadVehicleVisualsShared(POLICE_CAR_CONFIG, applyPoliceLook);
+      // like the rental fleet: the car's shadow comes from its one-mesh shadow proxy only
+      visuals.root.traverse((o) => {
+        if (o instanceof THREE.Mesh && o !== visuals.shadowProxy) o.castShadow = false;
+      });
+      // hidden cabin triangles (shared geometry: culled once, cached per model)
+      await this.vehicles.processVisuals(visuals, POLICE_CAR_CONFIG);
       this.scene.add(visuals.root);
       const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction);
       const pose = driver.getPose();
@@ -288,6 +302,8 @@ export class PoliceSystem {
         roll: 0,
         spin: 0,
         steer: 0,
+        batch: null,
+        baking: null,
       };
       for (const o of p.standing) {
         o.visible = false;
@@ -343,6 +359,7 @@ export class PoliceSystem {
 
   /** per rendered frame: walking officers, distant police culling, and crews' seated pose */
   public update(dt: number): void {
+    this.updateBaking();
     const player = this.playerPos();
     for (const f of this.footPatrols) {
       const r0 = f.roots[0];
@@ -505,8 +522,42 @@ export class PoliceSystem {
     p.body = body;
   }
 
+  /**
+   * A patrol driven by the AI never changes shape: its body is baked (one mesh per material, a few
+   * ms per frame). Wheels and crew stay live. Parked or taken it is a real car again (dents!).
+   */
+  private updateBaking(): void {
+    for (const p of this.patrols) {
+      const driving = !p.controller && !p.stolen && p.body !== null;
+      if (!driving) this.unbake(p);
+    }
+    // one car at a time: continue the running bake, or start the next one
+    let job = this.patrols.find((p) => p.baking);
+    if (!job) {
+      job = this.patrols.find((p) => !p.batch && !p.controller && !p.stolen && p.body !== null);
+      if (!job) return;
+      const v = job.visuals;
+      const exclude = new Set<THREE.Object3D>([job.crew, ...v.wheelNodes]);
+      if (v.shadowProxy) exclude.add(v.shadowProxy);
+      if (v.steeringWheelNode) exclude.add(v.steeringWheelNode);
+      job.baking = ParkedCarBatch.start(v.root, exclude, 'patrol');
+    }
+    const res = job.baking!.step(PATROL_BAKE_BUDGET_MS);
+    if (res === 'pending') return;
+    job.baking = null;
+    job.batch = res;
+  }
+
+  private unbake(p: Patrol): void {
+    p.baking?.abort();
+    p.baking = null;
+    p.batch?.dispose();
+    p.batch = null;
+  }
+
   /** the AI stops at the kerb: hand the car to physics so the player can drive it */
   private park(p: Patrol, atStart = false): void {
+    this.unbake(p);
     const pose = p.driver.getPose();
     if (p.body) {
       this.physics.world.removeRigidBody(p.body);
@@ -550,6 +601,7 @@ export class PoliceSystem {
   }
 
   private markStolen(p: Patrol): void {
+    this.unbake(p);
     p.stolen = true;
     p.crew.visible = false;
   }
@@ -697,6 +749,7 @@ export class PoliceSystem {
 
   public dispose(): void {
     for (const p of this.patrols) {
+      this.unbake(p);
       if (p.body) {
         this.physics.world.removeRigidBody(p.body);
         p.body = null;

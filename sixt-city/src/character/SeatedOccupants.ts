@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { shareSkeletons } from '../engine/shareSkeletons';
 import { fitCharacterToHeight, loadSharedGltf } from '../engine/gltfLoader';
 
 export type SeatRole = 'driver' | 'passenger';
@@ -127,6 +128,7 @@ class SeatedOccupantLibrary {
     }
 
     const model = SkeletonUtils.clone(template);
+    shareSkeletons(model);
     model.visible = true;
     const group = new THREE.Group();
     group.name = `Seated_${role}`;

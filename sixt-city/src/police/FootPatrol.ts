@@ -25,6 +25,9 @@ export class FootPatrol {
   private readonly cruise: number;
   private readonly groundY = [0, 0];
   private groundTimer = 0;
+  /** animation time not yet applied to the mixers (far officers are animated every 4th frame) */
+  private mixerDebt = 0;
+  private mixerFrame = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly down = new THREE.Vector3(0, -1, 0);
   private static sidewalkCache = new Map<number, number[]>();
@@ -170,9 +173,17 @@ export class FootPatrol {
     while (d < -Math.PI) d += Math.PI * 2;
     this.yaw += Math.max(-2.8 * dt, Math.min(2.8 * dt, d));
     this.place(nx, nz, dx, dz);
-    for (const o of this.officers) {
-      OfficerFactory.setGait(o, this.speed);
-      o.mixer.update(dt);
+    // far from the player (a few pixels tall at most) the skeletons only advance every 4th frame,
+    // with the summed time, so the animation clock stays exactly the same
+    this.mixerDebt += dt;
+    const far = player !== null && Math.hypot(player.x - nx, player.z - nz) > 90;
+    if (!far || ++this.mixerFrame % 4 === 0) {
+      const step = this.mixerDebt;
+      this.mixerDebt = 0;
+      for (const o of this.officers) {
+        OfficerFactory.setGait(o, this.speed);
+        o.mixer.update(step);
+      }
     }
     // keep feet on the pavement (kerbs are raised a little)
     this.groundTimer -= dt;
