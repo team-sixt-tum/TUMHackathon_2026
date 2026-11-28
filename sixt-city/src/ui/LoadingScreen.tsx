@@ -27,16 +27,6 @@ interface LoadingSlide {
 
 const SLIDES: LoadingSlide[] = [
   {
-    id: 'odeonsplatz',
-    image: '/loading/slide-01-odeonsplatz.jpg',
-    lines: ['Traum zu glauben.'],
-  },
-  {
-    id: 'marienplatz',
-    image: '/loading/slide-02-marienplatz.jpg',
-    lines: ['„Ich bin gleich da.“ sagen.', 'Und meinen.'],
-  },
-  {
     id: 'flughafen',
     image: '/loading/slide-03-flughafen.jpg',
     lines: ['Überflieger mit', 'Straßenzulassung.'],
@@ -45,6 +35,16 @@ const SLIDES: LoadingSlide[] = [
     id: 'isar',
     image: '/loading/slide-04-isar.jpg',
     lines: ['Von 0 auf Isar', 'in 4,2 Sekunden.'],
+  },
+  {
+    id: 'odeonsplatz',
+    image: '/loading/slide-01-odeonsplatz.jpg',
+    lines: ['Traum zu glauben.'],
+  },
+  {
+    id: 'marienplatz',
+    image: '/loading/slide-02-marienplatz.jpg',
+    lines: ['„Ich bin gleich da.“ sagen.', 'Und meinen.'],
   },
 ];
 
@@ -56,9 +56,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
     prev: null,
   });
   const [exiting, setExiting] = useState(false);
-  // loading theme: only on this screen, fades out on PLAY. needsGesture = the browser
-  // blocks sound until a click / key press, so we show a "press any key" prompt.
-  const needsGesture = useLoadingMusic(exiting);
+  // loading theme: only on this screen, fades out on PLAY
+  useLoadingMusic(exiting);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -79,8 +78,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
   }, [ready, exiting, onStart]);
 
   useEffect(() => {
-    // while the sound prompt is up, the first key only starts the music
-    if (!ready || needsGesture) return;
+    if (!ready) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
@@ -89,16 +87,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ready, needsGesture, handlePlay]);
+  }, [ready, handlePlay]);
 
   return (
     <div className={`gta-loader-root ${exiting ? 'gta-loader-exit' : ''}`}>
-      {/* Browser blocks sound until a gesture: GTA-style prompt; loading continues behind it */}
-      {needsGesture && !exiting && (
-        <div className="gta-press-any-key" role="button" aria-label="Press any key">
-          <span>Press any key</span>
-        </div>
-      )}
       {/* Ambient color-matched backdrop while first image loads */}
       <div
         className="gta-ambient-bg"
