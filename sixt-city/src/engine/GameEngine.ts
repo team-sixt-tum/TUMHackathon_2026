@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
 import { IntroCutsceneScene } from '../intro/IntroCutsceneScene';
 import { DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
@@ -24,7 +25,7 @@ import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
 import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
-import { PhysicsWorld } from './PhysicsWorld';
+import { COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE, makeCollisionGroups, PhysicsWorld } from './PhysicsWorld';
 import { RendererManager } from './RendererManager';
 import { clearGltfCache } from './gltfLoader';
 import { clearSharedVehicleTemplates } from '../vehicles/VehicleAssetLoader';
@@ -453,6 +454,8 @@ export class GameEngine {
         for (const v of this.vehicleManager.vehicles) v.visuals.root.visible = !hidden || (keepActive && v === active);
         this.lodTimer = -1e9; // freeze LOD so it does not re-show them
       },
+      /** per car: largest gap (m) between visible body top and what the player stands on */
+      probeCarRoofs: () => this.debugProbeCarRoofs(),
       teleportPlayer: (x: number, y: number, z: number) => {
         if (this.mode === 'character') this.character.setActive(true, new THREE.Vector3(x, y, z));
       },
@@ -654,11 +657,13 @@ export class GameEngine {
     const wreckedNow = !!activeCar && activeCar.damage.isWrecked();
     if (wreckedNow !== this.wasted) {
       this.wasted = wreckedNow;
+      this.audio.setWasted(wreckedNow);
       this.publishHudSnapshot(true);
     }
     if (this.wasted && activeCar) {
       if (this.input.consumePress('Enter') || this.input.consumePress('NumpadEnter')) {
         this.wasted = false;
+        this.audio.setWasted(false);
         this.repairVehicleInstance(activeCar, false);
         this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
         this.publishHudSnapshot(true);
@@ -1282,6 +1287,48 @@ export class GameEngine {
 
   public simulateExplosionOnActiveVehicle(): void {
     this.debugExplodeVehicle(undefined);
+  }
+
+  private debugProbeCarRoofs(): Array<{ id: string; worstSinkCm: number; worstFloatCm: number; samples: number }> {
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const groups = makeCollisionGroups(COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE);
+    const out: Array<{ id: string; worstSinkCm: number; worstFloatCm: number; samples: number }> = [];
+    for (const veh of this.vehicleManager.vehicles) {
+      const root = veh.visuals.root;
+      root.updateMatrixWorld(true);
+      const [, , cl] = veh.config.chassisDimensions;
+      const meshes: THREE.Object3D[] = [];
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.visible && !o.userData.interior) meshes.push(o);
+      });
+      let sink = 0;
+      let float = 0;
+      let n = 0;
+      for (let i = 0; i <= 20; i++) {
+        for (const lx of [-0.35, 0, 0.35]) {
+          const local = new THREE.Vector3(lx, 4, -cl * 0.5 + (cl * i) / 20);
+          const origin = local.applyMatrix4(root.matrixWorld);
+          ray.set(origin, down);
+          ray.far = 6;
+          const vis = ray.intersectObjects(meshes, false)[0];
+          if (!vis) continue;
+          const hit = this.physics.world.castRay(
+            new RAPIER.Ray(origin, { x: 0, y: -1, z: 0 }), 6, true, undefined, groups
+          );
+          if (!hit) continue;
+          const physY = origin.y - hit.timeOfImpact;
+          const d = vis.point.y - physY;
+          // only where you can stand: near-horizontal body surface above the sill
+          if (vis.point.y - root.position.y < 0.5) continue;
+          n++;
+          if (d > sink) sink = d;
+          if (-d > float) float = -d;
+        }
+      }
+      out.push({ id: veh.config.id, worstSinkCm: Math.round(sink * 100), worstFloatCm: Math.round(float * 100), samples: n });
+    }
+    return out;
   }
 
   private debugDamageVehicle(id?: string, amount = 35, dir?: [number, number, number]): unknown {

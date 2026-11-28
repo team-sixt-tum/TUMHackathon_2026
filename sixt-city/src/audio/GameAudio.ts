@@ -58,6 +58,11 @@ export class GameAudio {
   private master!: GainNode;
   private sfxBus!: GainNode;
   private musicDuckGain!: GainNode;
+  private wastedFilter!: BiquadFilterNode;
+  private wastedGain!: GainNode;
+  private wasted = false;
+  private wastedReverbBuf: AudioBuffer | null = null;
+  private wastedSfxOut: GainNode | null = null;
   private engGain!: GainNode;
   private engFilter!: BiquadFilterNode;
   private engOsc: Array<{ osc: OscillatorNode; mult: number }> = [];
@@ -133,7 +138,15 @@ export class GameAudio {
 
     this.musicDuckGain = ctx.createGain();
     this.musicDuckGain.gain.value = this.getMusicDuckMultiplier();
-    this.musicDuckGain.connect(this.master);
+    // wasted screen: music goes muffled (lowpass) and quieter, like hearing it through a daze
+    this.wastedFilter = ctx.createBiquadFilter();
+    this.wastedFilter.type = 'lowpass';
+    this.wastedFilter.frequency.value = 20000;
+    this.wastedGain = ctx.createGain();
+    this.wastedGain.gain.value = 1;
+    this.musicDuckGain.connect(this.wastedFilter);
+    this.wastedFilter.connect(this.wastedGain);
+    this.wastedGain.connect(this.master);
 
     // --- combustion engine (warm saturation & controlled lowpass so it never overpowers radio/voice)
     this.engGain = ctx.createGain();
@@ -239,6 +252,7 @@ export class GameAudio {
     this.fireGain.connect(this.sfxBus);
 
     this.setupRadio(ctx);
+    this.getWastedReverbBuffer(ctx);
     if (this.suspended) void ctx.suspend();
   }
 
@@ -380,6 +394,279 @@ export class GameAudio {
     this.applyMasterGain();
   }
 
+  /**
+   * GTA V-inspired "Wasted" audio cue (two-stage cinematic slow-mo shock + heavy metallic
+   * banner slam with dark stereo reverb, while the radio and city audio muffle into a daze).
+   * Pure Web Audio synthesis, zero external samples.
+   */
+  public setWasted(on: boolean): void {
+    if (this.wasted === on) return;
+    this.wasted = on;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const ramp = (p: AudioParam, v: number, dur: number) => {
+      p.cancelScheduledValues(t);
+      p.setValueAtTime(p.value, t);
+      p.linearRampToValueAtTime(v, t + dur);
+    };
+    if (on) {
+      ramp(this.wastedGain.gain, 0.22, 0.75);
+      this.wastedFilter.frequency.cancelScheduledValues(t);
+      this.wastedFilter.frequency.setValueAtTime(this.wastedFilter.frequency.value, t);
+      this.wastedFilter.frequency.exponentialRampToValueAtTime(340, t + 0.65);
+      this.applyDucking();
+      this.playWastedSfx(ctx, t);
+    } else {
+      ramp(this.wastedGain.gain, 1, 0.55);
+      this.wastedFilter.frequency.cancelScheduledValues(t);
+      this.wastedFilter.frequency.setValueAtTime(Math.max(40, this.wastedFilter.frequency.value), t);
+      this.wastedFilter.frequency.exponentialRampToValueAtTime(20000, t + 0.55);
+      // Fade out lingering wasted reverb tail cleanly on respawn
+      if (this.wastedSfxOut) {
+        const prev = this.wastedSfxOut;
+        this.wastedSfxOut = null;
+        prev.gain.cancelScheduledValues(t);
+        prev.gain.setValueAtTime(Math.max(0.0001, prev.gain.value), t);
+        prev.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+        window.setTimeout(() => prev.disconnect(), 320);
+      }
+      this.applyDucking();
+    }
+  }
+
+  /** Lazily generates a lush 3.4 s dark stereo hall impulse response for the GTA Wasted reverb */
+  private getWastedReverbBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.wastedReverbBuf && this.wastedReverbBuf.sampleRate === ctx.sampleRate) {
+      return this.wastedReverbBuf;
+    }
+    const dur = 3.4;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const u = i / len;
+        const env = Math.pow(1 - u, 2.75);
+        const white = Math.random() * 2 - 1;
+        // Progressive high-frequency damping so the reverb tail turns dark and cavernous
+        const alpha = 0.26 * (1 - u * 0.72) + 0.04;
+        lp += alpha * (white - lp);
+        data[i] = lp * env;
+      }
+    }
+    this.wastedReverbBuf = buf;
+    return buf;
+  }
+
+  /**
+   * Iconic two-stage GTA V "Wasted" recreation:
+   * - Stage 1 (t = 0.00 s): sharp flash impact + sub drop + slow-mo time-stretch wash + subtle tinnitus ring
+   * - Stage 2 (t = 0.44 s, synced to the red WASTED banner slam): massive metallic bell/gong slam,
+   *   saturated sub-boom (82 Hz -> 31 Hz), and dark cinematic minor chord fading through stereo reverb
+   */
+  private playWastedSfx(ctx: AudioContext, t: number): void {
+    if (this.wastedSfxOut) {
+      try {
+        this.wastedSfxOut.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
+
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(1.15, t);
+    out.connect(this.master);
+    this.wastedSfxOut = out;
+
+    // Warm saturation bus for punchy sub & brass weight
+    const drive = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) {
+      const x = i / 512 - 1;
+      curve[i] = Math.tanh(x * 2.1);
+    }
+    drive.curve = curve;
+    drive.connect(out);
+
+    // Dark stereo hall reverb bus
+    const reverb = ctx.createConvolver();
+    reverb.buffer = this.getWastedReverbBuffer(ctx);
+    const revLp = ctx.createBiquadFilter();
+    revLp.type = 'lowpass';
+    revLp.frequency.setValueAtTime(2400, t);
+    revLp.frequency.exponentialRampToValueAtTime(460, t + 3.8);
+    const revGain = ctx.createGain();
+    revGain.gain.value = 0.72;
+    reverb.connect(revLp).connect(revGain).connect(out);
+
+    // ---- STAGE 1 (t = 0.00 s): Flash hit + slow-motion time-stretch drop ----
+    // 1a. Initial chest thump
+    const hit1 = ctx.createOscillator();
+    hit1.type = 'sine';
+    hit1.frequency.setValueAtTime(138, t);
+    hit1.frequency.exponentialRampToValueAtTime(42, t + 0.48);
+    const hit1G = ctx.createGain();
+    hit1G.gain.setValueAtTime(0.0001, t);
+    hit1G.gain.exponentialRampToValueAtTime(0.85, t + 0.014);
+    hit1G.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    hit1.connect(hit1G).connect(drive);
+    hit1.start(t);
+    hit1.stop(t + 0.8);
+
+    // 1b. Crisp flash air-snap into stereo reverb
+    const flash = ctx.createBufferSource();
+    flash.buffer = this.noiseBuffer;
+    const flashBp = ctx.createBiquadFilter();
+    flashBp.type = 'bandpass';
+    flashBp.frequency.setValueAtTime(2800, t);
+    flashBp.frequency.exponentialRampToValueAtTime(360, t + 0.55);
+    flashBp.Q.value = 1.6;
+    const flashG = ctx.createGain();
+    flashG.gain.setValueAtTime(0.0001, t);
+    flashG.gain.exponentialRampToValueAtTime(0.45, t + 0.015);
+    flashG.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+    flash.connect(flashBp).connect(flashG);
+    flashG.connect(out);
+    flashG.connect(reverb);
+    flash.start(t, Math.random() * 0.4);
+    flash.stop(t + 0.7);
+
+    // 1c. Slow-mo tape-slowdown resonant sweep (the unmistakable dizzy "whooomm")
+    const wash = ctx.createBufferSource();
+    wash.buffer = this.noiseBuffer;
+    wash.loop = true;
+    const washLp = ctx.createBiquadFilter();
+    washLp.type = 'lowpass';
+    washLp.Q.value = 4.8;
+    washLp.frequency.setValueAtTime(1900, t);
+    washLp.frequency.exponentialRampToValueAtTime(140, t + 2.6);
+    const washG = ctx.createGain();
+    washG.gain.setValueAtTime(0.0001, t);
+    washG.gain.exponentialRampToValueAtTime(0.32, t + 0.18);
+    washG.gain.exponentialRampToValueAtTime(0.0001, t + 3.0);
+    wash.connect(washLp).connect(washG);
+    washG.connect(out);
+    washG.connect(reverb);
+    wash.start(t);
+    wash.stop(t + 3.1);
+
+    // 1d. Subtle cinematic shock ear-ringing (very gentle)
+    const ring = ctx.createOscillator();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(2380, t);
+    ring.frequency.linearRampToValueAtTime(2260, t + 2.2);
+    const ringG = ctx.createGain();
+    ringG.gain.setValueAtTime(0.0001, t);
+    ringG.gain.exponentialRampToValueAtTime(0.016, t + 0.25);
+    ringG.gain.exponentialRampToValueAtTime(0.0001, t + 2.3);
+    ring.connect(ringG).connect(out);
+    ring.start(t);
+    ring.stop(t + 2.4);
+
+    // ---- STAGE 2 (t = 0.44 s): Iconic WASTED red-banner metallic boom & dark chord ----
+    const t2 = t + 0.44;
+
+    // 2a. Massive sub-bass boom drop (84 Hz -> 31 Hz)
+    const boom = ctx.createOscillator();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(84, t2);
+    boom.frequency.exponentialRampToValueAtTime(31, t2 + 1.9);
+    const boomTri = ctx.createOscillator();
+    boomTri.type = 'triangle';
+    boomTri.frequency.setValueAtTime(84.5, t2);
+    boomTri.frequency.exponentialRampToValueAtTime(31.2, t2 + 1.9);
+    const boomG = ctx.createGain();
+    boomG.gain.setValueAtTime(0.0001, t2);
+    boomG.gain.exponentialRampToValueAtTime(1.05, t2 + 0.025);
+    boomG.gain.exponentialRampToValueAtTime(0.34, t2 + 1.1);
+    boomG.gain.exponentialRampToValueAtTime(0.0001, t2 + 3.4);
+    const boomTriG = ctx.createGain();
+    boomTriG.gain.value = 0.35;
+    boom.connect(boomG);
+    boomTri.connect(boomTriG).connect(boomG);
+    boomG.connect(drive);
+    boomG.connect(reverb);
+    boom.start(t2);
+    boomTri.start(t2);
+    boom.stop(t2 + 3.5);
+    boomTri.stop(t2 + 3.5);
+
+    // 2b. Signature metallic GTA V anvil/gong ring (inharmonic FM bell partials into dark reverb)
+    const bellCarrierFreqs = [196, 293.66, 466.16, 718];
+    bellCarrierFreqs.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq * 1.03, t2);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.96, t2 + 2.2);
+
+      const mod = ctx.createOscillator();
+      mod.type = 'sine';
+      mod.frequency.value = freq * 2.41;
+      const modG = ctx.createGain();
+      modG.gain.setValueAtTime(freq * 0.65, t2);
+      modG.gain.exponentialRampToValueAtTime(1, t2 + 0.55);
+      mod.connect(modG).connect(osc.frequency);
+
+      const g = ctx.createGain();
+      const peak = idx === 0 ? 0.24 : idx === 1 ? 0.16 : 0.09;
+      g.gain.setValueAtTime(0.0001, t2);
+      g.gain.exponentialRampToValueAtTime(peak, t2 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t2 + (2.6 - idx * 0.35));
+
+      osc.connect(g);
+      g.connect(reverb);
+      if (idx < 2) g.connect(out);
+      mod.start(t2);
+      osc.start(t2);
+      mod.stop(t2 + 2.8);
+      osc.stop(t2 + 2.8);
+    });
+
+    // 2c. Dark brooding minor/power synth swell (C2 + G2 + Eb3 slowly pitching down)
+    const chordFilter = ctx.createBiquadFilter();
+    chordFilter.type = 'lowpass';
+    chordFilter.Q.value = 2.2;
+    chordFilter.frequency.setValueAtTime(1150, t2);
+    chordFilter.frequency.exponentialRampToValueAtTime(165, t2 + 3.1);
+    const chordGain = ctx.createGain();
+    chordGain.gain.setValueAtTime(0.0001, t2);
+    chordGain.gain.exponentialRampToValueAtTime(0.28, t2 + 0.09);
+    chordGain.gain.exponentialRampToValueAtTime(0.0001, t2 + 3.5);
+    chordFilter.connect(chordGain);
+    chordGain.connect(drive);
+    chordGain.connect(reverb);
+
+    for (const [f, detune] of [
+      [65.41, -7],
+      [65.41, 7],
+      [98.0, -4],
+      [155.56, 5],
+    ]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t2);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.94, t2 + 3.4);
+      osc.detune.value = detune;
+      osc.connect(chordFilter);
+      osc.start(t2);
+      osc.stop(t2 + 3.6);
+    }
+
+    // Clean up graph once the long dark reverb tail finishes
+    window.setTimeout(() => {
+      if (this.wastedSfxOut === out) this.wastedSfxOut = null;
+      try {
+        out.disconnect();
+        reverb.disconnect();
+        drive.disconnect();
+      } catch {
+        // ignore if already disconnected
+      }
+    }, 5200);
+  }
+
   /** Phone call (Cara): everything steps back behind the caller's voice */
   public setDucked(ducked: boolean): void {
     if (this.ducked === ducked) return;
@@ -443,6 +730,10 @@ export class GameAudio {
   }
 
   private getSfxDuckMultiplier(): number {
+    return this.getVoiceSfxDuck() * (this.wasted ? 0.25 : 1);
+  }
+
+  private getVoiceSfxDuck(): number {
     switch (this.duckLevel) {
       case 'speaking':
         return SFX_DUCK_SPEAKING;

@@ -788,10 +788,11 @@ export class VehicleController {
    * model can be handed back to an AI driver (police patrol leaving the kerb).
    */
   /**
-   * The chassis box is only ~0.8 m tall, the visible body reaches up to the roof. Without this the
-   * player standing on a car lands on the low box and sinks knee-deep into the roof. The cabin box
-   * matches the visible roofline (middle part of the car) and only collides with the player, so
-   * driving physics, mass and car-to-car crashes stay unchanged.
+   * The chassis box is only ~0.8 m tall, the visible body reaches up to the roof. Without extra
+   * colliders the player standing on a car lands on the low box and sinks into hood, roof or
+   * tailgate. So the body is cut into thin slices along its length and every slice gets a box as
+   * high as the bodywork there (hood, windscreen, roof, rear window, boot). These boxes only collide
+   * with the player, so driving physics, mass and car-to-car crashes stay unchanged.
    */
   private addCabinCollider(physics: PhysicsWorld): void {
     const root = this.visuals.root;
@@ -800,29 +801,62 @@ export class VehicleController {
     root.position.set(0, 0, 0);
     root.quaternion.identity();
     root.updateMatrixWorld(true);
-    const box = new THREE.Box3();
+
+    const [cw, ch, cl] = this.config.chassisDimensions;
+    const chassisTop = this.config.physics.centerOfMassYOffset + ch * 0.5;
+    const pts: number[] = [];
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    const v = new THREE.Vector3();
     root.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.visible && !o.userData.interior) box.expandByObject(o);
+      if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh || !o.visible) return;
+      for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) {
+        if (p.userData.interior || /^(WheelPivot_|WheelSpin_|ShadowProxy)/.test(p.name)) return;
+      }
+      const attr = (o.geometry as THREE.BufferGeometry).getAttribute('position');
+      if (!attr) return;
+      const step = Math.max(1, Math.floor(attr.count / 6000));
+      for (let i = 0; i < attr.count; i += step) {
+        v.fromBufferAttribute(attr, i).applyMatrix4(o.matrixWorld);
+        if (v.y <= chassisTop + 0.02 || Math.abs(v.x) > cw * 0.6) continue;
+        pts.push(v.x, v.y, v.z);
+        if (v.z < minZ) minZ = v.z;
+        if (v.z > maxZ) maxZ = v.z;
+      }
     });
     root.position.copy(pos);
     root.quaternion.copy(quat);
     root.updateMatrixWorld(true);
-    if (box.isEmpty()) return;
+    if (pts.length === 0) return;
 
-    const [cw, ch, cl] = this.config.chassisDimensions;
-    const chassisTop = this.config.physics.centerOfMassYOffset + ch * 0.5;
-    const roof = box.max.y;
-    if (roof < chassisTop + 0.15) return;
-    const halfH = (roof - chassisTop) * 0.5;
-    const length = Math.min(cl, box.max.z - box.min.z) * 0.48;
-    const width = Math.min(cw, box.max.x - box.min.x) * 0.84;
-    const desc = RAPIER.ColliderDesc.cuboid(width * 0.5, halfH, length * 0.5)
-      .setTranslation((box.min.x + box.max.x) * 0.5, chassisTop + halfH, (box.min.z + box.max.z) * 0.5 - cl * 0.04)
-      .setDensity(0)
-      .setFriction(0.6)
-      .setCollisionGroups(makeCollisionGroups(COLLISION_GROUP_VEHICLE, COLLISION_GROUP_PLAYER))
-      .setSolverGroups(makeCollisionGroups(COLLISION_GROUP_VEHICLE, 0));
-    physics.world.createCollider(desc, this.chassisBody);
+    const len = maxZ - minZ;
+    // ~12 cm slices: small enough that steps on the windscreen stay a few centimetres
+    const SLICES = Math.max(8, Math.ceil(len / 0.12));
+    const top = new Array<number>(SLICES).fill(-Infinity);
+    const xMin = new Array<number>(SLICES).fill(Infinity);
+    const xMax = new Array<number>(SLICES).fill(-Infinity);
+    for (let i = 0; i < pts.length; i += 3) {
+      const k = Math.min(SLICES - 1, Math.floor(((pts[i + 2] - minZ) / len) * SLICES));
+      if (pts[i + 1] > top[k]) top[k] = pts[i + 1];
+      if (pts[i] < xMin[k]) xMin[k] = pts[i];
+      if (pts[i] > xMax[k]) xMax[k] = pts[i];
+    }
+    const sliceLen = len / SLICES;
+    const groups = makeCollisionGroups(COLLISION_GROUP_VEHICLE, COLLISION_GROUP_PLAYER);
+    for (let k = 0; k < SLICES; k++) {
+      // as high as the highest point of the bodywork in this slice, 1 cm under the paint
+      const h = top[k] - 0.01;
+      if (!Number.isFinite(h) || h < chassisTop + 0.04) continue;
+      const halfH = (h - chassisTop) * 0.5;
+      const width = Math.max(0.3, (xMax[k] - xMin[k]) * 0.92);
+      const desc = RAPIER.ColliderDesc.cuboid(width * 0.5, halfH, sliceLen * 0.5)
+        .setTranslation((xMin[k] + xMax[k]) * 0.5, chassisTop + halfH, minZ + sliceLen * (k + 0.5))
+        .setDensity(0)
+        .setFriction(0.6)
+        .setCollisionGroups(groups)
+        .setSolverGroups(makeCollisionGroups(COLLISION_GROUP_VEHICLE, 0));
+      physics.world.createCollider(desc, this.chassisBody);
+    }
   }
 
   public detachPhysics(): void {
