@@ -15,6 +15,8 @@ import { loadVehicleVisualsShared } from '../vehicles/VehicleAssetLoader';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { BuiltVehicleVisuals } from '../vehicles/ProceduralVehicleBuilder';
+import { FootPatrol } from './FootPatrol';
+import { Officer, OfficerFactory } from './officers';
 import { Obstacle, PatrolDriver } from './PatrolDriver';
 import { applyPoliceLook } from './policeLivery';
 import {
@@ -82,6 +84,8 @@ interface Patrol {
   /** the player took this car: it is an ordinary car from now on */
   stolen: boolean;
   crew: THREE.Group;
+  /** rigged seated officers inside the car (empty when the simple stand-ins are used) */
+  crewOfficers: Officer[];
   standing: THREE.Object3D[];
   prev: { x: number; z: number; yaw: number };
   curr: { x: number; z: number; yaw: number };
@@ -102,6 +106,8 @@ export class PoliceSystem {
   private net: TrafficNetwork | null = null;
   private rng: () => number = Math.random;
   private officerTemplate: THREE.Object3D | null = null;
+  private readonly officers = new OfficerFactory();
+  private readonly footPatrols: FootPatrol[] = [];
   private readonly obstacles: Obstacle[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
@@ -114,12 +120,13 @@ export class PoliceSystem {
   ) {}
 
   /** Number of officers and cars actually placed */
-  public getInfo(): { cars: number; parked: number; stolen: number; officers: number; lanes: number } {
+  public getInfo(): { cars: number; parked: number; stolen: number; officers: number; footPatrols: number; lanes: number } {
     return {
       cars: this.patrols.length,
       parked: this.patrols.filter((p) => p.controller && !p.stolen).length,
       stolen: this.patrols.filter((p) => p.stolen).length,
-      officers: this.patrols.length * 2,
+      officers: this.patrols.length * 2 + this.footPatrols.length * 2,
+      footPatrols: this.footPatrols.length,
       lanes: this.net?.lanes.length ?? 0,
     };
   }
@@ -215,8 +222,16 @@ export class PoliceSystem {
     };
   }
 
+  /** Debug: where the foot patrols are (leader position, heading) */
+  public getFootPatrols(): Array<{ x: number; z: number; yaw: number }> {
+    return this.footPatrols.map((f) => {
+      const r = f.roots[0];
+      return { x: +r.position.x.toFixed(1), z: +r.position.z.toFixed(1), yaw: +r.rotation.y.toFixed(2) };
+    });
+  }
+
   public getRoots(): THREE.Object3D[] {
-    return this.patrols.map((p) => p.visuals.root);
+    return [...this.patrols.map((p) => p.visuals.root), ...this.footPatrols.flatMap((f) => f.roots)];
   }
 
   public async init(map: GameMap, playerSpawn: SpawnPose, onProgress?: (done: number, total: number) => void): Promise<void> {
@@ -230,6 +245,7 @@ export class PoliceSystem {
     if (this.net.lanes.length === 0) return;
 
     await this.loadOfficer();
+    await this.officers.load();
     const starts = this.pickStarts(cars, playerSpawn);
     let done = 0;
     for (const s of starts) {
@@ -238,7 +254,7 @@ export class PoliceSystem {
       this.scene.add(visuals.root);
       const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction);
       const pose = driver.getPose();
-      const crew = this.buildCrew();
+      const { group: crew, officers: crewOfficers } = this.buildCrew(done);
       visuals.root.add(crew);
       const p: Patrol = {
         driver,
@@ -249,6 +265,7 @@ export class PoliceSystem {
         timer: this.randomIn(PULL_OVER_INTERVAL) * (0.3 + this.rng() * 0.7),
         stolen: false,
         crew,
+        crewOfficers,
         standing: [this.cloneOfficer(), this.cloneOfficer()],
         prev: { x: pose.x, z: pose.z, yaw: pose.yaw },
         curr: { x: pose.x, z: pose.z, yaw: pose.yaw },
@@ -270,6 +287,49 @@ export class PoliceSystem {
       }
       this.placeVisuals(p, 1);
       onProgress?.(++done, starts.length);
+    }
+    this.spawnFootPatrols(pairs - this.patrols.length, playerSpawn, seed);
+  }
+
+  /** officer pairs without a car walk the pavements (needs the rigged officer models) */
+  private spawnFootPatrols(n: number, spawn: SpawnPose, seed: number): void {
+    if (n <= 0 || !this.officers.ready || !this.net) return;
+    const net = this.net;
+    const rng = makeRng(seed * 104729 + 17);
+    const candidates = net.lanes.filter((l) => {
+      if (l.length < 40 || l.roadClass < 1) return false;
+      const d = Math.hypot(l.pts[0] - spawn.x, l.pts[1] - spawn.z);
+      return d > 40 && d < 420;
+    });
+    const pool = candidates.length > 0 ? candidates : net.lanes;
+    const used: Array<[number, number]> = [];
+    for (let i = 0, attempt = 0; i < n && attempt < 300; attempt++) {
+      const lane = pool[Math.floor(rng() * pool.length)];
+      const x = lane.pts[0], z = lane.pts[1];
+      if (used.some(([ux, uz]) => Math.hypot(ux - x, uz - z) < 120)) continue;
+      const a = this.officers.create(i * 2);
+      const b = this.officers.create(i * 2 + 1);
+      if (!a || !b) return;
+      const fp = new FootPatrol(net, makeRng(seed + 7 * i + 3), lane, [a, b], this.physics);
+      for (const r of fp.roots) this.scene.add(r);
+      this.footPatrols.push(fp);
+      used.push([x, z]);
+      i++;
+    }
+  }
+
+  /** per rendered frame: walking officers and the crews' breathing / seated pose */
+  public update(dt: number): void {
+    const player = this.playerPos();
+    for (const f of this.footPatrols) f.update(dt, player);
+    for (const p of this.patrols) {
+      if (!p.crew.visible || p.crewOfficers.length === 0) continue;
+      // only animate crews close enough to be seen through the windows
+      if (player && Math.hypot(p.curr.x - player.x, p.curr.z - player.z) > 60) continue;
+      for (const o of p.crewOfficers) {
+        o.mixer.update(dt);
+        OfficerFactory.applySeated(o);
+      }
     }
   }
 
@@ -327,10 +387,29 @@ export class PoliceSystem {
     return this.officerTemplate ? this.officerTemplate.clone(true) : new THREE.Group();
   }
 
-  /** Two seated officers seen through the windows: simple figures, uniform blue, cap */
-  private buildCrew(): THREE.Group {
+  /**
+   * The two officers in the car: rigged models in a seated pose (driver on the left, co-driver on
+   * the right). Falls back to simple figures when the rigged models are missing.
+   */
+  private buildCrew(index: number): { group: THREE.Group; officers: Officer[] } {
     const group = new THREE.Group();
     group.name = 'PoliceCrew';
+    const officers: Officer[] = [];
+    if (this.officers.ready) {
+      for (const [i, side] of [[0, 0.37], [1, -0.37]] as const) {
+        const o = this.officers.create(index + i);
+        if (!o) continue;
+        // hips on the seat: about 0.45 m above the road, root sits at the chassis centre (ROOT_Y)
+        o.root.position.set(side, 0.45 - ROOT_Y - 0.92, -0.32);
+        o.root.scale.setScalar(0.96);
+        OfficerFactory.setGait(o, 0);
+        o.mixer.update(0);
+        OfficerFactory.applySeated(o);
+        group.add(o.root);
+        officers.push(o);
+      }
+      if (officers.length === 2) return { group, officers };
+    }
     const uniform = new THREE.MeshStandardMaterial({ color: '#1b2233', roughness: 0.8 });
     const skin = new THREE.MeshStandardMaterial({ color: '#d7a98a', roughness: 0.7 });
     const torsoGeo = new THREE.CapsuleGeometry(0.19, 0.28, 4, 10);
@@ -346,7 +425,7 @@ export class PoliceSystem {
       cap.position.set(side, 0.43, -0.15);
       group.add(torso, head, cap);
     }
-    return group;
+    return { group, officers: [] };
   }
 
   /** the two officers stand on the pavement next to the parked car, facing the road */
@@ -462,6 +541,9 @@ export class PoliceSystem {
     }
     const player = this.playerPos();
     if (player) obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5 });
+    for (const f of this.footPatrols) {
+      for (const r of f.roots) obstacles.push({ x: r.position.x, z: r.position.z, r: 0.5, hw: 0.5 });
+    }
     for (const p of this.patrols) {
       if (p.body) {
         const pose = p.driver.getPose();
@@ -562,6 +644,8 @@ export class PoliceSystem {
       for (const o of p.standing) this.scene.remove(o);
     }
     this.patrols.length = 0;
+    for (const f of this.footPatrols) for (const r of f.roots) this.scene.remove(r);
+    this.footPatrols.length = 0;
   }
 }
 

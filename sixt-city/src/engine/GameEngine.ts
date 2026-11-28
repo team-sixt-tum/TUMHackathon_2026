@@ -257,6 +257,7 @@ export class GameEngine {
       getSnapshot: () => this.buildHudSnapshot(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
       getPolicePatrols: () => this.police?.getPatrols() ?? [],
+      getFootPatrols: () => this.police?.getFootPatrols() ?? [],
       simulatePolice: (seconds?: number, cars?: number, seed?: number) => this.police?.simulate(seconds, cars, seed) ?? null,
       introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
       enterNearestVehicle: () => this.tryToggleVehicle(),
@@ -396,6 +397,7 @@ export class GameEngine {
       this.physics.interpolateDynamicProps(alpha);
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
+      this.police?.update(frameDt);
       this.character.updateVisuals(alpha, frameDt);
 
       const charPos = this.character.getPosition(this.tempPlayerPos);

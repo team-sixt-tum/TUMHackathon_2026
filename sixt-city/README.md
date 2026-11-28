@@ -207,8 +207,11 @@ Debug (browser console): `__SIXT_CITY__.getPoliceInfo()`, `__SIXT_CITY__.getPoli
 `__SIXT_CITY__.simulatePolice(300, 6, seed)` drives 6 cars for 300 s game time without
 rendering and reports lane deviation, turn rates and speeds.
 
-Not yet: officers walking on foot. The two supplied officer models have no skeleton, so they can
-only stand; foot patrols need rigged models (planned: Sketchfab, Mixamo-compatible).
+Officer pairs without a car walk the pavements as foot patrols (rigged Mixamo models, walk / idle
+blended by speed, "POLIZEI" patch on the back). They follow the same lane graph on the pavement
+side, cross side streets at junctions and stop for the player. Patrol cars carry two seated
+officers of the same models. Rebuild them with `tools/police/build-police-walkers.mjs`.
+`__SIXT_CITY__.getFootPatrols()` lists where they are.
 
 ## Adding External 3D Vehicle Models (GLB / glTF)
 
