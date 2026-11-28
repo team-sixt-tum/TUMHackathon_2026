@@ -40,8 +40,10 @@ import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersi
 interface HudProps {
   hud: HudSnapshot;
   mcpFleet: McpFleetState;
+  onlyMcpAvailable?: boolean;
   isMobile?: boolean;
   onOpenBooking: (vehicle: VehicleConfig) => void;
+  onToggleOnlyMcpAvailable?: () => void;
   onEnterVehicle?: () => void;
   onClaimWasted?: () => void;
   onDebugCrash?: () => void;
@@ -54,8 +56,10 @@ interface HudProps {
 export const Hud: React.FC<HudProps> = ({
   hud,
   mcpFleet,
+  onlyMcpAvailable = false,
   isMobile = false,
   onOpenBooking,
+  onToggleOnlyMcpAvailable,
   onEnterVehicle,
   onClaimWasted,
   onDebugCrash,
@@ -90,9 +94,12 @@ export const Hud: React.FC<HudProps> = ({
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
+  const nearbyEstimate =
+    nearbyVehicleId && !nearbyOffer ? mcpFleet.estimatedPricesByVehicleId[nearbyVehicleId] ?? null : null;
   const nearbyVehicleCfg = nearbyVehicleId
     ? VEHICLE_REGISTRY.find((v) => v.id === nearbyVehicleId) ?? null
     : null;
+  const matchedFleetCount = Object.keys(mcpFleet.offersByVehicleId).length;
 
   useEffect(() => {
     if (!nearbyVehicleId) setShowCarInfo(false);
@@ -348,7 +355,10 @@ export const Hud: React.FC<HudProps> = ({
                 CAM: <strong>{hud.mode === 'vehicle' ? hud.cameraPerspective : 'orbit'}</strong>
               </div>
               <div>
-                OFFERS: <strong>{mcpFleet.totalOffers}</strong>
+                OFFERS: <strong>{mcpFleet.totalOffers} ({matchedFleetCount}/{VEHICLE_REGISTRY.length} fleet)</strong>
+              </div>
+              <div>
+                FLEET: <strong>{onlyMcpAvailable ? 'MCP AVAILABLE ONLY' : `ALL ${VEHICLE_REGISTRY.length} (EST. RATES)`}</strong>
               </div>
               {activeCond && (
                 <div>
@@ -390,6 +400,18 @@ export const Hud: React.FC<HudProps> = ({
                     }}
                   >
                     REPAIR
+                  </button>
+                )}
+                {onToggleOnlyMcpAvailable && (
+                  <button
+                    type="button"
+                    className={`debug-action-btn ${onlyMcpAvailable ? 'ok' : 'warn'}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleOnlyMcpAvailable();
+                    }}
+                  >
+                    {onlyMcpAvailable ? 'MCP ONLY' : `ALL ${VEHICLE_REGISTRY.length}`}
                   </button>
                 )}
               </div>
@@ -438,9 +460,11 @@ export const Hud: React.FC<HudProps> = ({
             <span className="fx-price">
               {nearbyOffer
                 ? formatMcpPrice(nearbyOffer.pricePerDay, nearbyOffer.currency)
-                : `€${hud.nearbyVehicle.dailyPrice}`}
+                : nearbyEstimate
+                  ? `~${formatMcpPrice(nearbyEstimate.pricePerDay, nearbyEstimate.currency)}`
+                  : `€${hud.nearbyVehicle.dailyPrice}`}
             </span>
-            <span className="fx-price-unit">/DAY</span>
+            <span className="fx-price-unit">{nearbyOffer ? '/DAY' : nearbyEstimate ? '/DAY · EST.' : '/DAY'}</span>
           </div>
           {showCarInfo && (
             <div className="fx-car-info">
@@ -472,6 +496,21 @@ export const Hud: React.FC<HudProps> = ({
                     {nearbyOffer.rentalDays === 1 ? 'day' : 'days'})
                   </b>
                 </div>
+              )}
+              {!nearbyOffer && nearbyEstimate && (
+                <>
+                  <div className="fx-info-row">
+                    <span>Rate estimate</span>
+                    <b>{nearbyEstimate.basis}</b>
+                  </div>
+                  <div className="fx-info-row">
+                    <span>Est. trip total</span>
+                    <b>
+                      ~{formatMcpPrice(nearbyEstimate.priceTotal, nearbyEstimate.currency)} ({nearbyEstimate.rentalDays}{' '}
+                      {nearbyEstimate.rentalDays === 1 ? 'day' : 'days'})
+                    </b>
+                  </div>
+                </>
               )}
               {hud.nearbyVehicle.conditionPercent < 100 && (
                 <div className="fx-info-row">

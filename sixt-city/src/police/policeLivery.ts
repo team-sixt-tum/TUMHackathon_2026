@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
+import { detectMobileDevice } from '../mobile/isMobileDevice';
 import { BuiltVehicleVisuals } from '../vehicles/ProceduralVehicleBuilder';
 import { repaintLiveryPixels } from './policeLiveryAlgo';
 
@@ -33,15 +34,17 @@ function repaintedTexture(source: THREE.Texture): THREE.Texture {
   repaintLiveryPixels(data.data, canvas.width, canvas.height);
   ctx.putImageData(data, 0, 0);
 
-  // Downscale the 2048px repainted livery to 1024px for GPU upload (75% less VRAM) and free source
+  // Downscale the 2048px repainted livery for GPU upload (1024px desktop, 512px mobile) and free source
+  const isMobile = detectMobileDevice();
+  const maxDim = isMobile ? 512 : 1024;
   let finalCanvas = canvas;
-  if (canvas.width > 1024 || canvas.height > 1024) {
+  if (canvas.width > maxDim || canvas.height > maxDim) {
     finalCanvas = document.createElement('canvas');
-    finalCanvas.width = Math.min(1024, canvas.width);
-    finalCanvas.height = Math.min(1024, canvas.height);
+    finalCanvas.width = Math.min(maxDim, canvas.width);
+    finalCanvas.height = Math.min(maxDim, canvas.height);
     const dctx = finalCanvas.getContext('2d')!;
     dctx.imageSmoothingEnabled = true;
-    dctx.imageSmoothingQuality = 'high';
+    dctx.imageSmoothingQuality = isMobile ? 'medium' : 'high';
     dctx.drawImage(canvas, 0, 0, finalCanvas.width, finalCanvas.height);
     canvas.width = 0;
     canvas.height = 0;
@@ -52,7 +55,7 @@ function repaintedTexture(source: THREE.Texture): THREE.Texture {
   tex.colorSpace = source.colorSpace;
   tex.wrapS = source.wrapS;
   tex.wrapT = source.wrapT;
-  tex.anisotropy = 4;
+  tex.anisotropy = isMobile ? 2 : 4;
   tex.channel = source.channel;
   source.dispose();
   repainted = tex;

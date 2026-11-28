@@ -1016,6 +1016,7 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    allowedHosts: true,
   },
   // the deployed preview server answers on its Cloud Run hostname
   preview: {

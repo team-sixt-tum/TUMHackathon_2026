@@ -32,7 +32,70 @@ body,
   inset: 0;
   width: 100%;
   height: 100%;
+  background: #14121d;
   cursor: grab;
+  touch-action: none;
+}
+
+.webgl-canvas-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.webgl-context-lost-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(14, 16, 24, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.webgl-context-lost-card {
+  max-width: 340px;
+  width: 100%;
+  padding: 22px 20px;
+  border-radius: 14px;
+  background: rgba(20, 23, 33, 0.96);
+  border: 1px solid rgba(255, 95, 0, 0.55);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.webgl-context-lost-title {
+  font-family: 'Oswald', 'Inter', sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ff7a29;
+}
+
+.webgl-context-lost-sub {
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(247, 248, 250, 0.82);
+}
+
+.webgl-context-lost-btn {
+  margin-top: 6px;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff7a29, #ff5f00);
+  color: #111216;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  cursor: pointer;
 }
 
 .webgl-canvas-container:active {
@@ -889,6 +952,132 @@ body,
 
 .gta-play-btn:active {
   transform: translateY(0) scale(0.99);
+}
+
+/* MINIMALIST SETTINGS BUTTON & POPOVER IN TOP-LEFT CORNER */
+
+.gta-settings-wrap {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.gta-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(24, 26, 32, 0.68);
+  backdrop-filter: blur(8px);
+  color: rgba(215, 219, 228, 0.84);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.gta-settings-btn:hover,
+.gta-settings-btn.open {
+  background: rgba(36, 39, 48, 0.88);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.gta-settings-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 248px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(16, 18, 24, 0.92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  z-index: 10;
+}
+
+.gta-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.gta-settings-label {
+  font-family: 'Inter', 'Helvetica Neue', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(240, 242, 248, 0.92);
+  white-space: nowrap;
+}
+
+.gta-switch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gta-switch-text {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: 'Inter', 'Helvetica Neue', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  color: rgba(215, 220, 232, 0.45);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.gta-switch-text.active {
+  color: #ffffff;
+}
+
+.gta-rect-box {
+  position: relative;
+  width: 42px;
+  height: 20px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  transition: border-color 180ms ease;
+}
+
+.gta-rect-box.on {
+  border-color: rgba(246, 42, 179, 0.65);
+}
+
+.gta-rect-knob {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 1px;
+  background: rgba(160, 166, 180, 0.72);
+  transform: translateX(0);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 180ms ease,
+    box-shadow 180ms ease;
+  pointer-events: none;
+}
+
+.gta-rect-box.on .gta-rect-knob {
+  transform: translateX(100%);
+  background: linear-gradient(180deg, #43129a 0%, #d9149c 58%, #ff668c 100%);
+  box-shadow: 0 0 10px rgba(246, 42, 179, 0.55);
 }
 
 /* ==================== BOOKING MODAL ==================== */

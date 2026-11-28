@@ -305,6 +305,8 @@ export interface HudSnapshot {
   quality: GraphicsQuality;
   debugMode: boolean;
   upsell: UpsellHud | null;
+  /** True while the browser's WebGL context is lost and waiting to recover */
+  webglContextLost?: boolean;
 }
 
 export interface BookingExtra {
@@ -323,6 +325,8 @@ export interface BookingRequest {
   selectedExtraIds: string[];
   driverName: string;
   driverEmail: string;
+  /** Optional dynamically estimated daily price when no exact MCP offer exists */
+  dailyPriceOverride?: number;
 }
 
 export interface BookingConfirmation {

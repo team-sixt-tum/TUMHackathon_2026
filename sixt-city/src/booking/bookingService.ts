@@ -68,13 +68,14 @@ export function calculateBookingEstimate(
 ): { days: number; baseTotal: number; extrasTotal: number; grandTotal: number; selectedExtras: BookingExtra[] } {
   const days = calculateRentalDays(pickupDate, returnDate);
   const selectedExtras = BOOKING_EXTRAS.filter((e) => selectedExtraIds.includes(e.id));
-  const baseTotal = dailyPrice * days;
-  const extrasTotal = selectedExtras.reduce((sum, e) => sum + e.dailyPrice * days, 0);
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const baseTotal = round2(dailyPrice * days);
+  const extrasTotal = round2(selectedExtras.reduce((sum, e) => sum + e.dailyPrice * days, 0));
   return {
     days,
     baseTotal,
     extrasTotal,
-    grandTotal: baseTotal + extrasTotal,
+    grandTotal: round2(baseTotal + extrasTotal),
     selectedExtras,
   };
 }
@@ -83,8 +84,9 @@ export async function submitMockBooking(request: BookingRequest): Promise<Bookin
   // Simulate realistic network latency
   await new Promise((resolve) => setTimeout(resolve, 450));
 
+  const effectiveDaily = request.dailyPriceOverride ?? request.vehicle.dailyPrice;
   const estimate = calculateBookingEstimate(
-    request.vehicle.dailyPrice,
+    effectiveDaily,
     request.pickupDate,
     request.returnDate,
     request.selectedExtraIds

@@ -6,8 +6,12 @@
  * URL overrides for testing: ?npcs=48&npcSeed=7&npcHeatmap=1
  */
 
+import { detectMobileDevice } from '../mobile/isMobileDevice';
+
 /** Total civilian NPCs strolling around Munich */
 export const NPC_COUNT = 40;
+/** Compact pedestrian crowd on mobile phones to keep skeletal skinning smooth */
+export const MOBILE_NPC_COUNT = 16;
 /** Deterministic seed for spawn locations, outfits and walking routes */
 export const NPC_SEED = 2026;
 /** Keep pedestrian routes safely inside the playable Altstadt box (m) */
@@ -39,8 +43,9 @@ export function npcSettings(): { count: number; seed: number; heatmap: boolean }
   const q = new URLSearchParams(window.location.search);
   const count = Number(q.get('npcs'));
   const seed = Number(q.get('npcSeed'));
+  const defaultCount = detectMobileDevice() ? MOBILE_NPC_COUNT : NPC_COUNT;
   return {
-    count: Number.isFinite(count) && q.has('npcs') ? Math.max(0, Math.round(count)) : NPC_COUNT,
+    count: Number.isFinite(count) && q.has('npcs') ? Math.max(0, Math.round(count)) : defaultCount,
     seed: Number.isFinite(seed) && q.has('npcSeed') ? Math.round(seed) : NPC_SEED,
     heatmap: q.get('npcHeatmap') === '1' || q.get('npcHeatmap') === 'true',
   };
