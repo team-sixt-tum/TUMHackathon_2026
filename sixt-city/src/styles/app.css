@@ -6444,3 +6444,61 @@ body,
   align-items: center;
   gap: 8px;
 }
+
+/* ---------- Wasted (car totalled) + SIXT Insurance ---------- */
+.wasted-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(120, 10, 10, 0.25) 0%, rgba(40, 0, 0, 0.7) 100%);
+  backdrop-filter: saturate(0.25) contrast(1.15);
+  animation: wasted-in 1.1s ease-out both;
+}
+.wasted-band {
+  width: 100%;
+  padding: 1.2vh 0;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  justify-content: center;
+  animation: wasted-band 0.6s 0.35s ease-out both;
+}
+.wasted-title {
+  font-family: 'Anton', 'Oswald', 'Impact', 'Arial Black', sans-serif;
+  font-size: clamp(64px, 12vh, 140px);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #c8161d;
+  text-shadow: 0 0 2px #000, 3px 3px 0 #000;
+  animation: wasted-title 0.9s 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.wasted-offer {
+  margin-top: 4vh;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 22px;
+  border-radius: 10px;
+  background: rgba(10, 10, 10, 0.8);
+  border: 2px solid #ff5f00;
+  color: #fff;
+  font: 600 20px/1.2 system-ui, sans-serif;
+  animation: wasted-band 0.4s 0.9s ease-out both, wasted-pulse 1.4s 1.3s ease-in-out infinite;
+}
+.wasted-offer b { color: #ff5f00; }
+.wasted-key {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #ff5f00;
+  color: #000;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+@keyframes wasted-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wasted-band { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes wasted-title { from { opacity: 0; transform: scale(1.6); } to { opacity: 1; transform: scale(1); } }
+@keyframes wasted-pulse { 50% { box-shadow: 0 0 18px rgba(255, 95, 0, 0.7); } }

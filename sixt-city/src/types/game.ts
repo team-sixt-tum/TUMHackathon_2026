@@ -206,6 +206,8 @@ export interface HudSnapshot {
   toast: HudToast | null;
   /** Black screen fade during roadside rescue */
   fade: boolean;
+  /** active car totalled: wasted screen, Enter = SIXT Insurance */
+  wasted: boolean;
   audioMuted: boolean;
   /** In-car radio playing (false when off or the music file is missing) */
   radioOn: boolean;

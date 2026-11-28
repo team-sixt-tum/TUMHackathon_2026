@@ -73,6 +73,8 @@ export class GameEngine {
   private toast: (HudToast & { expiresAt: number }) | null = null;
   private toastSeq = 0;
   private fade = false;
+  /** active car totalled: "wasted" screen until Enter (SIXT Insurance) */
+  private wasted = false;
   private safeSpot: { x: number; y: number; z: number; yaw: number } | null = null;
   private safeTimer = 0;
   private rescueTimer = 0;
@@ -624,6 +626,22 @@ export class GameEngine {
   }
 
   private handleGlobalInputs(): void {
+    // Wasted screen: the active car is a total loss; Enter = continue with SIXT Insurance
+    const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+    const wreckedNow = !!activeCar && activeCar.damage.isWrecked();
+    if (wreckedNow !== this.wasted) {
+      this.wasted = wreckedNow;
+      this.publishHudSnapshot(true);
+    }
+    if (this.wasted && activeCar) {
+      if (this.input.consumePress('Enter') || this.input.consumePress('NumpadEnter')) {
+        this.wasted = false;
+        this.repairVehicleInstance(activeCar, false);
+        this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
+        this.publishHudSnapshot(true);
+      }
+      return;
+    }
     if (this.input.consumePress('KeyE')) {
       this.tryToggleVehicle();
     }
@@ -841,6 +859,7 @@ export class GameEngine {
       isSprinting: false,
       toast: null,
       fade: false,
+      wasted: false,
       audioMuted: false,
       playerX: 0,
       playerZ: 0,
@@ -1589,6 +1608,7 @@ export class GameEngine {
           ? { id: this.toast.id, title: this.toast.title, text: this.toast.text }
           : null,
       fade: this.fade,
+      wasted: this.wasted,
       audioMuted: this.audio.isMuted(),
       radioOn: this.audio.isRadioOn(),
       radioTrackIndex: this.audio.getTrackIndex(),
