@@ -24,12 +24,10 @@ interface LoadingSlide {
 }
 
 const SLIDES: LoadingSlide[] = [
-  { id: 'bmw-m850i-ad', image: '/loading/slide-01-bmw-m850i-ad.jpg' },
-  { id: 'hackatum-team', image: '/loading/slide-02-hackatum-team.jpg' },
-  { id: 'audi-ai-ad', image: '/loading/slide-03-audi-ai-ad.jpg' },
-  { id: 'amg-c63-ad', image: '/loading/slide-04-amg-c63-ad.jpg' },
-  { id: 'bmw-z4-ad', image: '/loading/slide-05-bmw-z4-ad.jpg' },
-  { id: 'maserati-ghibli-ad', image: '/loading/slide-06-maserati-ghibli-ad.jpg' },
+  { id: 'leopoldstrasse', image: '/loading/slide-01-leopoldstrasse.jpg' },
+  { id: 'marienplatz', image: '/loading/slide-02-marienplatz.jpg' },
+  { id: 'flughafen', image: '/loading/slide-03-flughafen.jpg' },
+  { id: 'isar', image: '/loading/slide-04-isar.jpg' },
 ];
 
 const SLIDE_DURATION_MS = 5000;
