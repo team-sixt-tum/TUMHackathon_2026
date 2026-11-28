@@ -20,9 +20,52 @@ import {
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
 import { buildChunkedInstances } from './chunkedInstances';
 import { normalizeMunichRoads } from './roadCleanup';
+import { buildMunichLandmarks, REPLACED_BUILDING_IDS } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
+
+/** Architectural realism fixes for prominent Munich OSM buildings (missing heights, wrong roof colors/shapes) */
+interface BuildingOverride {
+  c?: string;
+  rc?: string;
+  rs?: string;
+  rh?: number;
+  h?: number;
+}
+const MUNICH_BUILDING_OVERRIDES: Record<number, BuildingOverride> = {
+  // Frauenkirche twin onion domes ("Welsche Hauben") in verdigris copper
+  222512591: { c: '#a85d44', rc: '#568e7a', rs: 'onion', rh: 15 },
+  222512592: { c: '#a85d44', rc: '#568e7a', rs: 'onion', rh: 15 },
+  // St. Ludwig flanking symmetrical pavilions (Pfarrhaus south & north pavilion) matching bright Kelheim limestone
+  34103818: { c: '#eee9dc', rc: '#a44b34', rs: 'hipped' },
+  34103841: { c: '#eee9dc', rc: '#a44b34', rs: 'hipped' },
+  // Bayerische Staatsbibliothek: iconic two-tone (buff stone base + terracotta brick upper) & real 24 m height
+  366884: { c: '#9b5642', rc: '#8c4332', h: 24 },
+  // LMU Hauptgebäude & Georgianum (exact 3-story ~20.5m horizontal Gärtner Rundbogenstil + bright terracotta roofs)
+  17973243: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
+  17973432: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
+  17973028: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
+  17974115: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
+  17970872: { c: '#ebe4d4', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
+  17970443: { c: '#ebe4d4', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
+  // LMU Lichthof glass dome lowered to sit cleanly on the 3-story main building
+  1539847836: { c: '#e8e2d4', rc: '#6a8794', rs: 'dome', h: 22.5, rh: 4.5 },
+  // Hofgartenarkaden & Residenz Odeonsplatz wings
+  286825221: { c: '#e7d7b6', rc: '#9c4b36' },
+  497660428: { c: '#dfd0ab', rc: '#9a4a36' },
+  497660430: { c: '#dfd0ab', rc: '#9a4a36' },
+  497660431: { c: '#dfd0ab', rc: '#9a4a36' },
+  497660432: { c: '#dfd0ab', rc: '#5b937e' },
+  497660433: { c: '#dfd0ab', rc: '#9a4a36' },
+  497660442: { c: '#dfd0ab', rc: '#9a4a36' },
+  497665587: { c: '#dfd0ab', rc: '#9a4a36' },
+  // Kriegerdenkmal im Hofgarten (sunken limestone crypt, not an 18.4 m tower!)
+  918347239: { c: '#d8d0c0', rs: 'flat', h: 2.6 },
+};
+
+/** LMU Hauptgebäude & symmetrical Georgianum wings (get the dedicated 3-story LMU Bifora facade shader) */
+const LMU_COMPLEX_IDS = new Set<number>([17973243, 17973432, 17973028, 17974115, 17970872, 17970443]);
 
 interface RoadHit {
   road: MunichRoad;
@@ -96,6 +139,8 @@ export class MunichMap implements GameMap {
   private alps: THREE.Mesh | null = null;
   private sixtArea: { x: number; z: number; r: number } | null = null;
   private sixtPopup: THREE.Group | null = null;
+  private updateLandmarks: ((elapsedTime: number) => void) | null = null;
+  private landmarkKeepClear: Array<{ x: number; z: number; r: number }> = [];
 
   /** Loads public/data/munich.json and builds the city */
   /**
@@ -155,6 +200,19 @@ export class MunichMap implements GameMap {
     report(0.78, 'Setting up the SIXT station');
     await yieldToBrowser();
     this.placeSixtStation();
+    const bespoke = buildMunichLandmarks({
+      physics: this.physics,
+      waterPolys: this.waterPolys,
+      isFree: (x, z, r) => this.isFree(x, z, r),
+      onCarriageway: (x, z) => {
+        const rd = this.roadAt(x, z, 14);
+        return !!rd && rd.road.c <= 3 && rd.dist < rd.road.w / 2 + 0.3;
+      },
+    });
+    this.group.add(bespoke.group);
+    this.updateLandmarks = bespoke.update;
+    this.landmarkKeepClear = bespoke.keepClearZones;
+    for (const lm of bespoke.landmarks) this.landmarks.push(lm);
     this.group.add(
       buildStreetFurniture({
         roads: this.map.roads,
@@ -167,6 +225,7 @@ export class MunichMap implements GameMap {
           return !!rd && rd.road.c <= 3 && rd.dist < rd.road.w / 2 + 0.3;
         },
         keepClear: this.sixtArea,
+        keepClearZones: this.landmarkKeepClear,
       })
     );
     report(0.88, 'Planting trees');
@@ -368,6 +427,14 @@ export class MunichMap implements GameMap {
       const [ocx, ocz] = ringCentroid(outline);
       const playable = inBox(ocx, ocz, collideBox);
 
+      if (REPLACED_BUILDING_IDS.has(b.i)) continue;
+      const ov = MUNICH_BUILDING_OVERRIDES[b.i];
+      const effH = ov?.h ?? b.h;
+      const effC = ov?.c ?? b.c;
+      const effRc = ov?.rc ?? b.rc;
+      const effRs = ov?.rs ?? b.rs;
+      const effRh = ov?.rh ?? b.rh;
+
       if (!b.p && !isCanopy && !b.mh && playable) {
         const ring = outline;
         for (let i = 0, n = ring.length; i < n; i += 2) {
@@ -375,7 +442,7 @@ export class MunichMap implements GameMap {
           const id = this.segs.length / 4;
           this.segs.push(ring[i], ring[i + 1], ring[j], ring[j + 1]);
           gridInsert(this.segGrid, this.CELL, ring[i], ring[i + 1], ring[j], ring[j + 1], id, 0.5);
-          addWall(ring[i], ring[i + 1], ring[j], ring[j + 1], -1, Math.min(b.h, COLLISION_WALL_HEIGHT));
+          addWall(ring[i], ring[i + 1], ring[j], ring[j + 1], -1, Math.min(effH, COLLISION_WALL_HEIGHT));
         }
       }
       const [cx, cz] = ringCentroid(ring);
@@ -388,12 +455,37 @@ export class MunichMap implements GameMap {
       const rnd2 = hash(b.i + 7919);
       const area = Math.abs(ringArea(ring));
       const base = b.mh || 0;
-      const h = Math.max(base + 0.4, b.h);
-      let wall = parseColor(b.c, null) || WALLS[Math.floor(rnd * WALLS.length)];
-      if (b.m === 'brick' && !b.c) wall = new THREE.Color('#a8674d');
-      if (b.m === 'glass' && !b.c) wall = new THREE.Color('#9fb0b8');
+      const h = Math.max(base + 0.4, effH);
+
+      // Street View-verified Ludwigstraße architectural corridor (Odeonsplatz -> Siegestor):
+      // South (s < 340m): Leo von Klenze Renaissance palais (pale cream/ochre, rusticated base, slate/muted roofs)
+      // Mid/North (s >= 340m): Friedrich von Gärtner Rundbogenstil (ivory/sand/terracotta, round arches, clay roofs)
+      const ludS = (cx + 210) * 0.295 + (cz + 250) * -0.955;
+      const ludLat = (cx + 210) * 0.955 + (cz + 250) * 0.295;
+      const isLmuComplex = LMU_COMPLEX_IDS.has(b.i);
+      const maxLudLat = ludS >= 700 && ludS <= 980 ? 115 : 78;
+      const onLudwig =
+        (isLmuComplex || (ludS >= -15 && ludS <= 1045 && Math.abs(ludLat) <= maxLudLat)) &&
+        !isCanopy &&
+        b.t !== 'c' &&
+        b.t !== 'm' &&
+        b.t !== 'g' &&
+        b.i !== 124731776;
+      const isKlenzeZone = onLudwig && !isLmuComplex && ludS < 340;
+      const isGaertnerZone = onLudwig && (isLmuComplex || ludS >= 340);
+
+      const KLENZE_WALLS = ['#eee8db', '#e7d9bc', '#e2d1ae', '#f0eadc', '#e6cea1'];
+      const GAERTNER_WALLS = ['#ece5d6', '#e6dbc4', '#e8e0cf', '#dec9a0', '#e9e2d2'];
+      let wall = parseColor(effC, null);
+      if (!wall) {
+        if (isKlenzeZone) wall = new THREE.Color(KLENZE_WALLS[Math.floor(rnd * KLENZE_WALLS.length)]);
+        else if (isGaertnerZone) wall = new THREE.Color(GAERTNER_WALLS[Math.floor(rnd * GAERTNER_WALLS.length)]);
+        else wall = WALLS[Math.floor(rnd * WALLS.length)];
+      }
+      if (b.m === 'brick' && !effC && !onLudwig) wall = new THREE.Color('#a8674d');
+      if (b.m === 'glass' && !effC && !onLudwig) wall = new THREE.Color('#9fb0b8');
       if (isCanopy) wall = new THREE.Color('#8a8c8e');
-      let shape = b.rs || 'pitched';
+      let shape = effRs || 'pitched';
       const hasHoles = !!(b.hs && b.hs.length);
       const special = ['dome', 'onion', 'cone', 'pyramidal', 'round'].includes(shape) && !hasHoles;
       if (shape !== 'flat' && !special) shape = 'pitched';
@@ -401,16 +493,16 @@ export class MunichMap implements GameMap {
 
       let rh = 0;
       const inR = (2 * area) / (ringPerimeter(ring) || 1);
-      if (shape === 'pitched') rh = Math.min(b.rh ?? 3.4, (h - base) * 0.4, inR * 0.55);
+      if (shape === 'pitched') rh = Math.min(effRh ?? 3.4, (h - base) * 0.4, inR * 0.55);
       else if (special) {
         rh = Math.min(
-          b.rh ?? (shape === 'dome' || shape === 'onion' ? Math.sqrt(area) * 0.6 : Math.sqrt(area) * 0.5),
+          effRh ?? (shape === 'dome' || shape === 'onion' ? Math.sqrt(area) * 0.6 : Math.sqrt(area) * 0.5),
           (h - base) * 0.7
         );
       }
       if (rh < 0.6 && shape === 'pitched') shape = 'flat';
       const top = h - (shape === 'flat' ? 0 : rh);
-      let roof = parseColor(b.rc, null);
+      let roof = parseColor(effRc, null);
       if (!roof) {
         roof =
           (b.t === 'm' || b.t === 'g') && shape === 'flat'
@@ -419,17 +511,25 @@ export class MunichMap implements GameMap {
               ? ROOF_FLAT
               : shape === 'dome' || shape === 'onion'
                 ? COPPER
-                : ROOFS[Math.floor(rnd2 * ROOFS.length)];
+                : isKlenzeZone && rnd2 < 0.65
+                  ? new THREE.Color('#646566')
+                  : isGaertnerZone
+                    ? new THREE.Color('#a14a34')
+                    : ROOFS[Math.floor(rnd2 * ROOFS.length)];
       }
 
       // --- walls with facade data
       const wallH = top - base;
-      const floorsN = Math.max(1, Math.round(wallH / 3.4));
+      const floorsN = isLmuComplex ? 3 : Math.max(1, Math.round(wallH / (onLudwig ? 4.0 : 3.4)));
       let kind = 1;
       if (isCanopy || wallH < 2.6 || area < 14) kind = 0;
       else if (b.t === 'g') kind = 4;
       else if (b.t === 'm') kind = 0;
       else if (b.t === 'c') kind = 3;
+      else if (isLmuComplex) kind = 8; // Exact 3-story LMU Hauptgebäude / Georgianum Bifora Rundbogenstil
+      else if (b.i === 366884) kind = 7; // Bayerische Staatsbibliothek two-tone Rundbogenstil
+      else if (isKlenzeZone && !base && wallH >= 8.5) kind = 5; // Klenze Renaissance palais (no shop fronts!)
+      else if (isGaertnerZone && !base && wallH >= 8.5) kind = 6; // Gärtner Rundbogenstil (round arches + Bogenfries!)
       else if (!base && wallH >= 8.5 && rnd2 > 0.25) kind = 2;
       const seed = rnd * 100;
       let gax = 1;
@@ -475,7 +575,21 @@ export class MunichMap implements GameMap {
           const nx = (dz / len) * outSign;
           const nz = (-dx / len) * outSign;
           const bays =
-            kind === 4 ? (len > 13 ? 1 : 0) : kind === 3 ? (len < 4 ? 0 : Math.max(1, Math.round(len / 6.5))) : len < 2.2 ? 0 : Math.max(1, Math.round(len / 3.1));
+            kind === 4
+              ? len > 13
+                ? 1
+                : 0
+              : kind === 3
+                ? len < 4
+                  ? 0
+                  : Math.max(1, Math.round(len / 6.5))
+                : kind === 8
+                  ? len < 2.8
+                    ? 0
+                    : Math.max(1, Math.round(len / 4.2))
+                  : len < 2.2
+                    ? 0
+                    : Math.max(1, Math.round(len / 3.1));
           const floors = kind === 4 ? 1 : kind === 3 ? Math.max(1, Math.round(wallH / 26)) : floorsN;
           const flip = outSign < 0;
           let u1 = 0;
@@ -734,7 +848,11 @@ export class MunichMap implements GameMap {
       const rd = this.roadAt(x, z, 12);
       if (rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.2) return false;
       const sa = this.sixtArea;
-      return !(sa && Math.hypot(x - sa.x, z - sa.z) < sa.r);
+      if (sa && Math.hypot(x - sa.x, z - sa.z) < sa.r) return false;
+      for (const zc of this.landmarkKeepClear) {
+        if (Math.hypot(x - zc.x, z - zc.z) < zc.r) return false;
+      }
+      return true;
     });
 
     const n = keep.length;
@@ -1036,13 +1154,14 @@ export class MunichMap implements GameMap {
     return best;
   }
 
-  public update(_elapsedTime: number, camera: THREE.Camera): void {
+  public update(elapsedTime: number, camera: THREE.Camera): void {
     if (this.alps) this.alps.position.set(camera.position.x, 0, camera.position.z);
+    if (this.updateLandmarks) this.updateLandmarks(elapsedTime);
   }
 
   public dispose(): void {
     this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
         obj.geometry.dispose();
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {

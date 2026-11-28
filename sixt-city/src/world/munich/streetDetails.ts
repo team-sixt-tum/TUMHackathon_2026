@@ -467,34 +467,59 @@ export interface FurnitureOptions {
   isFree: (x: number, z: number, r: number) => boolean;
   onCarriageway: (x: number, z: number) => boolean;
   keepClear?: { x: number; z: number; r: number } | null;
+  keepClearZones?: Array<{ x: number; z: number; r: number }>;
 }
+
+const HISTORIC_BOULEVARDS = new Set([
+  'Ludwigstraße',
+  'Odeonsplatz',
+  'Geschwister-Scholl-Platz',
+  'Professor-Huber-Platz',
+  'Leopoldstraße',
+  'Brienner Straße',
+  'Theatinerstraße',
+  'Residenzstraße',
+  'Maximilianstraße',
+]);
 
 export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
   const g = new THREE.Group();
   g.name = 'StreetFurniture';
-  const clear = (x: number, z: number) => !o.keepClear || Math.hypot(x - o.keepClear.x, z - o.keepClear.z) > o.keepClear.r;
+  const clear = (x: number, z: number) => {
+    if (o.keepClear && Math.hypot(x - o.keepClear.x, z - o.keepClear.z) <= o.keepClear.r) return false;
+    if (o.keepClearZones) {
+      for (const zc of o.keepClearZones) {
+        if (Math.hypot(x - zc.x, z - zc.z) <= zc.r) return false;
+      }
+    }
+    return true;
+  };
 
-  // ---------------------------------------------------------------- lamps
+  // ---------------------------------------------------------------- lamps (historic Münchner Kandelaber on royal boulevards + standard Munich lamps elsewhere)
   const lamps: Array<{ x: number; z: number; yaw: number }> = [];
+  const candelabra: Array<{ x: number; z: number; yaw: number }> = [];
   for (const r of o.roads) {
     if (r.c < 1 || r.c > 2 || r.w < 5) continue;
+    const isRoyal = Boolean(r.n && HISTORIC_BOULEVARDS.has(r.n));
     let side = 1;
     for (const piece of cutAtJunctions(r, o.junctions, 3)) {
       const cum = cumulative(piece.p), L = cum[cum.length - 1];
-      for (let s = 6; s < L - 4; s += 32) {
+      const step = isRoyal ? 26 : 32;
+      for (let s = 6; s < L - 4; s += step) {
         const pt = pointAt(piece.p, cum, s);
         const nx = -pt.dz * side, nz = pt.dx * side;
         const x = pt.x + nx * (r.w / 2 + 0.9), z = pt.z + nz * (r.w / 2 + 0.9);
         side = -side;
         if (!inBox(x, z, o.play) || !clear(x, z) || o.onCarriageway(x, z) || !o.isFree(x, z, 0.8)) continue;
         if (lamps.some((l) => Math.abs(l.x - x) < 8 && Math.abs(l.z - z) < 8)) continue;
-        lamps.push({ x, z, yaw: Math.atan2(-nx, -nz) });
+        if (candelabra.some((l) => Math.abs(l.x - x) < 8 && Math.abs(l.z - z) < 8)) continue;
+        (isRoyal ? candelabra : lamps).push({ x, z, yaw: Math.atan2(-nx, -nz) });
       }
     }
   }
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: '#ffcf86', emissiveIntensity: 0.42, roughness: 0.2 });
   if (lamps.length) {
     const poleMat = new THREE.MeshStandardMaterial({ color: '#2d3a32', roughness: 0.55, metalness: 0.5 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: '#ffcf86', emissiveIntensity: 0.35, roughness: 0.2 });
     const poleG = new THREE.CylinderGeometry(0.06, 0.1, 5.4, 8);
     poleG.translate(0, 2.7, 0);
     const armG = new THREE.BoxGeometry(0.06, 0.06, 0.9);
@@ -516,6 +541,47 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
           { geometry: poleG, material: poleMat },
           { geometry: armG, material: poleMat },
           { geometry: headG, material: glassMat, castShadow: false },
+        ],
+        instances
+      )
+    );
+  }
+  if (candelabra.length) {
+    // Authentic Ludwigstraße / Odeonsplatz cast-iron twin-lantern Münchner Kandelaber
+    const ironMat = new THREE.MeshStandardMaterial({ color: '#1d2622', roughness: 0.44, metalness: 0.68 });
+    const baseG = new THREE.CylinderGeometry(0.14, 0.22, 1.15, 8);
+    baseG.translate(0, 0.575, 0);
+    const shaftG = new THREE.CylinderGeometry(0.065, 0.11, 4.95, 8);
+    shaftG.translate(0, 3.6, 0);
+    const crossG = new THREE.BoxGeometry(1.55, 0.07, 0.07);
+    crossG.translate(0, 5.75, 0);
+    const globeL = new THREE.SphereGeometry(0.22, 10, 8);
+    globeL.translate(-0.74, 6.02, 0);
+    const globeR = new THREE.SphereGeometry(0.22, 10, 8);
+    globeR.translate(0.74, 6.02, 0);
+    const capL = new THREE.ConeGeometry(0.24, 0.2, 8);
+    capL.translate(-0.74, 6.3, 0);
+    const capR = new THREE.ConeGeometry(0.24, 0.2, 8);
+    capR.translate(0.74, 6.3, 0);
+    const one = new THREE.Vector3(1, 1, 1);
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const instances = candelabra.map((l) => {
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, l.yaw);
+      const m = new THREE.Matrix4().compose(v.set(l.x, 0, l.z), q, one);
+      o.physics.addStaticCylinder(l.x, 1.5, l.z, 1.5, 0.2);
+      return { matrices: [m, m, m, m, m, m, m] };
+    });
+    g.add(
+      buildChunkedInstances(
+        [
+          { geometry: baseG, material: ironMat },
+          { geometry: shaftG, material: ironMat },
+          { geometry: crossG, material: ironMat },
+          { geometry: globeL, material: glassMat, castShadow: false },
+          { geometry: globeR, material: glassMat, castShadow: false },
+          { geometry: capL, material: ironMat },
+          { geometry: capR, material: ironMat },
         ],
         instances
       )
