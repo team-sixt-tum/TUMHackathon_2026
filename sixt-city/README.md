@@ -114,11 +114,23 @@ src/
 
 ## In-Car Radio (Music)
 
-The radio tracks live in `public/audio/` (`radio.mp3`, `radio2.mp3`; licensed for this
-project, do not reuse them elsewhere). Title, artist, path, order and volumes are set in
-`src/config/radioConfig.ts`; add more tracks there. The playlist plays in that fixed
-order and starts over after the last song. A missing file is skipped; if all are
-missing the game runs silently as before.
+SIXT FM plays 12 original songs generated with Google Lyria (Gemini API). The playlist
+(order, title, fictional artist, generation prompt) is `src/config/radioPlaylist.json`;
+the MP3s live in `public/audio/sixt-fm/`. The playlist plays in that fixed order and
+starts over after the last song. A missing file is skipped; if all are missing the game
+runs silently. Volumes are set in `src/config/radioConfig.ts`.
+
+To (re)generate songs you need a Gemini API key with billing (Lyria has no free tier):
+
+```bash
+echo "GEMINI_API_KEY=your-key" > tools/music/.env   # gitignored
+python3 tools/music/generate_tracks.py               # only creates missing files
+python3 tools/music/generate_tracks.py --only 4 --force   # redo track 4
+```
+
+To add a song, append an entry to `radioPlaylist.json` and run the script. Generated
+audio carries Google's inaudible SynthID watermark. The earlier commercial songs
+(`public/audio/radio*.mp3`) are no longer used and are gitignored.
 
 The music always plays: quieter on foot, louder in the car (full and unfiltered in the
 cockpit view). On foot `R` turns the radio on / off and `N` skips to the next song.

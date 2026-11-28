@@ -1,6 +1,9 @@
+import playlist from './radioPlaylist.json';
+
 /**
- * In-car radio. Tracks live in public/audio/ (licensed for this project).
- * A missing file just means no music; the game runs normally.
+ * SIXT FM radio. Songs are original tracks generated with Google Lyria
+ * (tools/music/generate_tracks.py) into public/audio/sixt-fm/.
+ * A missing file is skipped; with none at all the game runs without music.
  */
 export interface RadioTrack {
   title: string;
@@ -10,21 +13,14 @@ export interface RadioTrack {
 }
 
 /**
- * Fixed playlist order: plays top to bottom, then starts over.
- * N skips to the next entry, R turns the radio on / off.
+ * Fixed playlist order (= order in radioPlaylist.json): plays top to bottom, then
+ * starts over. In the car R opens the radio wheel; on foot R toggles, N skips.
  */
-export const RADIO_TRACKS: RadioTrack[] = [
-  {
-    title: 'Sexy Magic',
-    artist: 'CA7RIEL & Paco Amoroso, PinkPantheress, Fred again..',
-    url: '/audio/radio.mp3',
-  },
-  {
-    title: 'Turn On The Lights again..',
-    artist: 'Fred again.. x Swedish House Mafia feat. Future',
-    url: '/audio/radio2.mp3',
-  },
-];
+export const RADIO_TRACKS: RadioTrack[] = playlist.tracks.map((t) => ({
+  title: t.title,
+  artist: t.artist,
+  url: `/audio/sixt-fm/${t.file}`,
+}));
 
 /** Radio on when the game starts */
 export const RADIO_ON_BY_DEFAULT = true;
