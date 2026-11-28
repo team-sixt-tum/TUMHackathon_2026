@@ -1394,6 +1394,21 @@ export class MunichMap implements GameMap {
   }
 
   public findRoute(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {
+    return this.getRouter().findRoute(fromX, fromZ, toX, toZ);
+  }
+
+  public roadPointAhead(
+    x: number,
+    z: number,
+    hx: number,
+    hz: number,
+    dist: number,
+    maxSnap?: number
+  ): { x: number; z: number; dx: number; dz: number } | null {
+    return this.getRouter().pointAhead(x, z, hx, hz, dist, maxSnap);
+  }
+
+  private getRouter(): RoadRouter {
     if (!this.router) {
       const lines: number[][] = [];
       const inside = (x: number, z: number) => inBox(x, z, PLAY, -3);
@@ -1412,7 +1427,7 @@ export class MunichMap implements GameMap {
       }
       this.router = new RoadRouter(lines);
     }
-    return this.router.findRoute(fromX, fromZ, toX, toZ);
+    return this.router;
   }
 
   public getLocationName(x: number, z: number): string {

@@ -401,7 +401,7 @@ export class GameAudio {
    * Upgrade pickup jingle: a quick bright arpeggio (vouchers get a coin-like double ping,
    * protection a calmer major chord); refused pickups a short low buzz.
    */
-  public pickup(kind: 'extra' | 'protection' | 'voucher' | 'reject'): void {
+  public pickup(kind: 'extra' | 'protection' | 'voucher' | 'reject' | 'alert'): void {
     const ctx = this.ctx;
     if (!ctx || this.muted || this.suspended) return;
     const t0 = ctx.currentTime;
@@ -410,8 +410,10 @@ export class GameAudio {
       protection: [523.25, 659.25, 783.99, 1046.5],
       voucher: [1567.98, 2093.0],
       reject: [196, 155.56],
+      // damage notice: soft two-tone chime
+      alert: [880, 698.46, 880],
     };
-    const step = kind === 'voucher' ? 0.085 : kind === 'reject' ? 0.09 : 0.055;
+    const step = kind === 'voucher' ? 0.085 : kind === 'reject' ? 0.09 : kind === 'alert' ? 0.16 : 0.055;
     notes[kind].forEach((f, i) => {
       const osc = ctx.createOscillator();
       osc.type = kind === 'reject' ? 'square' : i === 0 ? 'triangle' : 'sine';

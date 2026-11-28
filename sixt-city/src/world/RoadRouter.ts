@@ -92,6 +92,71 @@ export class RoadRouter {
     return best;
   }
 
+  /**
+   * Point `dist` metres further down the road the car is on, in its drive direction (hx, hz),
+   * keeping the car's own lane offset. At junctions it takes the straightest way on.
+   */
+  public pointAhead(
+    x: number,
+    z: number,
+    hx: number,
+    hz: number,
+    dist: number,
+    maxSnap = 40
+  ): { x: number; z: number; dx: number; dz: number } | null {
+    const sn = this.snap(x, z);
+    if (!sn || sn.d > maxSnap) return null;
+    const ax = this.nx[sn.a];
+    const az = this.nz[sn.a];
+    const sl = Math.hypot(this.nx[sn.b] - ax, this.nz[sn.b] - az) || 1;
+    const sdx = (this.nx[sn.b] - ax) / sl;
+    const sdz = (this.nz[sn.b] - az) / sl;
+    const fwd = sdx * hx + sdz * hz >= 0;
+    let prev = fwd ? sn.a : sn.b;
+    let next = fwd ? sn.b : sn.a;
+    let dx = fwd ? sdx : -sdx;
+    let dz = fwd ? sdz : -sdz;
+    // signed offset of the car right of the road's centre line (in drive direction)
+    // (off the street, e.g. on a square: the token goes on the centre line)
+    const lateral = sn.d > 6 ? 0 : Math.max(-3.2, Math.min(3.2, (x - sn.px) * -dz + (z - sn.pz) * dx));
+    let px = sn.px;
+    let pz = sn.pz;
+    let left = dist;
+    for (let guard = 0; guard < 400; guard++) {
+      const nx = this.nx[next];
+      const nz = this.nz[next];
+      const l = Math.hypot(nx - px, nz - pz);
+      if (l > 1e-6) {
+        dx = (nx - px) / l;
+        dz = (nz - pz) / l;
+      }
+      if (l >= left) {
+        px += dx * left;
+        pz += dz * left;
+        left = 0;
+        break;
+      }
+      left -= l;
+      px = nx;
+      pz = nz;
+      let best = -1;
+      let bestDot = -0.35;
+      for (const [nb] of this.adj[next]) {
+        if (nb === prev) continue;
+        const bl = Math.hypot(this.nx[nb] - nx, this.nz[nb] - nz) || 1;
+        const dot = ((this.nx[nb] - nx) * dx + (this.nz[nb] - nz) * dz) / bl;
+        if (dot > bestDot) {
+          bestDot = dot;
+          best = nb;
+        }
+      }
+      if (best < 0) break; // dead end: stop where the road ends
+      prev = next;
+      next = best;
+    }
+    return { x: px + -dz * lateral, z: pz + dx * lateral, dx, dz };
+  }
+
   /** Flat [x0, z0, x1, z1, ...] route from (fx, fz) to (tx, tz), or null when unreachable */
   public findRoute(fx: number, fz: number, tx: number, tz: number): number[] | null {
     const from = this.snap(fx, fz);

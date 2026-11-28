@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { UpsellHud as UpsellHudState, VehicleConfig } from '../types/game';
 import { KIND_COLORS, UpsellItemDef, shortPrice } from '../upsell/upsellCatalog';
 import { UPSELL_ICONS } from '../upsell/upsellIcons';
@@ -42,6 +42,72 @@ export const UpsellFeed: React.FC<{ state: UpsellHudState; vehicleId: string }> 
           </div>
         );
       })}
+    </div>
+  );
+};
+
+const euro = (v: number) => `€${Math.round(v).toLocaleString('de-DE')}`;
+
+/** Damage on the car: nudge towards the protection token on the road ahead (then: repaired) */
+export const DamageCoverCard: React.FC<{ state: UpsellHudState; vehicleId: string }> = ({ state, vehicleId }) => {
+  const c = state.cover;
+  if (!c) return null;
+  const def = upsellStore.getDef(vehicleId, c.icon);
+  if (c.state === 'done') {
+    return (
+      <div key={`done-${c.seq}`} className="ux-cover done">
+        <span className="ux-cover-chip">
+          <Check size={20} strokeWidth={3} />
+        </span>
+        <span className="ux-cover-text">
+          <span className="ux-cover-head">{c.reason === 'nextTime' ? 'PROTECTED' : 'REPAIRED'}</span>
+          <span className="ux-cover-main">{c.reason === 'nextTime' ? 'Next crash €0' : 'You pay €0'}</span>
+        </span>
+      </div>
+    );
+  }
+  if (c.state === 'wreck') {
+    return (
+      <div key="wreck" className={`ux-cover wreck ${c.claim ? 'claim' : ''}`}>
+        <span className="ux-cover-chip">
+          <UpsellChipIcon def={def} size={20} />
+        </span>
+        <span className="ux-cover-text">
+          <span className="ux-cover-head">TOTAL LOSS ~{euro(c.cost)}</span>
+          <span className="ux-cover-main">{c.claim ? 'Covered · €0' : <strong>{c.title}: €0</strong>}</span>
+          <span className="ux-cover-sub">
+            <span>
+              <kbd>F</kbd> replacement
+            </span>
+          </span>
+        </span>
+      </div>
+    );
+  }
+  const next = c.reason === 'nextTime';
+  const urgent = c.left !== null && c.left < 4;
+  return (
+    <div
+      key={`offer-${c.reason}-${c.seq}`}
+      className={`ux-cover ${c.claim ? 'claim' : ''} ${next ? 'next' : ''} ${urgent ? 'urgent' : ''}`}
+    >
+      <span className="ux-cover-chip">
+        <UpsellChipIcon def={def} size={20} />
+      </span>
+      <span className="ux-cover-text">
+        <span className="ux-cover-head">{next ? `LAST CRASH ~${euro(c.cost)}` : `DAMAGE ~${euro(c.cost)}`}</span>
+        <span className="ux-cover-main">{c.claim ? 'Free repair' : <strong>{c.title}</strong>}</span>
+        <span className="ux-cover-sub">
+          {c.price && <span className="ux-cover-price">{c.price}</span>}
+          <span className="ux-cover-dist">{c.ahead ? `▲ ${c.dist} m` : `▼ ${c.dist} m behind`}</span>
+        </span>
+      </span>
+      {c.left !== null && (
+        <>
+          <span className="ux-cover-timer">{Math.ceil(c.left)}s</span>
+          <span className="ux-cover-bar" style={{ transform: `scaleX(${Math.max(0, c.left / c.total)})` }} />
+        </>
+      )}
     </div>
   );
 };

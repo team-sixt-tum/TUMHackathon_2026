@@ -184,7 +184,11 @@ export class GameEngine {
         this.gameMap,
         this.physics,
         this.audio,
-        (title, text, seconds) => this.showToast(title, text, seconds)
+        (title, text, seconds) => this.showToast(title, text, seconds),
+        () => {
+          const active = this.vehicleManager.getActiveVehicle();
+          if (active) this.repairVehicleInstance(active, false);
+        }
       );
       this.rendererManager.prewarm([this.upsell.beginPrewarm()]);
       this.upsell.endPrewarm();
@@ -306,6 +310,10 @@ export class GameEngine {
           voucher: upsellStore.getVoucherValue(v.config.id),
         };
       },
+      getUpsellCover: () => {
+        const c = this.upsell?.run.cover;
+        return c ? { x: c.x, z: c.z, key: c.key, state: c.state, labelKey: c.labelKey } : null;
+      },
       getUpsellRun: () => (this.gameMap.upsellRun ? { ...this.gameMap.upsellRun, startS: this.upsell?.run.startS, endS: this.upsell?.run.endS } : null),
       teleportVehicle: (x: number, y: number, z: number, yaw = 0) =>
         this.vehicleManager.getActiveVehicle()?.teleportTo(x, y, z, yaw),
@@ -379,7 +387,14 @@ export class GameEngine {
       this.updateDrivingFeedback(frameDt);
       if (this.upsell) {
         const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
-        this.upsell.update(frameDt, this.rendererManager.camera, car ? car.getPosition(this.tempFocusPos) : null);
+        let carState = null;
+        if (car) {
+          car.getQuaternion(this.tempVehQuat);
+          const fwd = this.tempImpactDelta.set(0, 0, 1).applyQuaternion(this.tempVehQuat);
+          const fl = Math.hypot(fwd.x, fwd.z) || 1;
+          carState = { fwdX: fwd.x / fl, fwdZ: fwd.z / fl, speed: car.getSpeedMs(), condition: car.damage.getSnapshot() };
+        }
+        this.upsell.update(frameDt, this.rendererManager.camera, car ? car.getPosition(this.tempFocusPos) : null, carState);
       }
       this.lodTimer += frameDt;
       if (this.lodTimer > 0.1) {
@@ -838,13 +853,13 @@ export class GameEngine {
     return false;
   }
 
-  private repairVehicleInstance(vehicle: VehicleController): void {
+  private repairVehicleInstance(vehicle: VehicleController, toast = true): void {
     vehicle.repair();
     const pos = vehicle.getPosition(this.tempVehPos);
     const street = this.gameMap.getLocationName(pos.x, pos.z);
     this.drivingStyle.recordRepair(vehicle.config.id, street);
     this.syncFleetTelemetryNow();
-    this.showToast('SIXT Assistance', `${vehicle.config.displayName} restored to 100% condition.`, 2.8);
+    if (toast) this.showToast('SIXT Assistance', `${vehicle.config.displayName} restored to 100% condition.`, 2.8);
     this.publishHudSnapshot(true);
   }
 

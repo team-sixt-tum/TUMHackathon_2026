@@ -31,7 +31,7 @@ import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { Minimap } from './Minimap';
-import { UpsellFeed, UpsellTray } from './UpsellHud';
+import { DamageCoverCard, UpsellFeed, UpsellTray } from './UpsellHud';
 
 interface HudProps {
   hud: HudSnapshot;
@@ -196,7 +196,8 @@ export const Hud: React.FC<HudProps> = ({
 
       {hud.mapAttribution && <div className="map-attribution">{hud.mapAttribution}</div>}
 
-      {hud.toast && (
+      {/* the insurance card sits in the same spot and says what happened / what to do */}
+      {hud.toast && !hud.upsell?.cover && (
         <div key={hud.toast.id} className="hud-toast">
           <span className="hud-toast-title">{hud.toast.title}</span>
           <span className="hud-toast-text">{hud.toast.text}</span>
@@ -524,7 +525,10 @@ export const Hud: React.FC<HudProps> = ({
       )}
 
       {hud.mode === 'vehicle' && hud.activeVehicle && hud.upsell && (
-        <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+        <>
+          <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+          <DamageCoverCard state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+        </>
       )}
 
       {/* BOTTOM RIGHT: DRIVING TELEMETRY, SPEEDOMETER & BOOKING CTA */}

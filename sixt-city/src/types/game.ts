@@ -155,6 +155,32 @@ export interface UpsellHud {
   feed: UpsellFeedItem[];
   /** set for a few seconds after crossing the finish line (seq changes per finish) */
   finish: { seq: number; count: number } | null;
+  /** the car is damaged: protection token on the road ahead, or the repair just happened */
+  cover: UpsellCover | null;
+}
+
+export interface UpsellCover {
+  /** wreck: total loss right now (no token, [F] replaces the car) */
+  state: 'offer' | 'done' | 'wreck';
+  /** repair: fixes the current damage; nextTime: insures the next crash after a total loss */
+  reason: 'repair' | 'nextTime';
+  seq: number;
+  /** offered package (or the claim line); done: what repaired the car */
+  title: string;
+  /** estimated repair cost in EUR (done: what the cover saved) */
+  cost: number;
+  /** package price ("+13.18€/day"), null for a free claim */
+  price: string | null;
+  /** metres to the token */
+  dist: number;
+  /** in front of the car (false: turn around) */
+  ahead: boolean;
+  claim: boolean;
+  /** catalog key for the icon */
+  icon: string;
+  /** seconds until the offer runs out (null: no time limit) */
+  left: number | null;
+  total: number;
 }
 
 export interface HudToast {

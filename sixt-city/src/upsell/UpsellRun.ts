@@ -74,6 +74,10 @@ interface Burst {
 
 const FLOAT_Y = 1.35;
 const PICK_RADIUS = 2.35;
+/** the damage-cover token sits in your lane on any street: a little more forgiving */
+const COVER_RADIUS = 3.3;
+const COVER_SCALE = 1.35;
+const COVER_ID = 999;
 const VIEW_DIST = 340;
 const LABEL_DIST = 190;
 /** easter-egg tokens only appear when you are already in their corner */
@@ -205,7 +209,7 @@ function drawChipFace(
 }
 
 /** Floating sign: name + price, GTA-style condensed type */
-function labelTexture(def: UpsellItemDef): THREE.CanvasTexture {
+function labelTexture(def: UpsellItemDef, sub?: string): THREE.CanvasTexture {
   const W = 1024;
   const H = 256;
   return canvasTex(W, H, (ctx) => {
@@ -227,8 +231,14 @@ function labelTexture(def: UpsellItemDef): THREE.CanvasTexture {
     }
     ctx.fillText(title, W / 2, 124);
     ctx.fillStyle = color;
-    ctx.font = `600 64px Oswald, 'Arial Narrow', sans-serif`;
-    ctx.fillText(shortPrice(def).toUpperCase(), W / 2, 200);
+    const line2 = sub ?? shortPrice(def).toUpperCase();
+    let size2 = 64;
+    ctx.font = `600 ${size2}px Oswald, 'Arial Narrow', sans-serif`;
+    while (size2 > 40 && ctx.measureText(line2).width > W - 90) {
+      size2 -= 3;
+      ctx.font = `600 ${size2}px Oswald, 'Arial Narrow', sans-serif`;
+    }
+    ctx.fillText(line2, W / 2, 200);
   }, true);
 }
 
@@ -369,6 +379,10 @@ export class UpsellRun {
   private readonly bursts: Burst[] = [];
   private catalog: Map<string, UpsellItemDef> = new Map();
   private readonly branches: Branch[] = [];
+  /** roaming protection token that shows up on the road ahead after a crash */
+  public readonly cover: UpsellToken;
+  /** 1: the cover offer is about to run out (token blinks) */
+  public coverBlink = 0;
   private time = 0;
 
   constructor(scene: THREE.Scene, path: UpsellRunPath, physics?: PhysicsWorld) {
@@ -458,6 +472,9 @@ export class UpsellRun {
 
     if (fg) this.buildGateFinish(fg);
     else this.buildArch(this.endS, 'FINISH', 'UPGRADES SAVED TO YOUR BOOKING', physics);
+    this.cover = this.createToken(COVER_ID, 'pkg:2', -1, 1, 0, 0, 0);
+    this.cover.root.scale.setScalar(COVER_SCALE);
+    this.cover.label.center.set(0.5, 0.5);
     for (let i = 0; i < 4; i++) this.bursts.push(this.createBurst());
     this.group.visible = false;
     scene.add(this.group);
@@ -649,12 +666,13 @@ export class UpsellRun {
   }
 
   /** Item definitions of the car you sit in (live MCP prices and only the options its offer has) */
-  public setCatalog(catalog: Map<string, UpsellItemDef>, isCollected: (tokenId: number) => boolean): void {
+  /** isTaken: collected from this token, or the car already has this option (or a better one) */
+  public setCatalog(catalog: Map<string, UpsellItemDef>, isTaken: (tokenId: number, key: string) => boolean): void {
     this.catalog = catalog;
     for (const t of this.tokens) {
       const def = catalog.get(t.key);
       const wasAvailable = t.available;
-      t.available = !!def && !isCollected(t.id);
+      t.available = !!def && !isTaken(t.id, t.key);
       if (def) this.applyDef(t, def);
       if (t.available && !wasAvailable && t.state !== 'collecting') {
         t.state = 'idle';
@@ -670,7 +688,7 @@ export class UpsellRun {
     }
   }
 
-  private applyDef(t: UpsellToken, def: UpsellItemDef): void {
+  private applyDef(t: UpsellToken, def: UpsellItemDef, sub?: string, title?: string): void {
     const faceKey = `${def.kind}:${def.icon}:${def.value ?? ''}`;
     let face = this.faceMats.get(faceKey);
     if (!face) {
@@ -685,7 +703,8 @@ export class UpsellRun {
     t.halo.material = this.haloMats.get(def.kind)!;
     t.beam.material = this.beamMats.get(def.kind)!;
     t.ground.material = this.groundMats.get(def.kind)!;
-    this.setLabel(t, `${def.key}|${def.title}|${def.priceLabel}`, () => labelTexture(def));
+    const shown = title ? { ...def, title } : def;
+    this.setLabel(t, `${def.key}|${shown.title}|${def.priceLabel}|${sub ?? ''}`, () => labelTexture(shown, sub));
   }
 
   private setLabel(t: UpsellToken, labelKey: string, make: () => THREE.CanvasTexture): void {
@@ -722,7 +741,7 @@ export class UpsellRun {
     if (!this.group.visible) return out;
     const cam = camera.position;
     const t = this.time;
-    for (const tk of this.tokens) {
+    for (const tk of this.tokens.length ? [...this.tokens, this.cover] : [this.cover]) {
       if (tk.state === 'hidden') {
         tk.root.visible = false;
         continue;
@@ -751,6 +770,10 @@ export class UpsellRun {
       }
 
       // idle: bob and spin
+      if (tk === this.cover) {
+        const on = this.coverBlink <= 0 || Math.sin(t * 16) > -0.2;
+        tk.float.visible = tk.beam.visible = on;
+      }
       tk.float.position.y = FLOAT_Y + Math.sin(t * 2.2 + tk.phase) * 0.12;
       tk.float.rotation.y = t * 1.9 + tk.phase;
       const pulse = 1 + Math.sin(t * 4 + tk.phase) * 0.04;
@@ -769,17 +792,18 @@ export class UpsellRun {
         tk.float.position.x = shake;
         if (tk.reject <= 0) {
           const def = this.catalog.get(tk.key);
-          if (def) this.applyDef(tk, def);
+          if (def) this.applyDef(tk, def, tk === this.cover ? this.coverSub : undefined);
           tk.float.position.x = 0;
         }
       }
 
       if (car) {
         const d = Math.hypot(car.x - tk.x, car.z - tk.z);
-        if (d < PICK_RADIUS && !tk.inside) {
+        const r = tk === this.cover ? COVER_RADIUS : PICK_RADIUS;
+        if (d < r && !tk.inside) {
           tk.inside = true;
           out.push({ token: tk });
-        } else if (d > PICK_RADIUS + 1.5) {
+        } else if (d > r + 1.5) {
           tk.inside = false;
         }
       }
@@ -824,6 +848,44 @@ export class UpsellRun {
     const mats = token.chip.material as THREE.Material[];
     token.chip.material = [red, mats[1], mats[2]];
     this.fireBurst(token, 'reject');
+  }
+
+  /* ------------------------------------------------------------ damage cover */
+
+  private coverSub: string | undefined;
+
+  /**
+   * Puts the damage-cover token on the road at (x, z): a protection package (or a free claim when
+   * the car is already insured) that repairs the car when you drive through it.
+   */
+  public placeCover(def: UpsellItemDef, x: number, z: number, sub: string, title?: string): void {
+    const c = this.cover;
+    const moved = Math.hypot(c.x - x, c.z - z) > 0.5;
+    c.key = def.key;
+    c.x = x;
+    c.z = z;
+    c.root.position.set(x, 0, z);
+    this.coverSub = sub;
+    if (c.reject <= 0) this.applyDef(c, def, sub, title);
+    if (c.state !== 'idle' || moved) {
+      if (c.state !== 'idle') {
+        c.state = 'idle';
+        c.anim = 0;
+        c.float.scale.setScalar(1);
+        c.beam.scale.set(1, 1, 1);
+        c.ground.scale.setScalar(1);
+        c.ground.visible = true;
+      }
+      c.inside = false;
+    }
+    c.available = true;
+  }
+
+  /** Takes the cover token off the road (car repaired, out of the car, ...) */
+  public hideCover(): void {
+    const c = this.cover;
+    c.available = false;
+    if (c.state === 'idle') c.state = 'hidden';
   }
 
   /* -------------------------------------------------------------- navigation */

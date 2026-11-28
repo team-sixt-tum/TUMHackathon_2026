@@ -62,6 +62,8 @@ export interface GameMap {
 
   /** Drivable route (flat [x0, z0, ...]) between two points, for the minimap navigation */
   findRoute?(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null;
+  /** Point `dist` metres down the road ahead of (x, z) in drive direction (hx, hz) */
+  roadPointAhead?(x: number, z: number, hx: number, hz: number, dist: number, maxSnap?: number): { x: number; z: number; dx: number; dz: number } | null;
 
   getLocationName(x: number, z: number): string;
   /** A street or parking area: a good place to put a rescued car back */

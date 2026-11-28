@@ -128,6 +128,21 @@ class UpsellStore {
   }
 
   /**
+   * The car already has this or something better (e.g. Smart protection booked through a damage
+   * repair: Basic and Smart are no longer offered on the run, All Inclusive still is).
+   */
+  public isCovered(vehicleId: string, key: string): boolean {
+    const def = this.record(vehicleId).catalog.get(key);
+    if (!def) return false;
+    const items = this.getItems(vehicleId);
+    const heldTier = items.find((i) => i.def.tier)?.def.tier ?? 0;
+    if (def.tier) return heldTier >= def.tier;
+    if (def.isProtectionAddon) return heldTier === 3;
+    if (def.kind === 'voucher') return items.some((i) => i.def.kind === 'voucher' && (i.def.value ?? 0) >= (def.value ?? 0));
+    return false;
+  }
+
+  /**
    * Entering a car: load its live MCP draft so the run shows exactly the options (and prices) of
    * this offer. Without an MCP offer the saved Munich catalogue stays in place.
    */
