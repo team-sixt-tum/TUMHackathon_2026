@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam' | 'newyork';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -64,6 +64,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Stadhouderskade',
     finishGate: 'Rijksmuseum',
     outroRoute: 'STADHOUDERSKADE → RIJKSMUSEUM · AMSTERDAM',
+  },
+  newyork: {
+    name: 'New York',
+    city: 'New York',
+    subtitle: 'GREENWICH VILLAGE • OPEN WORLD',
+    runStreet: 'Fifth Avenue',
+    finishGate: 'Washington Square Arch',
+    outroRoute: 'FIFTH AVENUE → WASHINGTON SQUARE ARCH · NEW YORK',
   },
 };
 

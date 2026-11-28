@@ -42,6 +42,11 @@ const CITIES = {
     dir: 'amsterdam', raw: 'amsterdam-merged.json',
     bbox: { s: 52.3526, w: 4.8726, n: 52.3683, e: 4.8958 },
     lat0: 52.359996, lon0: 4.885239,
+  // Lower Fifth Avenue / Greenwich Village (origin = Washington Square Arch)
+  newyork: {
+    dir: 'newyork', raw: 'newyork.json',
+    bbox: { s: 40.7258, w: -74.0068, n: 40.7432, e: -73.9854 },
+    lat0: 40.73116, lon0: -73.99707,
   },
 };
 const cfg = CITIES[CITY];
@@ -541,6 +546,7 @@ for (const o of outlines) {
 out.buildings = outlines.concat(partsRaw, towers);
 console.log('church towers added', towers.length);
 
+if (CITY === 'newyork') (await import('../newyork/style.mjs')).styleNewYork(out, { minX: -480, maxX: 720, minZ: -980, maxZ: 280 }, path.join(here, '../..'));
 fs.mkdirSync(path.join(here, '../../public/data'), { recursive: true });
 const file = path.join(here, `../../public/data/${CITY}.json`);
 fs.writeFileSync(file, JSON.stringify(out));
