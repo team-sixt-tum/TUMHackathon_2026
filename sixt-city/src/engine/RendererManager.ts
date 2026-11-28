@@ -194,8 +194,9 @@ export class RendererManager {
     this.renderer.toneMappingExposure = isDaylight ? GTA_LIGHTING.exposure : 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
-    // plain PCF: much cheaper than PCFSoft, still soft enough with a 2k map
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // soft PCF: with plain PCF the long low-sun shadows of poles and flags fell across the cars
+    // as visible stair-stepped stripes (no measurable cost difference; ?hardshadow for A/B)
+    this.renderer.shadowMap.type = /[?&]hardshadow\b/.test(location.search) ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.onContextLostBound = (e: Event) => {
