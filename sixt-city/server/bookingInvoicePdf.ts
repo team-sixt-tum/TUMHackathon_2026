@@ -26,8 +26,14 @@ export interface BookingConfirmationEmailPayload {
   bags?: number;
   pickupLocation: string;
   returnLocation: string;
+  pickupAddress?: string;
+  returnAddress?: string;
+  pickupHours?: string;
+  returnHours?: string;
   pickupDate: string;
   returnDate: string;
+  pickupTime?: string;
+  returnTime?: string;
   days: number;
   driverName: string;
   driverEmail: string;
@@ -303,7 +309,8 @@ export async function generateSixtBookingPdf(
   y = metaBoxY - 22;
 
   // ==================== 3. VEHICLE & RENTAL DETAILS CARD ====================
-  const cardH = 122;
+  const hasStopAddress = Boolean(payload.pickupAddress || payload.returnAddress);
+  const cardH = hasStopAddress ? 136 : 122;
   const cardY = y - cardH;
   page.drawRectangle({
     x: margin,
@@ -366,30 +373,48 @@ export async function generateSixtBookingPdf(
   const col3X = margin + 358;
   const gridTop = cardTop - 58;
 
-  page.drawText('ABHOLUNG / PICKUP', { x: col1X, y: gridTop, size: 7, font: fontBold, color: mutedText });
+  page.drawText('ABHOLUNG / PICKUP POINT', { x: col1X, y: gridTop, size: 7, font: fontBold, color: mutedText });
   const pickupLines = wrapText(payload.pickupLocation, fontBold, 8.8, 162);
   page.drawText(pickupLines[0] || '', { x: col1X, y: gridTop - 13, size: 8.8, font: fontBold, color: darkText });
-  page.drawText(pdfSafe(`${formatDateDe(payload.pickupDate)}, 10:00 Uhr`), {
+  let pY = gridTop - 25;
+  if (payload.pickupAddress) {
+    const addrLines = wrapText(payload.pickupAddress, fontRegular, 7.4, 162);
+    page.drawText(addrLines[0] || '', { x: col1X, y: pY, size: 7.4, font: fontRegular, color: mutedText });
+    pY -= 11;
+  }
+  page.drawText(pdfSafe(`${formatDateDe(payload.pickupDate)}, ${payload.pickupTime || '10:00'} Uhr`), {
     x: col1X,
-    y: gridTop - 26,
+    y: pY,
     size: 8.2,
     font: fontRegular,
     color: darkText,
   });
-  page.drawText(pdfSafe(`Mietdauer: ${payload.days} ${payload.days === 1 ? 'Tag' : 'Tage'}`), {
-    x: col1X,
-    y: gridTop - 38,
-    size: 8,
-    font: fontRegular,
-    color: mutedText,
-  });
+  page.drawText(
+    pdfSafe(
+      `Mietdauer: ${payload.days} ${payload.days === 1 ? 'Tag' : 'Tage'}${payload.pickupHours ? ` | ${payload.pickupHours}` : ''}`
+    ),
+    {
+      x: col1X,
+      y: pY - 12,
+      size: 7.8,
+      font: fontRegular,
+      color: mutedText,
+    }
+  );
 
   page.drawText('RÜCKGABE / RETURN', { x: col2X, y: gridTop, size: 7, font: fontBold, color: mutedText });
   const returnLines = wrapText(payload.returnLocation || payload.pickupLocation, fontBold, 8.8, 158);
   page.drawText(returnLines[0] || '', { x: col2X, y: gridTop - 13, size: 8.8, font: fontBold, color: darkText });
-  page.drawText(pdfSafe(`${formatDateDe(payload.returnDate)}, 10:00 Uhr`), {
+  let rY = gridTop - 25;
+  const retAddr = payload.returnAddress || payload.pickupAddress;
+  if (retAddr) {
+    const retAddrLines = wrapText(retAddr, fontRegular, 7.4, 158);
+    page.drawText(retAddrLines[0] || '', { x: col2X, y: rY, size: 7.4, font: fontRegular, color: mutedText });
+    rY -= 11;
+  }
+  page.drawText(pdfSafe(`${formatDateDe(payload.returnDate)}, ${payload.returnTime || '10:00'} Uhr`), {
     x: col2X,
-    y: gridTop - 26,
+    y: rY,
     size: 8.2,
     font: fontRegular,
     color: darkText,

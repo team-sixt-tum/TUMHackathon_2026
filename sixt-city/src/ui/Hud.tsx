@@ -355,7 +355,7 @@ export const Hud: React.FC<HudProps> = ({
                 CAM: <strong>{hud.mode === 'vehicle' ? hud.cameraPerspective : 'orbit'}</strong>
               </div>
               <div>
-                OFFERS: <strong>{mcpFleet.totalOffers} ({matchedFleetCount}/{VEHICLE_REGISTRY.length} fleet)</strong>
+                OFFERS: <strong>{mcpFleet.totalOffers} ({matchedFleetCount}/{VEHICLE_REGISTRY.length} fleet · {mcpFleet.loadedStations}/{mcpFleet.totalStations} stns)</strong>
               </div>
               <div>
                 FLEET: <strong>{onlyMcpAvailable ? 'MCP AVAILABLE ONLY' : `ALL ${VEHICLE_REGISTRY.length} (EST. RATES)`}</strong>
@@ -489,16 +489,31 @@ export const Hud: React.FC<HudProps> = ({
                 </b>
               </div>
               {nearbyOffer && (
-                <div className="fx-info-row">
-                  <span>Trip total</span>
-                  <b>
-                    {formatMcpPrice(nearbyOffer.priceTotal, nearbyOffer.currency)} ({nearbyOffer.rentalDays}{' '}
-                    {nearbyOffer.rentalDays === 1 ? 'day' : 'days'})
-                  </b>
-                </div>
+                <>
+                  <div className="fx-info-row">
+                    <span>Pickup point</span>
+                    <b>
+                      {nearbyOffer.pickupLocation}
+                      {(nearbyOffer.availableStationsCount ?? 1) > 1
+                        ? ` · best of ${nearbyOffer.availableStationsCount}`
+                        : ''}
+                    </b>
+                  </div>
+                  <div className="fx-info-row">
+                    <span>Trip total</span>
+                    <b>
+                      {formatMcpPrice(nearbyOffer.priceTotal, nearbyOffer.currency)} ({nearbyOffer.rentalDays}{' '}
+                      {nearbyOffer.rentalDays === 1 ? 'day' : 'days'})
+                    </b>
+                  </div>
+                </>
               )}
               {!nearbyOffer && nearbyEstimate && (
                 <>
+                  <div className="fx-info-row">
+                    <span>Pickup point</span>
+                    <b>{nearbyEstimate.pickupLocation}</b>
+                  </div>
                   <div className="fx-info-row">
                     <span>Rate estimate</span>
                     <b>{nearbyEstimate.basis}</b>

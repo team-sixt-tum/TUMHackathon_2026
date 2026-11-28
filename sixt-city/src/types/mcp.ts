@@ -64,13 +64,22 @@ export interface McpVehicleOffer {
   isElectric: boolean;
   isHybrid: boolean;
   imageUrl: string | null;
+  /** Exact SIXT pickup branch location_id (e.g. "BRANCH:11") where this best-price offer comes from */
+  pickupStationId: string;
   pickupLocation: string;
+  pickupAddress?: string;
+  pickupHours?: string;
+  returnStationId?: string;
   returnLocation: string;
+  returnAddress?: string;
+  returnHours?: string;
   pickupDateTime: string;
   returnDateTime: string;
   rentalDays: number;
   matchedExactModel: boolean;
   alternativeOffersCount: number;
+  /** Number of distinct pickup points in the chosen city that currently offer this model */
+  availableStationsCount?: number;
 }
 
 export interface McpMileagePlan {
@@ -169,7 +178,13 @@ export interface McpFleetState {
   totalOffers: number;
   loadedPages: number;
   totalPages: number;
+  /** Number of pickup stations scanned so far / total stations in this city search */
+  loadedStations: number;
+  totalStations: number;
+  /** Best (lowest) live MCP offer per vehicle across all scanned pickup points in the city */
   offersByVehicleId: Record<string, McpVehicleOffer>;
+  /** Best live MCP offer at EACH pickup station where the vehicle is available (sorted cheapest first) */
+  stationOffersByVehicleId: Record<string, McpVehicleOffer[]>;
   /** Market-calibrated price estimates for fleet models without an exact live MCP offer */
   estimatedPricesByVehicleId: Record<string, McpEstimatedPrice>;
   allOffers: McpRawOffer[];

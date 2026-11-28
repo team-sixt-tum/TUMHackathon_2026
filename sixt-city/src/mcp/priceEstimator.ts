@@ -320,21 +320,21 @@ export function estimateMissingVehiclePrices(
 
     let estimatedDaily = marketIndexedPrice;
     let comparableCount = validOffers.length;
-    let basis = `Station index (×${marketMultiplier.toFixed(2)}) from ${validOffers.length} live offers`;
+    let basis = `City index (×${marketMultiplier.toFixed(2)}) from ${validOffers.length} live offers`;
 
     if (peerPrices.length > 0) {
       const peerMedian = median(peerPrices);
       const boundedPeer = clamp(peerMedian, marketIndexedPrice * 0.65, marketIndexedPrice * 1.55);
       estimatedDaily = 0.5 * boundedPeer + 0.5 * marketIndexedPrice;
       comparableCount = peerPrices.length;
-      basis = `${peerPrices.length} comparable live offer${peerPrices.length === 1 ? '' : 's'} · index ×${marketMultiplier.toFixed(2)}`;
+      basis = `${peerPrices.length} comparable city offer${peerPrices.length === 1 ? '' : 's'} · index ×${marketMultiplier.toFixed(2)}`;
     } else if (categoryOffers.length >= 3) {
       const sortedCat = categoryOffers.map(dailyValueOf).sort((a, b) => a - b);
       const catQPrice = quantile(sortedCat, profile.categoryQuantile);
       const boundedCat = clamp(catQPrice, marketIndexedPrice * 0.65, marketIndexedPrice * 1.55);
       estimatedDaily = 0.35 * boundedCat + 0.65 * marketIndexedPrice;
       comparableCount = categoryOffers.length;
-      basis = `${categoryOffers.length} live ${vehicle.category} offers · index ×${marketMultiplier.toFixed(2)}`;
+      basis = `${categoryOffers.length} live ${vehicle.category} city offers · index ×${marketMultiplier.toFixed(2)}`;
     }
 
     const pricePerDay = Math.max(15, round2(estimatedDaily));

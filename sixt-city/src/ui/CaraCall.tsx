@@ -185,9 +185,10 @@ interface PriorCallContext {
 }
 
 /** Trip facts from the SIXT MCP booking draft, for the voice model */
-function tripFacts(): string {
+function tripFacts(vehicle?: VehicleConfig | null): string {
   const m = sixtMcpStore.getState();
-  const from = inCity(m.station?.title ?? CITY_NAME);
+  const vehicleOffer = vehicle ? m.offersByVehicleId[vehicle.id] : undefined;
+  const from = inCity(vehicleOffer?.pickupLocation ?? m.station?.title ?? CITY_NAME);
   const to = m.returnStation?.title ? inCity(m.returnStation.title) : undefined;
   return `Pickup ${from}${to ? `, return at ${to}` : ''}, ${m.pickupDate} to ${m.returnDate} (${m.rentalDays} day${m.rentalDays === 1 ? '' : 's'}).`;
 }
@@ -808,7 +809,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
         ? ` PREVIOUS TRIP PLAN: ${prior.tripSummary ?? prior.playerNotes.join(' | ')}. Recall this briefly and ask if there are any updates or if everything stays the same.`
         : '';
       const opener = vehicle
-        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts()}${priorHint} CAR STATUS: ${
+        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts(vehicle)}${priorHint} CAR STATUS: ${
             ctx ? JSON.stringify(carReport(ctx, heldTierOf(vehicle.id))) : vehicle.displayName
           }. Already on the booking: ${bookingState(vehicle).on_booking.join(', ') || 'nothing yet'}. Start with your first turn.]`
         : `[${dir === 'incoming' ? 'The player picks up' : 'The player calls you'}, but is on foot without a car. Tell them in one short line to grab a ride first, then call end_call.]`;

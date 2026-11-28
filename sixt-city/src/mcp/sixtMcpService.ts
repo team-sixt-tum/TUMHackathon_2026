@@ -20,7 +20,14 @@ const MCP_PROXY_URL = '/api/sixt-mcp';
 const MCP_DIRECT_URL = 'https://hackatum26-mcp-stage.goorange.sixt.com/customer/mcp';
 const MCP_SNAPSHOT_URL = '/api/sixt-mcp-snapshot';
 const DRAFT_CACHE_TTL_MS = 45 * 60 * 1000; // Drafts expire ~60 min after GetOffers
+const CITY_SEARCH_REUSE_TTL_MS = 30 * 60 * 1000;
 const PREFERRED_MUNICH_BRANCH_ID = 'BRANCH:11';
+/** Max pickup branches scanned per city so city-wide best-price discovery stays fast */
+const MAX_CITY_STATIONS = 10;
+/** Number of city pickup branches scanned concurrently */
+const STATION_CONCURRENCY = 3;
+/** Number of GetOffers pages fetched per batch within each branch */
+const PAGE_BATCH_SIZE = 4;
 
 let rpcIdCounter = 1;
 let activeTransport: McpTransportSource = 'live-proxy';
@@ -190,18 +197,32 @@ function extractSideviewImage(offer: McpRawOffer): string | null {
   return img?.medium_url || img?.small_url || img?.large_url || null;
 }
 
+interface OfferMeta {
+  offerMatrixId: string;
+  pickupStationId: string;
+  pickupLocation: string;
+  pickupAddress?: string;
+  pickupHours?: string;
+  returnStationId?: string;
+  returnLocation: string;
+  returnAddress?: string;
+  returnHours?: string;
+  pickupDateTime: string;
+  returnDateTime: string;
+  rentalDays: number;
+}
+
+interface TaggedMcpOffer {
+  raw: McpRawOffer;
+  meta: OfferMeta;
+}
+
 function toMcpVehicleOffer(
   raw: McpRawOffer,
-  meta: {
-    offerMatrixId: string;
-    pickupLocation: string;
-    returnLocation: string;
-    pickupDateTime: string;
-    returnDateTime: string;
-    rentalDays: number;
-  },
+  meta: OfferMeta,
   matchedExactModel: boolean,
-  alternativeOffersCount: number
+  alternativeOffersCount: number,
+  availableStationsCount = 1
 ): McpVehicleOffer {
   const pricePerDay = raw.price_per_day?.display_amount?.value ?? 0;
   const priceTotal = raw.price_total?.display_amount?.value ?? pricePerDay * meta.rentalDays;
@@ -230,40 +251,133 @@ function toMcpVehicleOffer(
     isElectric: Boolean(raw.is_electric),
     isHybrid: Boolean(raw.is_hybrid),
     imageUrl: extractSideviewImage(raw),
+    pickupStationId: meta.pickupStationId,
     pickupLocation: meta.pickupLocation,
+    pickupAddress: meta.pickupAddress,
+    pickupHours: meta.pickupHours,
+    returnStationId: meta.returnStationId ?? meta.pickupStationId,
     returnLocation: meta.returnLocation,
+    returnAddress: meta.returnAddress ?? meta.pickupAddress,
+    returnHours: meta.returnHours ?? meta.pickupHours,
     pickupDateTime: meta.pickupDateTime,
     returnDateTime: meta.returnDateTime,
     rentalDays: meta.rentalDays,
     matchedExactModel,
     alternativeOffersCount,
+    availableStationsCount,
   };
+}
+
+function offerDailyPriceKey(raw: McpRawOffer): number {
+  const day = raw.price_per_day?.display_amount?.value;
+  if (typeof day === 'number' && day > 0) return day;
+  const total = raw.price_total?.display_amount?.value;
+  if (typeof total === 'number' && total > 0) return total;
+  return Number.MAX_SAFE_INTEGER;
+}
+
+function offerTotalPriceKey(raw: McpRawOffer, rentalDays: number): number {
+  const total = raw.price_total?.display_amount?.value;
+  if (typeof total === 'number' && total > 0) return total;
+  const day = raw.price_per_day?.display_amount?.value;
+  if (typeof day === 'number' && day > 0) return day * Math.max(1, rentalDays);
+  return Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * Always picks the best (lowest) live MCP price first, with guaranteed model and
+ * transmission preference only acting as tie-breakers for identical prices.
+ */
+function compareTaggedCandidates(
+  a: TaggedMcpOffer,
+  b: TaggedMcpOffer,
+  preferAutomatic: boolean
+): number {
+  const aTotal = offerTotalPriceKey(a.raw, a.meta.rentalDays);
+  const bTotal = offerTotalPriceKey(b.raw, b.meta.rentalDays);
+  if (Math.abs(aTotal - bTotal) > 0.009) return aTotal - bTotal;
+
+  const aDay = offerDailyPriceKey(a.raw);
+  const bDay = offerDailyPriceKey(b.raw);
+  if (Math.abs(aDay - bDay) > 0.009) return aDay - bDay;
+
+  const aGuar = isGuaranteedModel(a.raw) ? 0 : 1;
+  const bGuar = isGuaranteedModel(b.raw) ? 0 : 1;
+  if (aGuar !== bGuar) return aGuar - bGuar;
+
+  if (preferAutomatic) {
+    const aAuto = a.raw.transmission_type === 'automatic' ? 0 : 1;
+    const bAuto = b.raw.transmission_type === 'automatic' ? 0 : 1;
+    if (aAuto !== bAuto) return aAuto - bAuto;
+  }
+  return 0;
 }
 
 function chooseBestCandidate(candidates: McpRawOffer[], preferAutomatic: boolean): McpRawOffer {
   return [...candidates].sort((a, b) => {
+    const aPrice = offerDailyPriceKey(a);
+    const bPrice = offerDailyPriceKey(b);
+    if (Math.abs(aPrice - bPrice) > 0.009) return aPrice - bPrice;
+
+    const aGuar = isGuaranteedModel(a) ? 0 : 1;
+    const bGuar = isGuaranteedModel(b) ? 0 : 1;
+    if (aGuar !== bGuar) return aGuar - bGuar;
+
     if (preferAutomatic) {
       const aAuto = a.transmission_type === 'automatic' ? 0 : 1;
       const bAuto = b.transmission_type === 'automatic' ? 0 : 1;
       if (aAuto !== bAuto) return aAuto - bAuto;
     }
-    const aPrice = a.price_per_day?.display_amount?.value ?? Number.MAX_SAFE_INTEGER;
-    const bPrice = b.price_per_day?.display_amount?.value ?? Number.MAX_SAFE_INTEGER;
-    return aPrice - bPrice;
+    return 0;
   })[0];
 }
 
 /**
  * Deterministic: a fleet car gets the SIXT offer whose title is exactly its `displayName`
- * (see config/vehicleRegistry.ts), or none. No look-alike stand-ins, so the car on the map, its
- * name and the offer that gets booked are always the same model. A car without its offer at the
- * chosen station and dates shows "No live SIXT offer for this car" in the booking card.
+ * (see config/vehicleRegistry.ts), or none. Across all scanned pickup points in a city,
+ * the lowest-priced live MCP offer wins and keeps its exact pickup station metadata.
+ */
+function matchCityOffersForVehicle(
+  vehicle: VehicleConfig,
+  taggedOffers: readonly TaggedMcpOffer[]
+): { best: McpVehicleOffer; stationOffers: McpVehicleOffer[] } | null {
+  const wanted = normalizeText(vehicle.displayName);
+  const exact = taggedOffers.filter((entry) => normalizeText(entry.raw.title) === wanted);
+  if (exact.length === 0) return null;
+
+  const preferAutomatic = !vehicle.specs.transmission.toLowerCase().includes('manual');
+  const byStation = new Map<string, TaggedMcpOffer[]>();
+  for (const entry of exact) {
+    const key = entry.meta.pickupStationId;
+    const bucket = byStation.get(key);
+    if (bucket) bucket.push(entry);
+    else byStation.set(key, [entry]);
+  }
+
+  const stationCount = byStation.size;
+  const bestTaggedPerStation: TaggedMcpOffer[] = [];
+  for (const stationBucket of byStation.values()) {
+    const sorted = [...stationBucket].sort((a, b) => compareTaggedCandidates(a, b, preferAutomatic));
+    bestTaggedPerStation.push(sorted[0]);
+  }
+
+  bestTaggedPerStation.sort((a, b) => compareTaggedCandidates(a, b, preferAutomatic));
+
+  const stationOffers = bestTaggedPerStation.map((entry) =>
+    toMcpVehicleOffer(entry.raw, entry.meta, true, exact.length, stationCount)
+  );
+  return { best: stationOffers[0], stationOffers };
+}
+
+/**
+ * Single-station matcher kept for compatibility.
  */
 export function matchOfferForVehicle(
   vehicle: VehicleConfig,
   allOffers: McpRawOffer[],
   meta: {
     offerMatrixId: string;
+    pickupStationId?: string;
     pickupLocation: string;
     returnLocation: string;
     pickupDateTime: string;
@@ -275,10 +389,17 @@ export function matchOfferForVehicle(
   const exact = allOffers.filter((offer) => normalizeText(offer.title) === wanted);
   if (exact.length === 0) return null;
 
-  const guaranteed = exact.filter(isGuaranteedModel);
-  const pool = guaranteed.length > 0 ? guaranteed : exact;
   const preferAutomatic = !vehicle.specs.transmission.toLowerCase().includes('manual');
-  return toMcpVehicleOffer(chooseBestCandidate(pool, preferAutomatic), meta, true, pool.length);
+  return toMcpVehicleOffer(
+    chooseBestCandidate(exact, preferAutomatic),
+    {
+      ...meta,
+      pickupStationId: meta.pickupStationId ?? PREFERRED_MUNICH_BRANCH_ID,
+    },
+    true,
+    exact.length,
+    1
+  );
 }
 
 export function formatMcpPrice(amount: number, currency = 'EUR'): string {
@@ -469,6 +590,63 @@ export async function checkMcpTrip(opts: {
   }
 }
 
+/**
+ * City-wide dry run for Rico's intro: checks up to the top 3 pickup stations in the chosen city
+ * in parallel. Resolves to `null` (bookable) as soon as ANY pickup point in the city has offers
+ * for the dates; only returns a problem if every checked pickup point rejects the dates.
+ */
+export async function checkMcpCityTrip(opts: {
+  city: CityConfig;
+  pickupDate: string;
+  returnDate: string;
+}): Promise<McpTripProblem | null> {
+  try {
+    const stations = await loadCityStations(opts.city);
+    const probes = selectCityTargetStations(stations, opts.city).slice(0, 3);
+    if (probes.length === 0) return null;
+
+    const results = await Promise.all(
+      probes.map((st) =>
+        checkMcpTrip({
+          pickupId: st.locationId,
+          returnId: st.locationId,
+          pickupDate: opts.pickupDate,
+          returnDate: opts.returnDate,
+        })
+      )
+    );
+    if (results.some((r) => r === null)) return null;
+    if (results.every((r) => r === 'pickup_closed')) return 'pickup_closed';
+    return results[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Order a city's pickup points so airports, main stations, and car branches come before truck centers. */
+function selectCityTargetStations(stations: McpStation[], city: CityConfig): McpStation[] {
+  const dedup = new Map<string, McpStation>();
+  for (const st of stations) {
+    if (!st.locationId || dedup.has(st.locationId)) continue;
+    dedup.set(st.locationId, st);
+  }
+  if (dedup.size === 0 && city.fallbackStations[0]) {
+    dedup.set(city.fallbackStations[0].locationId, city.fallbackStations[0]);
+  }
+  const preferredId = city.fallbackStations[0]?.locationId;
+  const rank = (s: McpStation): number => {
+    const lower = s.title.toLowerCase();
+    if (/\btruck\b/i.test(lower)) return 4;
+    if (preferredId && s.locationId === preferredId) return 0;
+    if (s.type === 'airport' || /\bairport\b/i.test(lower)) return 1;
+    if (s.type === 'train_station' || /\b(central|main|hauptbahnhof|hbf|station)\b/i.test(lower)) return 2;
+    return 3;
+  };
+  return Array.from(dedup.values())
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, MAX_CITY_STATIONS);
+}
+
 type StateListener = (state: McpFleetState) => void;
 
 class SixtMcpFleetStore {
@@ -478,6 +656,7 @@ class SixtMcpFleetStore {
   private draftInFlight = new Map<string, Promise<McpBookingDraft>>();
   private detailInFlight = new Map<string, Promise<McpBookingDraft>>();
   private activeLoadToken = 0;
+  private activeSearchKey: string | null = null;
 
   constructor() {
     const defaults = getDefaultBookingDates();
@@ -497,7 +676,10 @@ class SixtMcpFleetStore {
       totalOffers: 0,
       loadedPages: 0,
       totalPages: 0,
+      loadedStations: 0,
+      totalStations: 0,
       offersByVehicleId: {},
+      stationOffersByVehicleId: {},
       estimatedPricesByVehicleId: {},
       allOffers: [],
       error: null,
@@ -524,40 +706,86 @@ class SixtMcpFleetStore {
     }
   }
 
-  public async ensureMunichLoaded(): Promise<void> {
+  public async ensureMunichLoaded(city?: CityConfig): Promise<void> {
     if (this.state.status === 'loading' || this.state.status === 'ready') return;
-    await this.loadMunichOffers();
+    await this.loadMunichOffers(city ? { city } : undefined);
   }
 
   /**
-   * Loads the stations and offers of a city. The name is historic: without `city` it reloads
-   * the city that is already selected (Munich at startup).
+   * Loads live offers across ALL pickup points of a city (default, when `locationId` is omitted)
+   * and picks the lowest live MCP price per vehicle while preserving each winning offer's exact
+   * pickup station metadata (name, locationId, formatted address, opening hours).
+   *
+   * When `locationId` is explicitly supplied, scopes the scan to that specific pickup branch.
    */
   public async loadMunichOffers(options?: {
     /** switch to this city (config/cities.ts); omitted = stay in the current one */
     city?: CityConfig;
     pickupDate?: string;
     returnDate?: string;
+    /** optional explicit single-station override; omit to scan all pickup points in the city */
     locationId?: string;
-    /** pickup station found outside the default Munich list (e.g. via searchMcpStations) */
+    /** pickup station found outside the default city list (e.g. via searchMcpStations) */
     station?: McpStation;
     /** drop-off station when it differs from the pickup; null/undefined = same place */
     returnStation?: McpStation | null;
+    /** force reload even if an identical search is already loaded or in flight */
+    force?: boolean;
   }): Promise<void> {
-    const token = ++this.activeLoadToken;
     const defaults = getDefaultBookingDates();
+    const city = options?.city ?? getCity(this.state.cityId) ?? getDefaultCity();
+    const cityChanged = city.id !== this.state.cityId;
     const pickupDate = options?.pickupDate ?? this.state.pickupDate ?? defaults.pickupDate;
     const returnDate = options?.returnDate ?? this.state.returnDate ?? defaults.returnDate;
     const rentalDays = calculateRentalDays(pickupDate, returnDate);
+    const returnStation =
+      options && 'returnStation' in options
+        ? options.returnStation ?? null
+        : cityChanged
+          ? null
+          : this.state.returnStation;
+    const explicitStationId = options?.locationId ?? options?.station?.locationId ?? null;
+    const searchKey = `${city.id}|${pickupDate}|${returnDate}|${explicitStationId ?? 'CITY_ALL'}|${returnStation?.locationId ?? 'SAME'}`;
+
+    if (
+      !options?.force &&
+      this.activeSearchKey === searchKey &&
+      (this.state.status === 'loading' ||
+        (this.state.status === 'ready' &&
+          this.state.lastUpdatedAt !== null &&
+          Date.now() - this.state.lastUpdatedAt < CITY_SEARCH_REUSE_TTL_MS))
+    ) {
+      return;
+    }
+
+    this.activeSearchKey = searchKey;
+    const token = ++this.activeLoadToken;
 
     this.emit({
       status: 'loading',
+      cityId: city.id,
+      cityQuery: city.name,
       pickupDate,
       returnDate,
       rentalDays,
       error: null,
       loadedPages: 0,
       totalPages: 0,
+      loadedStations: 0,
+      totalStations: 0,
+      ...(cityChanged
+        ? {
+            station: null,
+            returnStation: null,
+            stations: [],
+            offersByVehicleId: {},
+            stationOffersByVehicleId: {},
+            estimatedPricesByVehicleId: {},
+            allOffers: [],
+            totalOffers: 0,
+            offerMatrixId: null,
+          }
+        : {}),
     });
 
     try {
@@ -566,187 +794,282 @@ class SixtMcpFleetStore {
       if (token !== this.activeLoadToken) return;
       this.emit({ source: transport, liveError: lastLiveError });
 
-      // 1. Discover the city's branches via SuggestLocations
-      const city = options?.city ?? getCity(this.state.cityId) ?? getDefaultCity();
-      const cityChanged = city.id !== this.state.cityId;
+      // 1. Discover the city's SIXT pickup branches via SuggestLocations
       const discovered = await loadCityStations(city);
       if (token !== this.activeLoadToken) return;
-      this.emit({ cityId: city.id, cityQuery: city.name });
 
       const stationMap = new Map<string, McpStation>(discovered.map((st) => [st.locationId, st]));
-      const stations = [...discovered];
-      const preferredId = city.fallbackStations[0]?.locationId ?? PREFERRED_MUNICH_BRANCH_ID;
-      // a station picked in another city does not carry over
-      const requestedId = options?.locationId ?? (cityChanged ? undefined : this.state.station?.locationId) ?? preferredId;
+      const allCityStations = [...discovered];
       if (options?.station && !stationMap.has(options.station.locationId)) {
-        stations.push(options.station);
+        allCityStations.unshift(options.station);
+        stationMap.set(options.station.locationId, options.station);
       }
-      const returnStation =
-        options && 'returnStation' in options ? options.returnStation ?? null : cityChanged ? null : this.state.returnStation;
-      const chosenStation =
-        stations.find((s) => s.locationId === requestedId) ||
-        stations.find((s) => s.locationId === preferredId) ||
-        stations[0] ||
-        city.fallbackStations[0] || {
+
+      const orderedCityStations = selectCityTargetStations(allCityStations, city);
+      const primaryStation =
+        (explicitStationId ? stationMap.get(explicitStationId) : undefined) ??
+        orderedCityStations[0] ??
+        city.fallbackStations[0] ?? {
           locationId: PREFERRED_MUNICH_BRANCH_ID,
           title: 'Munich Airport',
           type: 'airport',
         };
 
-      if (!stations.some((s) => s.locationId === chosenStation.locationId)) {
-        stations.unshift(chosenStation);
+      // In offline snapshot mode every SelectLocation returns the same Munich Airport snapshot,
+      // so scanning 1 station avoids duplicating identical offers.
+      let targetStations: McpStation[];
+      if (explicitStationId) {
+        targetStations = [primaryStation];
+      } else if (transport === 'snapshot') {
+        targetStations = [primaryStation];
+      } else {
+        targetStations = orderedCityStations;
       }
 
-      // 2. Select pickup & return location
-      const [pickupSel, returnSel] = await Promise.all([
-        callMcpTool<SelectLocationResponse>('SelectLocation', {
-          location_id: chosenStation.locationId,
-          location_purpose: 1,
-          vehicle_type: 1,
-          language: 'en',
-        }),
-        callMcpTool<SelectLocationResponse>('SelectLocation', {
-          location_id: returnStation?.locationId ?? chosenStation.locationId,
-          location_purpose: 2,
-          vehicle_type: 1,
-          language: 'en',
-        }),
-      ]);
-
-      if (token !== this.activeLoadToken) return;
-
-      const enrichedStation: McpStation = {
-        ...chosenStation,
-        title: cleanStationTitle(pickupSel.title || chosenStation.title),
-        formattedAddress: pickupSel.formatted_address,
-      };
-      const updatedStations = stations.map((s) =>
-        s.locationId === enrichedStation.locationId ? enrichedStation : s
-      );
+      const enrichedById = new Map<string, McpStation>(allCityStations.map((s) => [s.locationId, s]));
+      if (!enrichedById.has(primaryStation.locationId)) {
+        enrichedById.set(primaryStation.locationId, primaryStation);
+      }
 
       this.emit({
-        station: enrichedStation,
-        stations: updatedStations,
-        returnStation: returnStation
-          ? {
-              ...stationMap.get(returnStation.locationId),
-              ...returnStation,
-              title: cleanStationTitle(returnSel.title || returnStation.title),
-              formattedAddress: returnSel.formatted_address || returnStation.formattedAddress,
-            }
-          : null,
+        cityId: city.id,
+        cityQuery: city.name,
+        station: primaryStation,
+        stations: Array.from(enrichedById.values()),
+        returnStation,
+        totalStations: targetStations.length,
+        loadedStations: 0,
       });
 
-      // 3. Fetch Page 1 of GetOffers (omit page on initial call)
-      const page1 = await callMcpTool<GetOffersResponse>('GetOffers', {
-        pickup_location_selection_id: pickupSel.location_selection_id,
-        return_location_selection_id: returnSel.location_selection_id,
-        pickup_date: pickupDate,
-        return_date: returnDate,
-        pickup_time: '10:00',
-        return_time: '10:00',
-        language: 'en',
-      });
+      // 2. Scan all target pickup points in the city with bounded concurrency
+      const collectedTagged: TaggedMcpOffer[] = [];
+      let totalOffersReported = 0;
+      let totalPagesDiscovered = 0;
+      let loadedPagesCount = 0;
+      let completedStations = 0;
+      let succeededStations = 0;
+      let firstOfferMatrixId: string | null = null;
+      let enrichedReturnStation: McpStation | null = returnStation;
+      let lastStationError: unknown = null;
 
-      if (token !== this.activeLoadToken) return;
-
-      const offerMatrixId = page1.offer_matrix_id;
-      const totalPages = Math.max(1, page1.total_pages ?? 1);
-      const totalOffers = page1.total_offers ?? page1.offers?.length ?? 0;
-      const collected: McpRawOffer[] = [...(page1.offers ?? [])];
-
-      const offerMeta = {
-        offerMatrixId,
-        pickupLocation: page1.pickup_location || enrichedStation.title,
-        returnLocation: page1.return_location || returnStation?.title || enrichedStation.title,
-        pickupDateTime: page1.pickup_date_time || `${pickupDate} 10:00`,
-        returnDateTime: page1.return_date_time || `${returnDate} 10:00`,
-        rentalDays,
-      };
-
-      const publishProgress = (loadedPages: number, done: boolean) => {
+      const publishProgress = (done: boolean) => {
+        if (token !== this.activeLoadToken) return;
         const mapped: Record<string, McpVehicleOffer> = {};
+        const byStation: Record<string, McpVehicleOffer[]> = {};
+
         for (const vehicle of VEHICLE_REGISTRY) {
-          const match = matchOfferForVehicle(vehicle, collected, offerMeta);
+          const match = matchCityOffersForVehicle(vehicle, collectedTagged);
           if (match) {
-            mapped[vehicle.id] = match;
+            mapped[vehicle.id] = match.best;
+            byStation[vehicle.id] = match.stationOffers;
           }
         }
-        const estimated = estimateMissingVehiclePrices(VEHICLE_REGISTRY, mapped, collected, {
-          pickupLocation: offerMeta.pickupLocation,
-          returnLocation: offerMeta.returnLocation,
-          rentalDays: offerMeta.rentalDays,
+
+        const rawOffers = collectedTagged.map((t) => t.raw);
+        const resolvedPrimary = enrichedById.get(primaryStation.locationId) ?? primaryStation;
+        const estimated = estimateMissingVehiclePrices(VEHICLE_REGISTRY, mapped, rawOffers, {
+          pickupLocation: resolvedPrimary.title,
+          returnLocation: enrichedReturnStation?.title ?? resolvedPrimary.title,
+          rentalDays,
         });
+
         this.emit({
           status: done ? 'ready' : 'loading',
-          offerMatrixId,
-          totalOffers,
-          loadedPages,
-          totalPages,
+          station: resolvedPrimary,
+          stations: Array.from(enrichedById.values()),
+          returnStation: enrichedReturnStation,
+          offerMatrixId: firstOfferMatrixId,
+          totalOffers: Math.max(totalOffersReported, rawOffers.length),
+          loadedPages: loadedPagesCount,
+          totalPages: Math.max(loadedPagesCount, totalPagesDiscovered),
+          loadedStations: completedStations,
+          totalStations: targetStations.length,
           offersByVehicleId: mapped,
+          stationOffersByVehicleId: byStation,
           estimatedPricesByVehicleId: estimated,
-          allOffers: [...collected],
+          allOffers: rawOffers,
           lastUpdatedAt: Date.now(),
         });
       };
 
-      publishProgress(1, totalPages === 1);
+      const scanStation = async (station: McpStation): Promise<void> => {
+        if (token !== this.activeLoadToken) return;
+        try {
+          const returnLocId = returnStation?.locationId ?? station.locationId;
+          const [pickupSel, returnSel] = await Promise.all([
+            callMcpTool<SelectLocationResponse>('SelectLocation', {
+              location_id: station.locationId,
+              location_purpose: 1,
+              vehicle_type: 1,
+              language: 'en',
+            }),
+            callMcpTool<SelectLocationResponse>('SelectLocation', {
+              location_id: returnLocId,
+              location_purpose: 2,
+              vehicle_type: 1,
+              language: 'en',
+            }),
+          ]);
 
-      // 4. Stream remaining pages in parallel batches (with 1 automatic retry for transient errors)
-      if (totalPages > 1) {
-        const batchSize = 3;
-        let loadedPages = 1;
-        const fetchOfferPage = async (page: number): Promise<GetOffersResponse> => {
-          const pageArgs = {
+          if (token !== this.activeLoadToken) return;
+
+          const enrichedPickup: McpStation = {
+            ...station,
+            title: cleanStationTitle(pickupSel.title || station.title),
+            formattedAddress: pickupSel.formatted_address || station.formattedAddress,
+          };
+          enrichedById.set(enrichedPickup.locationId, enrichedPickup);
+
+          const resolvedReturn: McpStation = returnStation
+            ? {
+                ...enrichedById.get(returnStation.locationId),
+                ...returnStation,
+                title: cleanStationTitle(returnSel.title || returnStation.title),
+                formattedAddress: returnSel.formatted_address || returnStation.formattedAddress,
+              }
+            : enrichedPickup;
+          if (returnStation) {
+            enrichedReturnStation = resolvedReturn;
+          }
+
+          const page1 = await callMcpTool<GetOffersResponse>('GetOffers', {
             pickup_location_selection_id: pickupSel.location_selection_id,
             return_location_selection_id: returnSel.location_selection_id,
             pickup_date: pickupDate,
             return_date: returnDate,
             pickup_time: '10:00',
             return_time: '10:00',
-            offer_matrix_id: offerMatrixId,
-            page,
             language: 'en',
+          });
+
+          if (token !== this.activeLoadToken) return;
+
+          const offerMatrixId = page1.offer_matrix_id;
+          if (!firstOfferMatrixId && offerMatrixId) firstOfferMatrixId = offerMatrixId;
+          const stationPages = Math.max(1, page1.total_pages ?? 1);
+          const stationTotal = page1.total_offers ?? page1.offers?.length ?? 0;
+
+          totalPagesDiscovered += stationPages;
+          totalOffersReported += stationTotal;
+          loadedPagesCount += 1;
+          succeededStations += 1;
+
+          const offerMeta: OfferMeta = {
+            offerMatrixId,
+            pickupStationId: enrichedPickup.locationId,
+            pickupLocation: cleanStationTitle(page1.pickup_location || enrichedPickup.title),
+            pickupAddress: enrichedPickup.formattedAddress,
+            pickupHours: enrichedPickup.openingHoursSummary,
+            returnStationId: resolvedReturn.locationId,
+            returnLocation: cleanStationTitle(page1.return_location || resolvedReturn.title),
+            returnAddress: resolvedReturn.formattedAddress,
+            returnHours: resolvedReturn.openingHoursSummary,
+            pickupDateTime: page1.pickup_date_time || `${pickupDate} 10:00`,
+            returnDateTime: page1.return_date_time || `${returnDate} 10:00`,
+            rentalDays,
           };
-          try {
-            return await callMcpTool<GetOffersResponse>('GetOffers', pageArgs);
-          } catch {
-            await new Promise((r) => setTimeout(r, 250));
-            return await callMcpTool<GetOffersResponse>('GetOffers', pageArgs);
-          }
-        };
 
-        for (let start = 2; start <= totalPages; start += batchSize) {
-          if (token !== this.activeLoadToken) return;
-          const pageNums: number[] = [];
-          for (let p = start; p < start + batchSize && p <= totalPages; p++) {
-            pageNums.push(p);
+          for (const raw of page1.offers ?? []) {
+            collectedTagged.push({ raw, meta: offerMeta });
           }
 
-          const batchResults = await Promise.allSettled(pageNums.map((page) => fetchOfferPage(page)));
+          publishProgress(false);
 
-          if (token !== this.activeLoadToken) return;
+          if (stationPages > 1) {
+            const fetchOfferPage = async (page: number): Promise<GetOffersResponse> => {
+              const pageArgs = {
+                pickup_location_selection_id: pickupSel.location_selection_id,
+                return_location_selection_id: returnSel.location_selection_id,
+                pickup_date: pickupDate,
+                return_date: returnDate,
+                pickup_time: '10:00',
+                return_time: '10:00',
+                offer_matrix_id: offerMatrixId,
+                page,
+                language: 'en',
+              };
+              try {
+                return await callMcpTool<GetOffersResponse>('GetOffers', pageArgs);
+              } catch {
+                await new Promise((r) => setTimeout(r, 250));
+                return await callMcpTool<GetOffersResponse>('GetOffers', pageArgs);
+              }
+            };
 
-          for (const res of batchResults) {
-            if (res.status === 'fulfilled' && Array.isArray(res.value.offers)) {
-              collected.push(...res.value.offers);
+            for (let start = 2; start <= stationPages; start += PAGE_BATCH_SIZE) {
+              if (token !== this.activeLoadToken) return;
+              const pageNums: number[] = [];
+              for (let p = start; p < start + PAGE_BATCH_SIZE && p <= stationPages; p++) {
+                pageNums.push(p);
+              }
+
+              const batchResults = await Promise.allSettled(
+                pageNums.map((page) => fetchOfferPage(page))
+              );
+              if (token !== this.activeLoadToken) return;
+
+              for (const res of batchResults) {
+                if (res.status === 'fulfilled' && Array.isArray(res.value.offers)) {
+                  for (const raw of res.value.offers) {
+                    collectedTagged.push({ raw, meta: offerMeta });
+                  }
+                }
+              }
+              loadedPagesCount += pageNums.length;
+              publishProgress(false);
             }
           }
-          loadedPages = Math.min(totalPages, loadedPages + pageNums.length);
-          publishProgress(loadedPages, loadedPages >= totalPages);
+        } catch (stationErr) {
+          lastStationError = stationErr;
+          console.warn(
+            `[SixtMcpFleetStore] Skipping pickup point ${station.title} (${station.locationId}):`,
+            stationErr
+          );
+        } finally {
+          if (token === this.activeLoadToken) {
+            completedStations += 1;
+            publishProgress(false);
+          }
         }
+      };
+
+      // Worker pool across all city pickup points
+      let nextIdx = 0;
+      const workerCount = Math.min(STATION_CONCURRENCY, targetStations.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextIdx < targetStations.length) {
+            if (token !== this.activeLoadToken) return;
+            const current = targetStations[nextIdx++];
+            await scanStation(current);
+          }
+        })
+      );
+
+      if (token !== this.activeLoadToken) return;
+
+      if (succeededStations === 0) {
+        throw lastStationError ?? new Error(`No open SIXT pickup points found in ${city.name}`);
       }
+
+      publishProgress(true);
     } catch (err) {
       if (token !== this.activeLoadToken) return;
+      this.activeSearchKey = null;
       console.warn('[SixtMcpFleetStore] Failed to fetch live offers:', err);
       const fallbackEstimated = estimateMissingVehiclePrices(VEHICLE_REGISTRY, {}, [], {
-        pickupLocation: this.state.station?.title ?? 'Munich Airport',
-        returnLocation: this.state.returnStation?.title ?? this.state.station?.title ?? 'Munich Airport',
+        pickupLocation: this.state.station?.title ?? city.fallbackStations[0]?.title ?? 'Munich Airport',
+        returnLocation:
+          this.state.returnStation?.title ??
+          this.state.station?.title ??
+          city.fallbackStations[0]?.title ??
+          'Munich Airport',
         rentalDays,
       });
       this.emit({
         status: 'error',
         offersByVehicleId: {},
+        stationOffersByVehicleId: {},
         estimatedPricesByVehicleId: fallbackEstimated,
         allOffers: [],
         error: err instanceof Error ? err.message : 'Could not connect to SIXT booking service',

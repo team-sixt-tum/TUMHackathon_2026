@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getSelectedMapId, switchMap } from './world/GameMap';
 import { BookingCameraAngle } from './booking/BookingShowroomScene';
+import { CITIES, getDefaultCity } from './config/cities';
 import {
   isOnlyMcpAvailableModelsEnabled,
   setOnlyMcpAvailableModels,
@@ -115,10 +116,20 @@ export const App: React.FC = () => {
     mode: 'repair' | 'nextTime' | 'checkpoint';
   } | null>(null);
 
-  // Load live Sixt Munich MCP offers in background right on startup
+  // Load live city-wide SIXT MCP offers in background right on startup (matching pending city switch or active map)
   useEffect(() => {
     const unsubscribe = sixtMcpStore.subscribe(setMcpFleet);
-    void sixtMcpStore.ensureMunichLoaded();
+    const pending = takePendingTrip();
+    if (pending) {
+      void sixtMcpStore.loadMunichOffers({
+        city: pending.city,
+        pickupDate: pending.pickupDate,
+        returnDate: pending.returnDate,
+      });
+    } else {
+      const mapCity = CITIES.find((c) => c.mapId === getSelectedMapId()) ?? getDefaultCity();
+      void sixtMcpStore.ensureMunichLoaded(mapCity);
+    }
     return unsubscribe;
   }, []);
 
@@ -342,15 +353,11 @@ export const App: React.FC = () => {
       return;
     }
     if (trip) {
-      // The trip is the picked city's: its stations and prices. Its playable map plugs in here
-      // once it exists (trip.city.mapId); until then every city is driven in the default world.
+      // Load live offers across all SIXT pickup points in the chosen city and pick the best price per car.
       void sixtMcpStore.loadMunichOffers({
         city: trip.city,
         pickupDate: trip.pickupDate,
         returnDate: trip.returnDate,
-        locationId: trip.locationId,
-        station: trip.station,
-        returnStation: trip.returnStation,
       });
     }
     engineRef.current?.stopIntroCutscene();

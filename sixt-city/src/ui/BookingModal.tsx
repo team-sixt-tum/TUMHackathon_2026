@@ -140,7 +140,25 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onConfirmed,
   onClose,
 }) => {
-  const mcpOffer = mcpFleet.offersByVehicleId[vehicle.id] ?? null;
+  const defaultBestOffer = mcpFleet.offersByVehicleId[vehicle.id] ?? null;
+  const vehicleStationOffers = mcpFleet.stationOffersByVehicleId[vehicle.id] ?? [];
+
+  const [pickupDate, setPickupDate] = useState(mcpFleet.pickupDate);
+  const [returnDate, setReturnDate] = useState(mcpFleet.returnDate);
+  const [stationId, setStationId] = useState(
+    () => defaultBestOffer?.pickupStationId ?? mcpFleet.station?.locationId ?? 'BRANCH:11'
+  );
+
+  // Active live MCP offer for this vehicle: defaults to the cheapest pickup point across the city,
+  // or switches cleanly if the player selects another city pickup point where this vehicle is available.
+  const mcpOffer = useMemo(() => {
+    if (vehicleStationOffers.length > 0) {
+      const atSelected = vehicleStationOffers.find((o) => o.pickupStationId === stationId);
+      if (atSelected) return atSelected;
+    }
+    return defaultBestOffer;
+  }, [vehicleStationOffers, stationId, defaultBestOffer]);
+
   const estimatedPrice = !mcpOffer ? mcpFleet.estimatedPricesByVehicleId[vehicle.id] ?? null : null;
   const effectiveDailyPrice = estimatedPrice?.pricePerDay ?? vehicle.dailyPrice;
   const effectiveCurrency = estimatedPrice?.currency ?? 'EUR';
@@ -150,10 +168,6 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     () => STEP_TABS.find((t) => t.id === initialStep)?.angle ?? 'hero'
   );
   const [showMoreCatalog, setShowMoreCatalog] = useState(false);
-
-  const [pickupDate, setPickupDate] = useState(mcpFleet.pickupDate);
-  const [returnDate, setReturnDate] = useState(mcpFleet.returnDate);
-  const [stationId, setStationId] = useState(mcpFleet.station?.locationId ?? 'BRANCH:11');
 
   const [collectedItems, setCollectedItems] = useState<CollectedWorldItem[]>(() => {
     // the trunk shows what was collected on the road with the car being booked
@@ -210,12 +224,27 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     if (tab) setCameraAngle(tab.angle);
   };
 
-  // Sync local station selection once MCP stations arrive
+  // Keep selected pickup branch synced with this vehicle's best-price MCP pickup point (or city primary station)
   useEffect(() => {
-    if (mcpFleet.station?.locationId && !stationId) {
+    if (vehicleStationOffers.length > 0) {
+      if (!vehicleStationOffers.some((o) => o.pickupStationId === stationId)) {
+        setStationId(vehicleStationOffers[0].pickupStationId);
+      }
+      return;
+    }
+    if (defaultBestOffer?.pickupStationId) {
+      if (stationId !== defaultBestOffer.pickupStationId) {
+        setStationId(defaultBestOffer.pickupStationId);
+      }
+      return;
+    }
+    if (
+      mcpFleet.station?.locationId &&
+      (!stationId || !mcpFleet.stations.some((s) => s.locationId === stationId))
+    ) {
       setStationId(mcpFleet.station.locationId);
     }
-  }, [mcpFleet.station?.locationId, stationId]);
+  }, [vehicleStationOffers, defaultBestOffer?.pickupStationId, mcpFleet.station?.locationId, mcpFleet.stations, stationId]);
 
   // Load real CreateBooking draft from Sixt Munich MCP when offer changes
   useEffect(() => {
@@ -327,16 +356,24 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       });
   }, [draft?.bookingId]);
 
-  const handleRefreshSearch = (nextPickup: string, nextReturn: string, nextStationId: string) => {
+  const handleChangeDates = (nextPickup: string, nextReturn: string) => {
     setPickupDate(nextPickup);
     setReturnDate(nextReturn);
-    setStationId(nextStationId);
     setDraft(null);
+    // Rescan all pickup points in the chosen city for the updated rental dates so every car keeps its best price
     void sixtMcpStore.loadMunichOffers({
       pickupDate: nextPickup,
       returnDate: nextReturn,
-      locationId: nextStationId,
+      force: true,
     });
+  };
+
+  const handleSelectStation = (nextStationId: string) => {
+    setStationId(nextStationId);
+    // If we have a live offer at this station, the draft effect reloads cleanly for that branch's offer
+    if (vehicleStationOffers.some((o) => o.pickupStationId === nextStationId)) {
+      setDraft(null);
+    }
   };
 
   const handleSelectMileage = async (planNumber: string) => {
@@ -559,19 +596,32 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const selectedProtection = draft?.packages.find((p) => p.is_selected) ?? draft?.packages[0];
   const selectedMileage = draft?.mileagePlans.find((m) => m.is_selected) ?? draft?.mileagePlans[0];
 
-  // Pickup / return stops: the summary and the contract page show both ends of the trip in full
-  const returnStation = mcpFleet.returnStation ?? mcpFleet.station;
+  // Pickup / return stops: always reflect the exact pickup point of the chosen vehicle's offer (or selected city branch)
+  const stationById = useMemo(
+    () => new Map(mcpFleet.stations.map((s) => [s.locationId, s])),
+    [mcpFleet.stations]
+  );
+  const activePickupStation =
+    (mcpOffer?.pickupStationId ? stationById.get(mcpOffer.pickupStationId) : undefined) ??
+    (stationId ? stationById.get(stationId) : undefined) ??
+    mcpFleet.station;
+  const activeReturnStation = mcpFleet.returnStation ?? activePickupStation;
+
   const stopDetails = {
-    pickupAddress: mcpFleet.station?.formattedAddress,
-    returnAddress: returnStation?.formattedAddress,
-    pickupHours: mcpFleet.station?.openingHoursSummary,
-    returnHours: returnStation?.openingHoursSummary,
+    pickupAddress: mcpOffer?.pickupAddress || activePickupStation?.formattedAddress,
+    returnAddress: mcpOffer?.returnAddress || activeReturnStation?.formattedAddress,
+    pickupHours: mcpOffer?.pickupHours || activePickupStation?.openingHoursSummary,
+    returnHours: mcpOffer?.returnHours || activeReturnStation?.openingHoursSummary,
     isOneWay: Boolean(
-      mcpFleet.returnStation && mcpFleet.returnStation.locationId !== mcpFleet.station?.locationId
+      mcpFleet.returnStation &&
+        activePickupStation &&
+        mcpFleet.returnStation.locationId !== activePickupStation.locationId
     ),
   };
-  const contractPickupName = mcpOffer?.pickupLocation || mcpFleet.station?.title || 'Munich Airport';
-  const contractReturnName = mcpOffer?.returnLocation || returnStation?.title || contractPickupName;
+  const contractPickupName =
+    mcpOffer?.pickupLocation || activePickupStation?.title || mcpFleet.station?.title || 'Munich Airport';
+  const contractReturnName =
+    mcpOffer?.returnLocation || activeReturnStation?.title || contractPickupName;
   const contractPickupAt = splitDateTime(mcpOffer?.pickupDateTime, pickupDate);
   const contractReturnAt = splitDateTime(mcpOffer?.returnDateTime, returnDate);
 
@@ -718,8 +768,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           vehicle,
           pickupDate,
           returnDate,
-          pickupLocation: mcpFleet.station?.title || 'Munich Airport',
-          returnLocation: returnStation?.title || mcpFleet.station?.title || 'Munich Airport',
+          pickupLocation: contractPickupName,
+          returnLocation: contractReturnName,
           selectedExtraIds: fallbackProtection === 'full' ? ['full-protection'] : [],
           driverName: `${firstName.trim()} ${lastName.trim()}`,
           driverEmail: driverEmail.trim(),
@@ -856,6 +906,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             <Briefcase size={12} /> {mcpOffer ? mcpOffer.bags : 3} BAGS
           </span>
           <span>{mcpOffer ? mcpOffer.transmission : vehicle.specs.transmission}</span>
+          <span>
+            <MapPin size={12} /> {contractPickupName}
+          </span>
           <span>
             <Calendar size={12} /> {formatShortDate(pickupDate)} – {formatShortDate(returnDate)}
           </span>
@@ -1163,21 +1216,34 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               {/* Trip Station & Dates */}
               <div className="deal-subhead" style={{ marginTop: 14 }}>
                 <MapPin size={13} color="#ff5f00" />
-                <span>PICKUP STATION &amp; DATES</span>
+                <span>PICKUP POINT &amp; DATES</span>
               </div>
               <div className="deal-trip-grid">
                 <label className="deal-field wide">
-                  <span>SIXT BRANCH</span>
+                  <span>
+                    {vehicleStationOffers.length > 1
+                      ? `PICKUP POINT (${vehicleStationOffers.length} AVAILABLE · BEST PRICE SELECTED)`
+                      : 'PICKUP POINT'}
+                  </span>
                   <select
                     value={stationId}
-                    onChange={(e) => handleRefreshSearch(pickupDate, returnDate, e.target.value)}
+                    onChange={(e) => handleSelectStation(e.target.value)}
                   >
-                    {stationOptions.map((st) => (
-                      <option key={st.locationId} value={st.locationId}>
-                        {st.title}
-                        {st.formattedAddress ? ` — ${st.formattedAddress}` : ''}
-                      </option>
-                    ))}
+                    {vehicleStationOffers.length > 0
+                      ? vehicleStationOffers.map((offer, idx) => (
+                          <option key={offer.pickupStationId} value={offer.pickupStationId}>
+                            {offer.pickupLocation}
+                            {` — ${formatMcpPrice(offer.pricePerDay, offer.currency)}/day`}
+                            {idx === 0 && vehicleStationOffers.length > 1 ? ' (Best price)' : ''}
+                            {offer.pickupAddress ? ` · ${offer.pickupAddress}` : ''}
+                          </option>
+                        ))
+                      : stationOptions.map((st) => (
+                          <option key={st.locationId} value={st.locationId}>
+                            {st.title}
+                            {st.formattedAddress ? ` — ${st.formattedAddress}` : ''}
+                          </option>
+                        ))}
                   </select>
                 </label>
                 <label className="deal-field">
@@ -1188,7 +1254,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     onChange={(e) => {
                       const next = e.target.value;
                       const nextRet = next > returnDate ? next : returnDate;
-                      handleRefreshSearch(next, nextRet, stationId);
+                      handleChangeDates(next, nextRet);
                     }}
                   />
                 </label>
@@ -1198,7 +1264,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     type="date"
                     value={returnDate}
                     min={pickupDate}
-                    onChange={(e) => handleRefreshSearch(pickupDate, e.target.value, stationId)}
+                    onChange={(e) => handleChangeDates(pickupDate, e.target.value)}
                   />
                 </label>
               </div>
@@ -1218,11 +1284,15 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   <strong>{mcpOffer ? mcpOffer.title : vehicle.displayName}</strong>
                 </div>
                 <div className="deal-manifest-row">
-                  <span>PICKUP</span>
+                  <span>PICKUP POINT</span>
                   <strong>
                     {contractPickupName}
+                    {stopDetails.pickupAddress && (
+                      <em className="deal-manifest-when">{stopDetails.pickupAddress}</em>
+                    )}
                     <em className="deal-manifest-when">
                       {formatShortDate(contractPickupAt.date)} · {contractPickupAt.time}
+                      {stopDetails.pickupHours ? ` · Open ${stopDetails.pickupHours}` : ''}
                     </em>
                   </strong>
                 </div>

@@ -2,14 +2,16 @@
  * Central feature flags for SIXT City.
  *
  * `ONLY_MCP_AVAILABLE_MODELS`:
- * - `true`:  Only vehicles from VEHICLE_REGISTRY that are actually available at the chosen
- *            station and rental dates according to the SIXT MCP server are shown in the car park.
- * - `false`: All 17 fleet vehicles are shown in the car park. Vehicles without an exact live
- *            MCP offer receive an estimated price dynamically computed from the station's live
+ * - `true`:  Only vehicles from VEHICLE_REGISTRY that are actually available at one or more
+ *            SIXT pickup points in the chosen city for the selected rental dates (according to
+ *            the SIXT MCP server) are shown in the car park — each at its best live MCP price.
+ * - `false`: All 17 fleet vehicles are shown in the car park. Vehicles available at any pickup
+ *            point in the city get their best live MCP offer; vehicles without an exact live
+ *            MCP offer receive an estimated price dynamically computed from the city's live
  *            MCP offers (currency, demand level, category peers, rental duration).
  *
  * Configuration precedence (highest first):
- *   1. Runtime override via `setOnlyMcpAvailableModels(...)` (e.g. F3 debug toggle or console)
+ *   1. Runtime override via `setOnlyMcpAvailableModels(...)` (e.g. Loading Screen Settings, F3 debug toggle, or console)
  *   2. URL query parameter: `?onlyMcpModels=true|false` (or `1|0`)
  *   3. Vite environment variable: `VITE_ONLY_MCP_AVAILABLE_MODELS=true|false` (in `.env`)
  *   4. Default constant `ONLY_MCP_AVAILABLE_MODELS_DEFAULT` below
