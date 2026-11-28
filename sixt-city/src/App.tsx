@@ -27,6 +27,7 @@ const INITIAL_HUD: HudSnapshot = {
   isSprinting: false,
   toast: null,
   fade: false,
+  wasted: false,
   audioMuted: false,
   radioOn: false,
   radioTrackIndex: 0,

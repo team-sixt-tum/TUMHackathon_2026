@@ -154,7 +154,8 @@ function buildDecals(visuals: BuiltVehicleVisuals): { geometry: THREE.BufferGeom
   for (const p of placements) {
     const parts: THREE.BufferGeometry[] = [];
     for (const t of targets) {
-      const g = new DecalGeometry(t, p.pos, p.rot, p.size);
+      // plain copy: DecalGeometry.clone() needs its source mesh, which crash damage cannot give it
+      const g = new THREE.BufferGeometry().copy(new DecalGeometry(t, p.pos, p.rot, p.size));
       if (g.getAttribute('position').count > 0) parts.push(g);
     }
     for (const g of parts) {

@@ -185,6 +185,17 @@ export const Hud: React.FC<HudProps> = ({
   return (
     <div className={`hud-root${finishing ? ' hud-finishing' : ''}`}>
       <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
+      {hud.wasted && (
+        <div className="wasted-overlay">
+          <div className="wasted-band">
+            <div className="wasted-title">wasted</div>
+          </div>
+          <div className="wasted-offer">
+            <span className="wasted-key">ENTER</span>
+            <span>Continue with <b>SIXT Insurance</b></span>
+          </div>
+        </div>
+      )}
       {hud.impactFlash > 0.02 && (
         <div
           className="impact-vignette"
