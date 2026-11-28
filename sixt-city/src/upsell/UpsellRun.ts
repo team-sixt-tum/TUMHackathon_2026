@@ -20,6 +20,8 @@ export interface UpsellRunPath {
    * arch) instead of under a free-standing arch. yaw: the gateway's local +Z points back down the run.
    */
   finishGate?: { x: number; z: number; yaw: number; depth: number; width: number; height: number };
+  /** display name of the finish gateway (Munich: Siegestor, Berlin: Brandenburger Tor) */
+  finishGateName?: string;
   /** side loops off the run (start and end on the run), -1 = left of the drive direction */
   branches?: Array<{ pts: number[]; side: -1 | 1 }>;
   /** distance from a point to the nearest car-road edge (negative = on the asphalt); keeps arch pylons off the road */
@@ -665,7 +667,7 @@ export class UpsellRun {
     this.buildArch(
       this.itemDriveEndS,
       'ITEM DRIVE END',
-      'GO TO THE FINISH LINE  •  SIEGESTOR AHEAD',
+      `GO TO THE FINISH LINE  •  ${(path.finishGateName ?? 'Siegestor').toUpperCase()} AHEAD`,
       physics,
       path.itemDriveEnd
         ? {

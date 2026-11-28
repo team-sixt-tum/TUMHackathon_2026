@@ -27,9 +27,11 @@ import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { restingRideHeight } from '../vehicles/rideHeight';
-import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
+import { GameMap, getSelectedMapId, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
+import { CITY_CONFIGS } from '../world/cities';
 import { cullHiddenInterior, CullResult, setInteriorCullingEnabled } from '../vehicles/InteriorCulling';
 import { MunichMap } from '../world/munich/MunichMap';
+import { MallorcaMap } from '../world/mallorca/MallorcaMap';
 import { InputManager } from './InputManager';
 import { COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE, makeCollisionGroups, PhysicsWorld } from './PhysicsWorld';
 import { RendererManager } from './RendererManager';
@@ -53,6 +55,9 @@ const CARA_CALL_SPEED_CAP_KMH = 25;
 const WASTED_TIME_SCALE = 0.5;
 const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
+/** What the finale needs of a donut area (a turnaround plaza, or open street) */
+type DonutPlazaLike = NonNullable<ReturnType<NonNullable<GameMap['getDonutPlaza']>>>;
+
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: HudListener;
@@ -60,7 +65,7 @@ export class GameEngine {
   private rendererManager!: RendererManager;
   private physics!: PhysicsWorld;
   private gameMap!: GameMap;
-  private readonly mapId: MapId = 'munich';
+  private readonly mapId: MapId = getSelectedMapId();
   private landmarkTimer = 0;
   private lastLandmark: string | null = null;
   private vehicleManager!: VehicleManager;
@@ -178,7 +183,9 @@ export class GameEngine {
 
   public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
     // Kick off independent network & WASM work immediately in parallel
-    const mapDataPromise = MunichMap.prefetchData();
+    const mallorca = this.mapId === 'mallorca';
+    const cityConfig = CITY_CONFIGS[this.mapId];
+    const mapDataPromise: Promise<any> = mallorca || !cityConfig ? MallorcaMap.prefetchData() : MunichMap.prefetchData(cityConfig);
     CharacterController.prefetchAssets();
 
     this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
@@ -219,7 +226,7 @@ export class GameEngine {
         finalizeFraction * 0.08;
       this.setLoadProgress(total, stage);
     };
-    updateProgress('Loading Munich map data');
+    updateProgress(mallorca ? 'Loading Palma airport map data' : `Loading ${cityConfig!.cityName} map data`);
 
     // Start building player character & animation retargeting right away (in parallel with map & fleet)
     this.character = new CharacterController(this.rendererManager.scene, this.physics);
@@ -242,15 +249,14 @@ export class GameEngine {
       updateProgress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
     }, 2);
 
-    this.gameMap = await MunichMap.load(
-      this.physics,
-      VEHICLE_REGISTRY.length,
-      (p, stage) => {
-        worldFraction = p;
-        updateProgress(stage);
-      },
-      mapDataPromise
-    );
+    const onWorldProgress = (p: number, stage: string) => {
+      worldFraction = p;
+      updateProgress(stage);
+    };
+    this.gameMap =
+      mallorca || !cityConfig
+        ? await MallorcaMap.load(this.physics, VEHICLE_REGISTRY.length, onWorldProgress, mapDataPromise)
+        : await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, onWorldProgress, mapDataPromise, cityConfig);
     if (this.disposed) return;
     this.rendererManager.scene.add(this.gameMap.group);
     setActiveMinimapSource(this.gameMap.minimap);
@@ -470,6 +476,13 @@ export class GameEngine {
     // Expose a clean read-only debug handle on window for testing & diagnostics
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
+      getMapInfo: () => ({
+        id: this.gameMap.id,
+        playerSpawn: this.gameMap.playerSpawn,
+        vehicleSpawns: this.gameMap.vehicleSpawns,
+        upsellRun: this.gameMap.upsellRun ?? null,
+        driveOffRoute: this.gameMap.getDriveOffRoute?.() ?? [],
+      }),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
       getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
       stickerWhyNot: () => this.stickerSystem?.debugWhyNot(this.rendererManager.camera) ?? [],
@@ -498,6 +511,12 @@ export class GameEngine {
       getIntroTraffic: () => this.introCutscene?.getTrafficInfo() ?? [],
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
+      /** on foot only: put the player down at (x, z) facing yaw (map inspection) */
+      placePlayer: (x: number, z: number, yaw = 0) => {
+        if (this.mode !== 'character') return;
+        this.character.placeAt(x, z, yaw);
+        this.cameraController.snapBehindCharacter(new THREE.Vector3(x, 0, z), yaw);
+      },
       bookAnotherCar: () => this.bookAnotherCar(),
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
@@ -512,6 +531,7 @@ export class GameEngine {
       },
       startFinishFinale: (id?: string) => this.debugStartFinishFinale(id),
       startDriveOff: (id: string) => this.startDriveOffCutscene(id),
+      groundHeightAt: (x: number, z: number, nearY = 0.5) => this.groundHeightAt(x, z, nearY),
       stepFinale: (seconds: number) => this.debugStepFinale(seconds),
       getCameraPose: () => {
         const c = this.rendererManager.camera;
@@ -1331,7 +1351,9 @@ export class GameEngine {
   /** Height of the driveable surface at a point: the first static geometry below nearY + 1 m */
   private groundHeightAt(x: number, z: number, nearY: number): number | null {
     const hit = this.physics.raycastWorld(this.groundRayOrigin.set(x, nearY + 1, z), GROUND_RAY_DOWN, 6);
-    return hit ? hit.point.y : null;
+    // a ray that starts inside solid geometry (a wall the car drove into) is no ground: taking it
+    // would lift the car one metre per frame up the wall
+    return hit && hit.distance > 0.02 ? hit.point.y : null;
   }
 
   /** Puts the car on the road just before the finish gate, facing through it. False: the map has no gate */
@@ -1372,7 +1394,15 @@ export class GameEngine {
 
     const axis = (d: number) => ({ x: fg.x + nx * d, z: fg.z + nz * d });
     // stop at most this far behind the gate: the road carries on, the map does not for long
-    const endD = Math.max(ahead + 14, Math.min(ahead + 45, 55));
+    let endD = Math.max(ahead + 14, Math.min(ahead + 45, 55));
+    // ... and short of any building across the road behind the gate (a border block ends the street)
+    const wallStart = axis(ahead);
+    const wall = this.physics.raycastWorld(
+      this.groundRayOrigin.set(wallStart.x, (this.groundHeightAt(wallStart.x, wallStart.z, 0.5) ?? 0) + 1.2, wallStart.z),
+      new THREE.Vector3(nx, 0, nz),
+      endD - ahead + 12
+    );
+    if (wall && wall.distance > 0.02) endD = Math.max(ahead + 10, Math.min(endD, ahead + wall.distance - 10));
     const joinD = ahead + Math.min(18, (endD - ahead) * 0.5);
     const p0 = { x: pos.x, z: pos.z };
     const c1 = { x: pos.x + fwd.x * 7, z: pos.z + fwd.z * 7 };
@@ -1408,6 +1438,51 @@ export class GameEngine {
     exit: { x: number; z: number }
   ): DonutCircle | null {
     const plaza = this.gameMap.getDonutPlaza?.(exit.x + dir.nx * 80, exit.z + dir.nz * 80, 220);
+    return (
+      (plaza ? this.fitFinishDonut(vehicle, route, dir, exit, plaza) : null) ??
+      // no turnaround plaza behind the gate (most cities): drift on open street instead
+      this.fitFinishDonut(vehicle, route, dir, exit, this.findOpenDonutSpace(exit, dir))
+    );
+  }
+
+  /**
+   * An island-less donut area on the street behind the gate: the nearest point on the gate axis
+   * with a clear disc round it (nothing solid within reach at car height, flat ground).
+   */
+  private findOpenDonutSpace(exit: { x: number; z: number }, dir: { nx: number; nz: number }): DonutPlazaLike | null {
+    const NEED = 17;
+    const dirV = new THREE.Vector3();
+    for (let d = 28; d <= 100; d += 4) {
+      const cx = exit.x + dir.nx * d;
+      const cz = exit.z + dir.nz * d;
+      const g0 = this.groundHeightAt(cx, cz, 0.5);
+      if (g0 === null || Math.abs(g0) > 0.4) continue;
+      let free = Infinity;
+      let flat = true;
+      for (let k = 0; k < 24 && flat; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        dirV.set(Math.cos(a), 0, Math.sin(a));
+        const hit = this.physics.raycastWorld(this.groundRayOrigin.set(cx, g0 + 1.2, cz), dirV, NEED + 4);
+        if (hit && hit.distance > 0.02) free = Math.min(free, hit.distance);
+        else if (hit) free = 0;
+        // the ground ring must be as level as the centre (no kerbs, steps, planters)
+        for (const r of [8, 14]) {
+          const g = this.groundHeightAt(cx + dirV.x * r, cz + dirV.z * r, g0 + 0.3);
+          if (g === null || Math.abs(g - g0) > 0.4) flat = false;
+        }
+      }
+      if (flat && free >= NEED) return { x: cx, z: cz, islandRadius: 0, clearRadius: Math.min(free, 15), obstacles: [] };
+    }
+    return null;
+  }
+
+  private fitFinishDonut(
+    vehicle: VehicleController,
+    route: Array<{ x: number; z: number }>,
+    dir: { nx: number; nz: number },
+    exit: { x: number; z: number },
+    plaza: DonutPlazaLike | null
+  ): DonutCircle | null {
     if (!plaza) return null;
 
     // Footprint of the car sliding at the donut's drift angle: how far its corners reach

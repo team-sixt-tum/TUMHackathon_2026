@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MAP_LABELS, MapId } from '../world/GameMap';
 import {
   Briefcase,
   Camera,

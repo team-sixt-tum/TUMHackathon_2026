@@ -1,3 +1,4 @@
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import * as THREE from 'three';
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
@@ -189,7 +190,7 @@ function drawNaviCanvas(
       ? 'FOLLOW ARROW'
       : phase === 'drive'
         ? 'FOLLOW ARROW'
-        : 'SIEGESTOR';
+        : MAP_LABELS[getSelectedMapId()].finishGate.toUpperCase();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.fillRect(128, 120, 116, 20);
   ctx.font = '600 11px Oswald, "Arial Narrow", sans-serif';

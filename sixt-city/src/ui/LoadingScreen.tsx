@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
+import { getSelectedMapId, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
@@ -25,7 +26,7 @@ const SLIDES: LoadingSlide[] = [
   {
     id: 'isar',
     image: '/loading/slide-04-isar.jpg',
-    lines: ['Von 0 auf Isar', 'in 4,2 Sekunden.'],
+    lines: [], // filled per city (its river or sea), see slideLines()
   },
   {
     id: 'odeonsplatz',
@@ -40,6 +41,26 @@ const SLIDES: LoadingSlide[] = [
 ];
 
 const SLIDE_DURATION_MS = 5600;
+
+/** The water of each city, for the "0 to ..." slide */
+const CITY_WATER: Record<MapId, string> = {
+  munich: 'Isar',
+  berlin: 'Spree',
+  paris: 'Seine',
+  barcelona: 'Mittelmeer',
+  rome: 'Tiber',
+  amsterdam: 'Amstel',
+  newyork: 'Hudson',
+  hamburg: 'Alster',
+  frankfurt: 'Main',
+  mallorca: 'Mittelmeer',
+};
+
+function slideLines(slide: LoadingSlide): string[] {
+  if (slide.id !== 'isar') return slide.lines;
+  const water = CITY_WATER[getSelectedMapId()] ?? 'Isar';
+  return [`Von 0 auf ${water}`, 'in 4,2 Sekunden.'];
+}
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, onStart }) => {
   const [slideState, setSlideState] = useState<{ active: number; prev: number | null }>({
@@ -111,7 +132,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
                 draggable={false}
               />
               <div className="gta-slide-slogan">
-                {slide.lines.map((line, li) => (
+                {slideLines(slide).map((line, li) => (
                   <span key={li} className="gta-slogan-line">
                     {line}
                   </span>

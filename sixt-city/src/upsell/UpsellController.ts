@@ -355,7 +355,15 @@ export class UpsellController {
     this.markers = m;
     this.remainingCount = rem.length;
     // Level 4: once past the Item Drive (and not currently back inside the Item Box) or all items collected, guide straight to the Siegestor finish line
-    if (!rem.length || (this.itemDriveCompleted && !this.inItemDrive)) {
+    // same phase logic as the car's dashboard navi (getDashboardNaviTarget) so both always agree
+    const fgate = this.map.upsellRun?.finishGate;
+    const finishPhase = (this.isAllItemsCollected() || (this.itemDriveCompleted && !this.inItemDrive)) && !!fgate;
+    if (!finishPhase && this.inItemDrive) {
+      const ep = this.run.itemDriveEndPlane;
+      this.route = loc.onRun && loc.s < this.run.endS ? this.run.pathBetween(loc.s, this.run.endS) : [x, z, ep.x, ep.z];
+      return;
+    }
+    if (finishPhase || !rem.length) {
       if (loc.onRun && loc.s < this.run.endS) {
         this.route = this.run.pathBetween(loc.s, this.run.endS);
       } else if (this.map.upsellRun?.finishGate) {

@@ -12,6 +12,8 @@ export interface MunichLandmarksResult {
   keepClearZones: Array<{ x: number; z: number; r: number }>;
   /** meshes moved by update() every frame (their matrices must stay live) */
   animated: Set<THREE.Object3D>;
+  /** called every frame with the camera position (e.g. distant skyline landmarks) */
+  onCamera?: (cameraPosition: THREE.Vector3) => void;
 }
 
 export interface MunichLandmarksOptions {
@@ -75,7 +77,7 @@ interface FountainParticleSystem {
   specs: FountainParticleSpec[];
 }
 
-interface AnimatedWater {
+export interface AnimatedWater {
   plumes: Array<{ mesh: THREE.Mesh; baseY: number; baseScaleY: number; phase: number; amp: number }>;
   veils: Array<{ mesh: THREE.Mesh; phase: number }>;
   rings: Array<{ mesh: THREE.Mesh; phase: number }>;
@@ -158,7 +160,7 @@ function createDropletTexture(): THREE.CanvasTexture {
 
 /* ================================================================ shared materials */
 
-function createMaterials() {
+export function createMaterials() {
   const limestone = new THREE.MeshStandardMaterial({ color: '#ddd2bc', roughness: 0.84, metalness: 0.02 });
   const limestoneTrim = new THREE.MeshStandardMaterial({ color: '#ebe3d2', roughness: 0.78, metalness: 0.02 });
   const limestoneDark = new THREE.MeshStandardMaterial({ color: '#bfb59e', roughness: 0.88, metalness: 0.02 });
@@ -268,9 +270,9 @@ function createMaterials() {
   };
 }
 
-type Materials = ReturnType<typeof createMaterials>;
+export type Materials = ReturnType<typeof createMaterials>;
 
-function castReceive<T extends THREE.Object3D>(obj: T, cast = true, receive = true): T {
+export function castReceive<T extends THREE.Object3D>(obj: T, cast = true, receive = true): T {
   obj.traverse((c) => {
     if (c instanceof THREE.Mesh) {
       c.castShadow = cast;
@@ -281,7 +283,7 @@ function castReceive<T extends THREE.Object3D>(obj: T, cast = true, receive = tr
 }
 
 /** Creates an extruded wall block with a semicircular arched opening cut out of the bottom */
-function createArchSpandrel(
+export function createArchSpandrel(
   width: number,
   totalHeight: number,
   archHalfW: number,
@@ -307,7 +309,7 @@ function createArchSpandrel(
 }
 
 /** Creates a projecting semicircular archivolt molding frame around an arch */
-function createArchivolt(
+export function createArchivolt(
   archHalfW: number,
   thickness: number,
   depth: number,
@@ -324,7 +326,7 @@ function createArchivolt(
 }
 
 /** Classical column with plinth, base torus, tapered shaft, and Corinthian-style capital */
-function createClassicalColumn(
+export function createClassicalColumn(
   height: number,
   radius: number,
   matShaft: THREE.Material,
@@ -359,7 +361,7 @@ function createClassicalColumn(
 }
 
 /** Sculpted classical standing statue silhouette (pedestal + robed figure) */
-function createStatueOnPedestal(
+export function createStatueOnPedestal(
   pedH: number,
   statueH: number,
   pedMat: THREE.Material,
@@ -405,7 +407,7 @@ function createStatueOnPedestal(
 }
 
 /** Sculpted Bavarian lion silhouette (for Feldherrnhalle stairs & Siegestor Quadriga) */
-function createLion(scale: number, material: THREE.Material, seated = false): THREE.Group {
+export function createLion(scale: number, material: THREE.Material, seated = false): THREE.Group {
   const g = new THREE.Group();
   if (seated) {
     // proud seated heraldic lion (Feldherrnhalle style)
@@ -704,7 +706,7 @@ function buildFeldherrnhalle(mats: Materials, physics: PhysicsWorld): THREE.Grou
 
 /* ================================================================ 2. Siegestor */
 
-function createInscriptionTexture(lines: string[], bg = '#dfd6c2'): THREE.CanvasTexture {
+export function createInscriptionTexture(lines: string[], bg = '#dfd6c2'): THREE.CanvasTexture {
   return canvasTexture(
     512,
     (ctx, s) => {
@@ -1117,7 +1119,7 @@ function buildLmuFountain(
 /* ================================================================ 4. Weitere Münchner Brunnen */
 
 /** Creates a 3D granite wall tracing an arbitrary OSM water polygon ring */
-function buildPolygonRim(ring: Ring, height: number, thickness: number, mat: THREE.Material): THREE.Group {
+export function buildPolygonRim(ring: Ring, height: number, thickness: number, mat: THREE.Material): THREE.Group {
   const g = new THREE.Group();
   const n = ring.length / 2;
   for (let i = 0; i < n; i++) {
@@ -1136,7 +1138,7 @@ function buildPolygonRim(ring: Ring, height: number, thickness: number, mat: THR
   return g;
 }
 
-function buildWaterSurfaceFromRing(ring: Ring, y: number, mat: THREE.Material): THREE.Mesh {
+export function buildWaterSurfaceFromRing(ring: Ring, y: number, mat: THREE.Material): THREE.Mesh {
   const shape = new THREE.Shape();
   shape.moveTo(ring[0], -ring[1]);
   for (let i = 2; i < ring.length; i += 2) shape.lineTo(ring[i], -ring[i + 1]);
@@ -1303,7 +1305,7 @@ function buildWittelsbacherFountain(
   return g;
 }
 
-function buildCompactPlazaFountain(
+export function buildCompactPlazaFountain(
   x: number,
   z: number,
   radius: number,
@@ -1988,7 +1990,7 @@ function createRoseWindowTex(): THREE.CanvasTexture {
 }
 
 /** Creates a triangular extruded gabled roof block */
-function createGabledRoof(width: number, ridgeH: number, length: number, mat: THREE.Material): THREE.Mesh {
+export function createGabledRoof(width: number, ridgeH: number, length: number, mat: THREE.Material): THREE.Mesh {
   const shape = new THREE.Shape();
   shape.moveTo(-width / 2, 0);
   shape.lineTo(width / 2, 0);
@@ -2834,7 +2836,7 @@ function buildTheatinerkirche(mats: Materials, physics: PhysicsWorld): THREE.Gro
 
 /* ================================================================ 8e. Bazargebäude am Odeonsplatz (Leo von Klenze) */
 
-function createWidePlaqueTex(text: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
+export function createWidePlaqueTex(text: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 64;
@@ -3094,7 +3096,7 @@ function buildBazarOdeonsplatz(mats: Materials, physics: PhysicsWorld): THREE.Gr
 
 /* ================================================================ 9. Munich U-Bahn "U", MVG "H" & Litfaßsäulen */
 
-function findSafeSpot(
+export function findSafeSpot(
   tx: number,
   tz: number,
   radius: number,
@@ -3381,6 +3383,69 @@ function buildMunichStreetIcons(
   return g;
 }
 
+/** Animates fountain plumes, veils, ripples, waterfall textures and spray particles */
+export function animateWater(anim: AnimatedWater, elapsedTime: number): void {
+    for (const st of anim.scrollTextures) {
+      st.tex.offset.y = (elapsedTime * st.speedY) % 1;
+      st.tex.offset.x = (elapsedTime * st.speedX) % 1;
+    }
+    for (const p of anim.plumes) {
+      const wave = 1 + Math.sin(elapsedTime * 5.2 + p.phase) * p.amp + Math.sin(elapsedTime * 8.7 + p.phase * 1.7) * (p.amp * 0.45);
+      p.mesh.scale.set(1 + (wave - 1) * 0.35, p.baseScaleY * wave, 1 + (wave - 1) * 0.35);
+    }
+    for (const v of anim.veils) {
+      const pulse = 1 + Math.sin(elapsedTime * 6.5 + v.phase) * 0.018;
+      v.mesh.scale.set(pulse, 1, pulse);
+      v.mesh.rotation.y = elapsedTime * 0.06;
+    }
+    for (const r of anim.rings) {
+      const s = 0.95 + Math.sin(elapsedTime * 4.8 + r.phase) * 0.07;
+      r.mesh.scale.set(s, s, 1);
+    }
+    // Live gravity-driven 3D fountain spray droplets
+    const G = 8.4;
+    for (const ps of anim.particles) {
+      const pos = ps.positions;
+      const specs = ps.specs;
+      for (let i = 0; i < specs.length; i++) {
+        const s = specs[i];
+        const cycle = (elapsedTime * s.speed + s.phase) % 1;
+        let r = 0;
+        let y = 0;
+        if (s.tier === 0) {
+          // Apex bubbling geyser erupting out of mushroom crown
+          const t = cycle * 0.72;
+          r = 0.12 + s.outVel * t;
+          y = 6.95 + s.upVel * t - 0.5 * G * t * t;
+          if (y < 6.42) y = 6.42;
+        } else if (s.tier === 1) {
+          // Upper waterfall droplets pouring from mushroom rim into wide lower bowl
+          const t = cycle * 0.74;
+          r = 1.5 + s.radialJitter + s.outVel * t;
+          y = 6.32 + s.upVel * t - 0.5 * G * t * t;
+          if (y < 4.14) y = 4.14;
+        } else if (s.tier === 2) {
+          // Lower waterfall heavy droplets cascading from wide saucer bowl into granite basin
+          const t = cycle * 0.86;
+          r = 3.04 + s.radialJitter + s.outVel * t;
+          y = 4.14 + s.upVel * t - 0.5 * G * t * t;
+          if (y < 1.18) y = 1.18;
+        } else {
+          // Rebounding splash mist bouncing off the main granite basin water surface
+          const t = cycle * 0.45;
+          r = 3.55 + s.radialJitter * 2.2 + s.outVel * t;
+          y = 1.2 + s.upVel * t - 0.5 * G * t * t;
+          if (y < 1.2) y = 1.2;
+        }
+        const a = s.angle + cycle * 0.08;
+        pos[i * 3] = Math.cos(a) * r;
+        pos[i * 3 + 1] = y;
+        pos[i * 3 + 2] = Math.sin(a) * r;
+      }
+      ps.attr.needsUpdate = true;
+    }
+}
+
 /* ================================================================ main entry */
 
 export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandmarksResult {
@@ -3472,67 +3537,7 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
   // 10. Iconic Munich U-Bahn "U", MVG "H" Haltestellen, & Litfaßsäulen
   group.add(buildMunichStreetIcons(mats, opts));
 
-  const update = (elapsedTime: number) => {
-    for (const st of anim.scrollTextures) {
-      st.tex.offset.y = (elapsedTime * st.speedY) % 1;
-      st.tex.offset.x = (elapsedTime * st.speedX) % 1;
-    }
-    for (const p of anim.plumes) {
-      const wave = 1 + Math.sin(elapsedTime * 5.2 + p.phase) * p.amp + Math.sin(elapsedTime * 8.7 + p.phase * 1.7) * (p.amp * 0.45);
-      p.mesh.scale.set(1 + (wave - 1) * 0.35, p.baseScaleY * wave, 1 + (wave - 1) * 0.35);
-    }
-    for (const v of anim.veils) {
-      const pulse = 1 + Math.sin(elapsedTime * 6.5 + v.phase) * 0.018;
-      v.mesh.scale.set(pulse, 1, pulse);
-      v.mesh.rotation.y = elapsedTime * 0.06;
-    }
-    for (const r of anim.rings) {
-      const s = 0.95 + Math.sin(elapsedTime * 4.8 + r.phase) * 0.07;
-      r.mesh.scale.set(s, s, 1);
-    }
-    // Live gravity-driven 3D fountain spray droplets
-    const G = 8.4;
-    for (const ps of anim.particles) {
-      const pos = ps.positions;
-      const specs = ps.specs;
-      for (let i = 0; i < specs.length; i++) {
-        const s = specs[i];
-        const cycle = (elapsedTime * s.speed + s.phase) % 1;
-        let r = 0;
-        let y = 0;
-        if (s.tier === 0) {
-          // Apex bubbling geyser erupting out of mushroom crown
-          const t = cycle * 0.72;
-          r = 0.12 + s.outVel * t;
-          y = 6.95 + s.upVel * t - 0.5 * G * t * t;
-          if (y < 6.42) y = 6.42;
-        } else if (s.tier === 1) {
-          // Upper waterfall droplets pouring from mushroom rim into wide lower bowl
-          const t = cycle * 0.74;
-          r = 1.5 + s.radialJitter + s.outVel * t;
-          y = 6.32 + s.upVel * t - 0.5 * G * t * t;
-          if (y < 4.14) y = 4.14;
-        } else if (s.tier === 2) {
-          // Lower waterfall heavy droplets cascading from wide saucer bowl into granite basin
-          const t = cycle * 0.86;
-          r = 3.04 + s.radialJitter + s.outVel * t;
-          y = 4.14 + s.upVel * t - 0.5 * G * t * t;
-          if (y < 1.18) y = 1.18;
-        } else {
-          // Rebounding splash mist bouncing off the main granite basin water surface
-          const t = cycle * 0.45;
-          r = 3.55 + s.radialJitter * 2.2 + s.outVel * t;
-          y = 1.2 + s.upVel * t - 0.5 * G * t * t;
-          if (y < 1.2) y = 1.2;
-        }
-        const a = s.angle + cycle * 0.08;
-        pos[i * 3] = Math.cos(a) * r;
-        pos[i * 3 + 1] = y;
-        pos[i * 3 + 2] = Math.sin(a) * r;
-      }
-      ps.attr.needsUpdate = true;
-    }
-  };
+  const update = (elapsedTime: number) => animateWater(anim, elapsedTime);
 
   const landmarks = [
     { n: 'Feldherrnhalle · Odeonsplatz', x: -255.1, z: -75.3 },

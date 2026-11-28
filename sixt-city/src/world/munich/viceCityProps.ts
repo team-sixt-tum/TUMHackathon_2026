@@ -155,8 +155,10 @@ export function collectBoulevardPalms(
   roads: MunichRoad[],
   play: Box,
   isFree: (x: number, z: number, r: number) => boolean,
-  onCarriageway: (x: number, z: number) => boolean
+  onCarriageway: (x: number, z: number) => boolean,
+  extraBoulevards: Iterable<string> = []
 ): Array<[number, number]> {
+  const boulevards = new Set([...PALM_BOULEVARDS, ...extraBoulevards]);
   const pts: Array<[number, number]> = [];
   const CELL = 12;
   const placed = new Map<number, Array<[number, number]>>();
@@ -182,7 +184,7 @@ export function collectBoulevardPalms(
 
   for (const r of roads) {
     if (r.c !== 2 || r.w < 8.5) continue;
-    const isStar = Boolean(r.n && PALM_BOULEVARDS.has(r.n));
+    const isStar = Boolean(r.n && boulevards.has(r.n));
     if (!isStar) continue;
     const spacing = 24;
     const curbOff = r.w / 2 + 1.55;
@@ -448,6 +450,61 @@ function neonSignTexture(
 }
 
 let sharedArchBannerTex: THREE.CanvasTexture | null = null;
+/** Welcome banner text of a city's arches: chunky white block word + neon script (e.g. BERLIN / Spree City) */
+export interface CityArchBanner {
+  block: string;
+  script: string;
+  /** colour of the thin bands along the top and bottom edge */
+  band?: string;
+}
+
+const cityBannerTex = new Map<string, THREE.CanvasTexture>();
+
+function cityArchBannerTexture(b: CityArchBanner): THREE.CanvasTexture {
+  const key = `${b.block}|${b.script}|${b.band ?? ''}`;
+  const cached = cityBannerTex.get(key);
+  if (cached) return cached;
+  const blockSize = b.block.length > 7 ? Math.round(150 * (7 / b.block.length)) : 150;
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const draw = () => {
+    const g = ctx.createLinearGradient(0, 0, 1024, 256);
+    g.addColorStop(0, '#09142e');
+    g.addColorStop(0.55, '#160d34');
+    g.addColorStop(1, '#2b0c3e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1024, 256);
+    if (b.band) {
+      ctx.fillStyle = b.band;
+      ctx.fillRect(8, 8, 1008, 12);
+      ctx.fillRect(8, 236, 1008, 12);
+    }
+    ctx.strokeStyle = '#2ef2ff';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 1008, 240);
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${blockSize}px Anton, Impact, "Arial Black", sans-serif`;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = '#09060e';
+    ctx.strokeText(b.block, 36, 132);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(b.block, 36, 132);
+    ctx.restore();
+    drawWeissCityScript(ctx, b.script, 720, 126, b.script.length > 11 ? 120 : 150, true);
+  };
+  draw();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  refreshTextureOnFontReady(`400 150px ${VICE_SCRIPT_FAMILY}`, draw, tex);
+  cityBannerTex.set(key, tex);
+  return tex;
+}
 
 function archBannerTexture(): THREE.CanvasTexture {
   if (sharedArchBannerTex) return sharedArchBannerTex;
@@ -598,6 +655,114 @@ export function createBavarianFlagpole(
   return g;
 }
 
+/** Draws the Berlin coat-of-arms bear (rampant, facing left, red tongue & claws) centred at (cx, cy) */
+export function drawBerlinBear(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const k = size / 100;
+  ctx.scale(k, k);
+  ctx.fillStyle = '#111111';
+  ctx.beginPath();
+  // body leaning into the rampant pose
+  ctx.ellipse(4, 8, 22, 34, 0.18, 0, Math.PI * 2);
+  ctx.fill();
+  // head with snout towards the hoist (left)
+  ctx.beginPath();
+  ctx.ellipse(-12, -32, 15, 12, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(-27, -28, 9, 6, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+  // ears
+  ctx.beginPath();
+  ctx.arc(-6, -43, 5, 0, Math.PI * 2);
+  ctx.fill();
+  // raised fore paws
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(-6, -12);
+  ctx.lineTo(-30, -6);
+  ctx.moveTo(-4, 2);
+  ctx.lineTo(-30, 12);
+  // hind legs
+  ctx.moveTo(10, 34);
+  ctx.lineTo(-6, 50);
+  ctx.moveTo(18, 30);
+  ctx.lineTo(26, 50);
+  // tail
+  ctx.moveTo(24, 22);
+  ctx.lineTo(34, 18);
+  ctx.stroke();
+  // red tongue & claws
+  ctx.strokeStyle = '#e3001b';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-33, -25);
+  ctx.lineTo(-40, -21);
+  for (const [x, y] of [[-34, -6], [-34, 12], [-10, 52], [30, 52]] as const) {
+    ctx.moveTo(x, y - 3);
+    ctx.lineTo(x - 5, y);
+    ctx.moveTo(x, y + 1);
+    ctx.lineTo(x - 5, y + 4);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Berlin flag: red - white - red (1:3:1) with the black bear slightly towards the hoist */
+export function drawBerlinFlag(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#e3001b';
+  ctx.fillRect(0, 0, w, h / 5);
+  ctx.fillRect(0, (4 * h) / 5, w, h / 5);
+  drawBerlinBear(ctx, w * 0.46, h * 0.51, h * 0.51);
+}
+
+/** Draws a city flag onto a 256 x 160 canvas */
+export type FlagDrawer = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+
+const cityFlagMats = new Map<FlagDrawer, THREE.MeshStandardMaterial>();
+
+function cityFlagMaterial(draw: FlagDrawer, windUniform: { value: number }): THREE.MeshStandardMaterial {
+  let mat = cityFlagMats.get(draw);
+  if (mat) return mat;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  draw(c.getContext('2d')!, 256, 160);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
+  // same wind ripple as the Rautenflagge
+  const wind = getSharedBavarianFlagMaterial(windUniform);
+  mat.onBeforeCompile = wind.onBeforeCompile;
+  mat.customProgramCacheKey = wind.customProgramCacheKey;
+  cityFlagMats.set(draw, mat);
+  return mat;
+}
+
+/** Flagpole with the Bavarian Rautenflagge (default, Munich) or a city's own flag */
+export function createCityFlagpole(
+  drawFlag: FlagDrawer | undefined,
+  poleHeight: number,
+  flagW: number,
+  flagH: number,
+  windUniform: { value: number }
+): THREE.Group {
+  const g = createBavarianFlagpole(poleHeight, flagW, flagH, windUniform);
+  if (drawFlag) {
+    const bavarian = getSharedBavarianFlagMaterial(windUniform);
+    const own = cityFlagMaterial(drawFlag, windUniform);
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material === bavarian) o.material = own;
+    });
+  }
+  return g;
+}
+
 export interface ViceCityArchOptions {
   x: number;
   z: number;
@@ -609,6 +774,10 @@ export interface ViceCityArchOptions {
   span?: number;
   physics: PhysicsWorld;
   windUniform: { value: number };
+  /** banner text (default: BLAU Weiß City) */
+  banner?: CityArchBanner;
+  /** pylon flags (default: Bavarian Rautenflagge) */
+  drawFlag?: FlagDrawer;
 }
 
 /**
@@ -669,7 +838,7 @@ export function buildViceWelcomeArch(o: ViceCityArchOptions): THREE.Group {
     g.add(finial);
 
     // Clean waving 3D Bavarian Rautenflagge atop each outer bridge pylon (blowing in the same breeze)
-    const pylonFlag = createBavarianFlagpole(3.6, 2.7, 1.65, o.windUniform);
+    const pylonFlag = createCityFlagpole(o.drawFlag, 3.6, 2.7, 1.65, o.windUniform);
     pylonFlag.position.set(px, height + 1.5, 0);
     pylonFlag.rotation.y = -0.2;
     g.add(pylonFlag);
@@ -713,7 +882,7 @@ export function buildViceWelcomeArch(o: ViceCityArchOptions): THREE.Group {
   g.add(crownNeon);
 
   // Double-sided crisp marquee banner kept strictly below bloom threshold so text stays razor-sharp
-  const bannerTex = archBannerTexture();
+  const bannerTex = o.banner ? cityArchBannerTexture(o.banner) : archBannerTexture();
   const bannerMat = new THREE.MeshBasicMaterial({
     map: bannerTex,
     color: new THREE.Color('#c8cad2'),

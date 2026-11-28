@@ -1,0 +1,14 @@
+[out:json][timeout:170][bbox:39.5360,2.7120,39.5580,2.7520];
+(
+way[building];
+way["building:part"];
+way[highway];
+way[aeroway];
+way[amenity=parking];
+way[leisure~"^(park|garden|pitch|playground)$"];
+way[landuse~"^(grass|meadow|forest|village_green|recreation_ground|farmland|orchard)$"];
+way[natural~"^(water|wood|scrub|grassland)$"];
+way[railway~"^(tram|light_rail|rail)$"];
+node[natural=tree];
+);
+out tags geom qt;

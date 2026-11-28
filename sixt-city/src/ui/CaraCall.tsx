@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import { Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
 import { voiceDucking } from '../audio/voiceDucking';
 import { GameEngine } from '../engine/GameEngine';
@@ -150,7 +151,8 @@ const ITEM_FITS: Record<string, string> = {
 };
 
 /** The in-game name of the city: Cara never calls it Munich */
-const CITY_NAME = 'Blau Vice City';
+// Munich plays as the fictional "Blau Vice City"; every other city keeps its real name
+const CITY_NAME = getSelectedMapId() === 'munich' ? 'Blau Vice City' : MAP_LABELS[getSelectedMapId()].city;
 const inCity = (s: string) => s.replace(/\b(Munich|München|Muenchen)\b/gi, CITY_NAME);
 
 /**
