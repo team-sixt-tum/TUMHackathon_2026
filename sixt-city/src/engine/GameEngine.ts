@@ -141,6 +141,7 @@ export class GameEngine {
     CharacterController.prefetchAssets();
 
     this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
+    if (this.rendererManager.isWebGPU) await this.rendererManager.init();
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
@@ -184,7 +185,8 @@ export class GameEngine {
     // Smart parallel loading: bounded concurrency (2) avoids peak RAM/VRAM spikes on Apple Silicon
     this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
     // cabin / engine-bay triangles no viewpoint can ever see are dropped once per model (?nocull: off)
-    if (!new URLSearchParams(window.location.search).has('nocull')) {
+    // (?webgpu: off, the culling renders ID atlases and reads them back through WebGL-only paths)
+    if (!new URLSearchParams(window.location.search).has('nocull') && !this.rendererManager.isWebGPU) {
       this.vehicleManager.setVisualsProcessor(async (visuals, cfg) => {
         const res = await cullHiddenInterior(this.rendererManager.renderer, visuals, cfg);
         if (res) this.interiorCullStats.push({ id: cfg.id, ...res });
@@ -371,8 +373,11 @@ export class GameEngine {
       enterVehicleById: (id: string) => this.debugEnterVehicleById(id),
       getRenderInfo: () => {
         const i = this.rendererManager.renderer.info;
+        // WebGPURenderer: render.calls counts render() calls, render.drawCalls the draws
+        const drawCalls = (i.render as { drawCalls?: number }).drawCalls;
         return {
-          calls: i.render.calls,
+          backend: this.rendererManager.isWebGPU ? 'webgpu' : 'webgl',
+          calls: drawCalls ?? i.render.calls,
           triangles: i.render.triangles,
           geometries: i.memory.geometries,
           textures: i.memory.textures,

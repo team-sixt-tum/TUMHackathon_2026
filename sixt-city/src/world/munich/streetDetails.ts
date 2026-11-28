@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { USE_WEBGPU } from '../../engine/renderBackend';
+import { withDistanceFade } from '../../engine/webgpu/nodeMaterials';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { inBox } from './crop';
 import { buildChunkedInstances } from './chunkedInstances';
@@ -716,6 +718,7 @@ export function buildMarkings(
     transparent: true,
   });
   // thin lines get thinner than a pixel far away and shimmer: fade them out with distance
+  if (USE_WEBGPU) return marks.mesh(withDistanceFade(mat), 6, 0.022);
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', 'varying float vMarkDist;\n#include <common>')

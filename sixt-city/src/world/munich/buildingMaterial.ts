@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { USE_WEBGPU } from '../../engine/renderBackend';
+import { createFacadeNodeMaterial } from '../../engine/webgpu/facadeNode';
 
 /**
  * Building material: vertex colours plus procedural facades driven by the `wuv` attribute
@@ -11,6 +13,8 @@ import * as THREE from 'three';
  *  8 LMU Hauptgebäude & Georgianum (exact 3-story Gärtner Rundbogenstil: deep ground arcades, tall piano-nobile bifora arches, paired upper twin arches + Bogenfries).
  */
 export function createBuildingMaterial(): THREE.MeshStandardMaterial {
+  // ?webgpu: node materials ignore onBeforeCompile, the same facades as a WGSL node
+  if (USE_WEBGPU) return createFacadeNodeMaterial() as unknown as THREE.MeshStandardMaterial;
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.88,
@@ -20,6 +24,8 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
     side: THREE.FrontSide,
   });
   mat.shadowSide = THREE.DoubleSide;
+  // measurement only (?nofacade): plain walls, as the ?webgpu path renders them
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nofacade')) return mat;
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', 'attribute vec4 wuv;\nvarying vec4 vWuv;\n#include <common>')

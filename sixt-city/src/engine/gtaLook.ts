@@ -179,8 +179,8 @@ function flareTexture(draw: (ctx: CanvasRenderingContext2D, s: number) => void, 
   return t;
 }
 
-/** Warm sun glare + hexagonal ghosts (positioned far along the sun direction each frame) */
-export function createSunFlare(): Lensflare {
+/** Sun flare elements (texture, size, distance, colour), shared by Lensflare and the ?webgpu LensflareMesh */
+export function createSunFlareElements(): Array<[THREE.Texture, number, number, THREE.Color]> {
   const glow = flareTexture((ctx, s) => {
     const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     g.addColorStop(0, 'rgba(255,250,235,1)');
@@ -214,12 +214,19 @@ export function createSunFlare(): Lensflare {
     ctx.fillRect(0, 0, s, s);
   });
 
+  return [
+    [glow, 660, 0, new THREE.Color(1.0, 0.78, 0.82)],
+    [hex, 78, 0.52, new THREE.Color(1.0, 0.48, 0.76)],
+    [hex, 118, 0.68, new THREE.Color(0.38, 0.88, 1.0)],
+    [ring, 240, 0.85, new THREE.Color(1.0, 0.68, 0.78)],
+    [hex, 60, 1.0, new THREE.Color(0.78, 0.52, 1.0)],
+  ];
+}
+
+/** Warm sun glare + hexagonal ghosts (positioned far along the sun direction each frame) */
+export function createSunFlare(): Lensflare {
   const flare = new Lensflare();
-  flare.addElement(new LensflareElement(glow, 660, 0, new THREE.Color(1.0, 0.78, 0.82)));
-  flare.addElement(new LensflareElement(hex, 78, 0.52, new THREE.Color(1.0, 0.48, 0.76)));
-  flare.addElement(new LensflareElement(hex, 118, 0.68, new THREE.Color(0.38, 0.88, 1.0)));
-  flare.addElement(new LensflareElement(ring, 240, 0.85, new THREE.Color(1.0, 0.68, 0.78)));
-  flare.addElement(new LensflareElement(hex, 60, 1.0, new THREE.Color(0.78, 0.52, 1.0)));
+  for (const [tex, size, dist, color] of createSunFlareElements()) flare.addElement(new LensflareElement(tex, size, dist, color));
   flare.frustumCulled = false;
   return flare;
 }

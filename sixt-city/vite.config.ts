@@ -891,6 +891,15 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d-compat'],
   },
+  // ?webgpu: WebGLRenderer and WebGPURenderer share one copy of three's core classes. The prebuilt
+  // build/three.module.js and build/three.webgpu.js each bundle their own copy (the node library maps
+  // lights and materials by class), so both entry points are mapped onto the shared src tree.
+  resolve: {
+    alias: [
+      { find: /^three$/, replacement: path.resolve(__dirname, 'src/engine/webgpu/three-shared.js') },
+      { find: /^three\/(webgpu|tsl)$/, replacement: path.resolve(__dirname, 'node_modules/three/src/Three.WebGPU.js') },
+    ],
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1200,
