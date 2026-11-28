@@ -401,14 +401,21 @@ export function buildMarkings(
     marks.ribbon(t, 0.1, steel, -0.7175, false);
   }
 
-  return marks.mesh(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.48, metalness: 0.04, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }),
-    6,
-    0.022
-  );
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.48, metalness: 0.04, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    transparent: true,
+  });
+  // thin lines get thinner than a pixel far away and shimmer: fade them out with distance
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', 'varying float vMarkDist;\n#include <common>')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvMarkDist = -mvPosition.z;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', 'varying float vMarkDist;\n#include <common>')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(45.0, 120.0, vMarkDist);');
+  };
+  return marks.mesh(mat, 6, 0.022);
 }
 
 /* ================================================================ 3D primitives for signals */

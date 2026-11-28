@@ -87,6 +87,7 @@ export class GameEngine {
 
   private readonly tempPlayerPos = new THREE.Vector3();
   private readonly tempFocusPos = new THREE.Vector3();
+  private readonly tempViewDir = new THREE.Vector3();
   private readonly onResizeBound: () => void;
 
   constructor(container: HTMLElement, onHudUpdate: HudListener) {
@@ -117,11 +118,11 @@ export class GameEngine {
       carFraction = loaded / total;
       progress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
     });
-    // stream the rest of the fleet while the start screen is open or the player is slow / on foot
+    // stream the rest of the fleet only on the start screen, on foot, or standing still in a car
     this.vehicleManager.setStreamGate(() => {
       if (this.pausedForMenu) return true;
       const v = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
-      return !v || v.getSpeedMs() < 6;
+      return !v || v.getSpeedMs() < 0.5;
     });
 
     if (mapId === 'miami') {
@@ -140,7 +141,18 @@ export class GameEngine {
     setActiveMinimapSource(this.gameMap.minimap);
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
 
-    await this.vehicleManager.spawnFleet(() => this.publishHudSnapshot(true), this.gameMap.vehicleSpawns);
+    await this.vehicleManager.spawnFleet(() => {
+      this.publishHudSnapshot(true);
+      const n = this.vehicleManager.getLoadedFleetCount();
+      const total = this.vehicleManager.getTotalFleetCount();
+      if (!this.ready) this.setLoadProgress(0.7 + 0.29 * (n / total), `Preparing the SIXT fleet ${n}/${total}`);
+    }, this.gameMap.vehicleSpawns);
+    // every car is in place on the first frame (the loading slides cover the wait)
+    await this.vehicleManager.whenFleetLoaded();
+    this.setLoadProgress(0.995, 'Preparing car details');
+    // upload every car in every level of detail now, so switching later never stalls a frame
+    const carRoots = this.vehicleManager.vehicles.map((v) => v.visuals.root);
+    this.vehicleManager.forEachLodLevel(() => this.rendererManager.prewarm(carRoots));
 
     if (this.disposed) return;
 
@@ -189,6 +201,42 @@ export class GameEngine {
           textures: i.memory.textures,
           pixelRatio: this.rendererManager.renderer.getPixelRatio(),
         };
+      },
+      getFleetTriangleStats: () =>
+        this.vehicleManager.vehicles.map((v) => {
+          let inside = 0;
+          let outside = 0;
+          v.visuals.root.traverse((o) => {
+            if (!(o instanceof THREE.Mesh)) return;
+            const g = o.geometry as THREE.BufferGeometry;
+            const t = (g.index ? g.index.count : g.attributes.position.count) / 3;
+            let isIn = false;
+            for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.interior || (v.visuals.interiorParts ?? []).includes(p)) isIn = true;
+            if (isIn) inside += t;
+            else outside += t;
+          });
+          let meshes = 0;
+          let visibleMeshes = 0;
+          let transparent = 0;
+          v.visuals.root.traverse((o) => {
+            if (!(o instanceof THREE.Mesh)) return;
+            meshes++;
+            let vis = true;
+            for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) vis = false;
+            if (vis) visibleMeshes++;
+            if (vis && (o.material as THREE.Material).transparent) transparent++;
+          });
+          return { id: v.config.id, inside: Math.round(inside / 1000), outside: Math.round(outside / 1000), meshes, visibleMeshes, transparent };
+        }),
+      setFleetHidden: (hidden: boolean, keepActive = false) => {
+        const active = this.vehicleManager.getActiveVehicle();
+        for (const v of this.vehicleManager.vehicles) v.visuals.root.visible = !hidden || (keepActive && v === active);
+        this.lodTimer = -1e9; // freeze LOD so it does not re-show them
+      },
+      setCharacterHidden: (hidden: boolean) => {
+        this.rendererManager.scene.traverse((o) => {
+          if (o.name === 'PlayerCharacter') o.visible = !hidden;
+        });
       },
       setDebugView: (view: number[] | null) => {
         this.debugView = view;
@@ -260,7 +308,7 @@ export class GameEngine {
       );
       this.updateDrivingFeedback(frameDt);
       this.lodTimer += frameDt;
-      if (this.lodTimer > 0.25) {
+      if (this.lodTimer > 0.1) {
         this.lodTimer = 0;
         this.vehicleManager.updateLod(this.rendererManager.camera.position);
       }

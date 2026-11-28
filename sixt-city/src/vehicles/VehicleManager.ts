@@ -14,6 +14,12 @@ export class VehicleManager {
   public readonly vehicles: VehicleController[] = [];
   private activeVehicle: VehicleController | null = null;
   private disposed = false;
+  private fleetComplete: Promise<void> = Promise.resolve();
+
+  /** Resolves when every car of the registry is loaded */
+  public whenFleetLoaded(): Promise<void> {
+    return this.fleetComplete;
+  }
   /** Parking spots of the active map, one per VEHICLE_REGISTRY entry */
   private spawns: SpawnPose[] | null = null;
   /** In-flight / finished model loads, so downloads can start before the world is built */
@@ -82,7 +88,7 @@ export class VehicleManager {
 
     // Stream remaining 11 SIXT fleet cars smoothly in the background without blocking gameplay
     if (backgroundBatch.length > 0) {
-      void this.streamBackgroundFleet(backgroundBatch, onFleetCountChanged);
+      this.fleetComplete = this.streamBackgroundFleet(backgroundBatch, onFleetCountChanged);
     }
   }
 
@@ -130,33 +136,55 @@ export class VehicleManager {
   }
 
   private readonly lodMeshes = new Map<VehicleController, THREE.Mesh[]>();
-  private readonly lodState = new Map<VehicleController, { visible: boolean; shadow: boolean }>();
+  private readonly lodState = new Map<VehicleController, { visible: boolean; shadow: boolean; interior: boolean; level: number; near: boolean }>();
+
+  /** Switch one car's outer meshes to a level of detail (0 full, 1 mid, 2 far) */
+  private applyLevel(v: VehicleController, level: number): void {
+    for (const mesh of v.visuals.lodMeshes ?? []) {
+      const levels = mesh.userData.lodIndex as THREE.BufferAttribute[] | undefined;
+      if (levels && mesh.userData.lodLevel !== level) {
+        mesh.geometry.setIndex(levels[Math.min(level, levels.length - 1)]);
+        mesh.userData.lodLevel = level;
+      }
+      // only the tiniest details (bolts, badge letters) drop out far away
+      if (!mesh.userData.lodKeep) mesh.visible = level < 2 || (mesh.userData.lodSize ?? 1) >= 0.12;
+    }
+  }
+
+  /** Loading: put every car into each level once so all index buffers get uploaded */
+  public forEachLodLevel(fn: () => void): void {
+    for (const level of [2, 1, 0]) {
+      for (const v of this.vehicles) this.applyLevel(v, level);
+      fn();
+    }
+    this.lodState.clear();
+  }
 
   /**
-   * Level of detail for the fleet (call a few times per second): cars far away are hidden,
-   * and only nearby cars (plus the driven one) render into the shadow map. The GLB cars are
-   * very detailed, so this saves millions of triangles per frame around the SIXT station.
+   * No quality switching: every car always renders its full model with cabin. Cost is only saved
+   * where nothing can be seen: the renderer skips every part outside the camera view (each merged
+   * part has its own bounds), and shadows come from a one-mesh proxy (no visual difference).
+   * Only the shadow caster is limited to nearby cars (called ~10x per second).
    */
-  public updateLod(viewer: THREE.Vector3, shadowRadius = 30, visibleRadius = 260): void {
+  public updateLod(viewer: THREE.Vector3): void {
     for (const v of this.vehicles) {
       v.getPosition(this.tempPos);
       const d = Math.hypot(this.tempPos.x - viewer.x, this.tempPos.z - viewer.z);
       const driven = v === this.activeVehicle;
-      const visible = driven || d < visibleRadius;
-      const shadow = driven || d < shadowRadius;
+      const shadow = driven || d < 40;
       const prev = this.lodState.get(v);
-      if (prev && prev.visible === visible && prev.shadow === shadow) continue;
-      this.lodState.set(v, { visible, shadow });
-      v.visuals.root.visible = visible;
-      let meshes = this.lodMeshes.get(v);
-      if (!meshes) {
-        meshes = [];
+      if (prev && prev.shadow === shadow) continue;
+      const first = !prev;
+      this.lodState.set(v, { visible: true, shadow, interior: true, level: 0, near: false });
+      if (first) {
+        v.visuals.root.visible = true;
+        this.applyLevel(v, 0);
+        for (const part of v.visuals.interiorParts ?? []) part.visible = true;
         v.visuals.root.traverse((o) => {
-          if (o instanceof THREE.Mesh) meshes!.push(o);
+          if (o instanceof THREE.Mesh && o !== v.visuals.shadowProxy) o.castShadow = false;
         });
-        this.lodMeshes.set(v, meshes);
       }
-      for (const m of meshes) m.castShadow = shadow;
+      if (v.visuals.shadowProxy) v.visuals.shadowProxy.castShadow = shadow;
     }
   }
 

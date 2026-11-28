@@ -227,6 +227,8 @@ export class RendererManager {
     this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+    // shadow-only proxies (cars) live on layer 1, which only the shadow camera renders
+    this.sunLight.shadow.camera.layers.enable(1);
 
     // Cool turquoise-pink ocean bounce rim light from the east
     const oceanRim = new THREE.DirectionalLight('#86c8e8', 0.58);
@@ -242,7 +244,10 @@ export class RendererManager {
     // Post-processing pipeline (dreamy sunset bloom + ACES Filmic)
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    this.composer = new EffectComposer(this.renderer);
+    // half-float target for the post chain (MSAA here costs ~40 % frame time, so lines are made
+    // wide enough instead, see streetDetails / SixtPopup)
+    const composerTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
+    this.composer = new EffectComposer(this.renderer, composerTarget);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
@@ -358,14 +363,16 @@ export class RendererManager {
   public adaptResolution(frameDt: number): void {
     this.frameTimeAcc += frameDt;
     this.frameCount++;
-    if (this.frameTimeAcc < 1.0) return;
+    // judge over 2 s windows: every change rebuilds the render targets (a visible hitch itself)
+    if (this.frameTimeAcc < 2.0) return;
     const avg = this.frameTimeAcc / this.frameCount;
     this.frameTimeAcc = 0;
     this.frameCount = 0;
+    const floor = this.detailBoost ? 0.85 : 0.6;
     let next = this.renderScale;
-    const floor = this.detailBoost ? 0.85 : 0.55;
-    if (avg > 1 / 48) next = Math.max(floor, this.renderScale - (avg > 1 / 30 ? 0.15 : 0.08));
-    else if (avg < 1 / 58) next = Math.min(1, this.renderScale + 0.05);
+    // wide dead band (50..75 fps) so the resolution does not oscillate
+    if (avg > 1 / 50) next = Math.max(floor, this.renderScale - (avg > 1 / 35 ? 0.15 : 0.1));
+    else if (avg < 1 / 75) next = Math.min(1, this.renderScale + 0.1);
     if (Math.abs(next - this.renderScale) > 0.001) {
       this.renderScale = next;
       this.applyPixelRatio();
@@ -392,6 +399,27 @@ export class RendererManager {
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.resize();
+  }
+
+  /**
+   * Uploads the given objects (geometry, textures, shaders) to the GPU by rendering them once with
+   * culling disabled, so switching them on later (e.g. full car models) does not stall a frame.
+   */
+  public prewarm(objects: THREE.Object3D[]): void {
+    const changed: Array<{ o: THREE.Object3D; culled: boolean; visible: boolean }> = [];
+    for (const root of objects) {
+      root.traverse((o) => {
+        changed.push({ o, culled: o.frustumCulled, visible: o.visible });
+        o.frustumCulled = false;
+        o.visible = true;
+      });
+    }
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
+    for (const c of changed) {
+      c.o.frustumCulled = c.culled;
+      c.o.visible = c.visible;
+    }
   }
 
   public getQuality(): GraphicsQuality {

@@ -120,7 +120,7 @@ export function buildSixtPopup(physics: PhysicsWorld, o: PopupOptions): THREE.Gr
   const lineMat = new THREE.MeshBasicMaterial({ color: SIXT_ORANGE, depthWrite: false });
   const bayW = 2.5;
   const bayL = 6.0;
-  const lw = 0.14;
+  const lw = 0.22; // wide enough to stay unbroken when seen flat across the street
   for (const bay of o.bays) {
     const b = new THREE.Group();
     b.position.set(bay.x, 0.035, bay.z);

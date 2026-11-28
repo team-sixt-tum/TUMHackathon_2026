@@ -2530,3 +2530,24 @@ body,
   min-width: 40px;
   background: rgba(8, 10, 14, 0.45);
 }
+
+/* --- always-on FPS counter */
+.fx-fps {
+  font-family: var(--fx-mono);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  min-width: 52px;
+  text-align: center;
+}
+
+.fx-fps.ok {
+  color: #6ee7b7;
+}
+
+.fx-fps.warn {
+  color: #fbbf24;
+}
+
+.fx-fps.bad {
+  color: #f87171;
+}

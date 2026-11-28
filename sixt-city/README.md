@@ -114,11 +114,35 @@ src/
 
 ## In-Car Radio (Music)
 
-The radio tracks live in `public/audio/` (`radio.mp3`, `radio2.mp3`; licensed for this
-project, do not reuse them elsewhere). Title, artist, path, order and volumes are set in
-`src/config/radioConfig.ts`; add more tracks there. The playlist plays in that fixed
-order and starts over after the last song. A missing file is skipped; if all are
-missing the game runs silently as before.
+SIXT FM plays 12 original songs generated with Google Lyria (Gemini API). The playlist
+(order, title, fictional artist, generation prompt) is `src/config/radioPlaylist.json`;
+the MP3s live in `public/audio/sixt-fm/`. The playlist plays in that fixed order and
+starts over after the last song. A missing file is skipped; if all are missing the game
+runs silently. Volumes are set in `src/config/radioConfig.ts`.
+
+The current 12 songs were made in the Gemini app (Musik erstellen) from the prompts in
+`radioPlaylist.json` and downloaded as "Nur Audio (MP3)". To swap in a song from the app,
+start the watcher, then download the song; it copies only that one new file:
+
+```bash
+tools/music/take_next_download.sh 04-ring-road-drift.mp3   # waits for the next mp3 in ~/Downloads
+```
+
+Chrome lets the Gemini page start only one download per page load: reload the chat
+before each song.
+
+Alternatively, (re)generate songs via the API; you need a Gemini API key with billing
+(Lyria has no free tier):
+
+```bash
+echo "GEMINI_API_KEY=your-key" > tools/music/.env   # gitignored
+python3 tools/music/generate_tracks.py               # only creates missing files
+python3 tools/music/generate_tracks.py --only 4 --force   # redo track 4
+```
+
+To add a song, append an entry to `radioPlaylist.json` and run the script. Generated
+audio carries Google's inaudible SynthID watermark. The earlier commercial songs
+(`public/audio/radio*.mp3`) are no longer used and are gitignored.
 
 The music always plays: quieter on foot, louder in the car (full and unfiltered in the
 cockpit view). On foot `R` turns the radio on / off and `N` skips to the next song.
@@ -129,6 +153,32 @@ arranged in a circle. The arrow keys step around it and tune in immediately; `R`
 driving. The radio pauses with the booking overlay and is muted by `M`.
 
 ---
+
+## Pedestrians (NPCs)
+
+People walk the sidewalks, pedestrian streets and park paths of the Munich map. They stop for
+you on foot, jump aside when a car comes at them fast and get knocked over when you hit them.
+Their number follows the graphics preset (10 / 18 / 26).
+
+Models: three rigged RenderPeople characters (CC BY 4.0, credits in
+`public/models/npc/CREDITS.md`). They are not in the repo; download them once with your
+Sketchfab token (same as for the cars):
+
+```bash
+SKETCHFAB_API_TOKEN="your_token_here" python3 models/download_characters.py
+```
+
+`npm run dev` then builds light copies (`tools/optimize-characters.mjs`, ~40% triangles,
+textures at most 1024 px). Without the files the player model stands in for every pedestrian.
+
+- `src/config/npcConfig.ts`: model list, counts, speeds, distances
+- `src/npc/NpcManager.ts`: spawning around the player, walking, reactions to cars and the player
+- `src/npc/retarget.ts`: puts the Mixamo idle / walk / run clips onto any humanoid rig (Mixamo,
+  Unreal, Biped, RenderPeople bone names)
+- Walkways: `MunichMap.pedestrianPaths` (OSM pedestrian streets and park paths, plus sidewalks
+  generated beside every drivable street)
+
+Debug (browser console): `__SIXT_CITY__.getNpcInfo()`, `__SIXT_CITY__.getNpcPositions()`.
 
 ## Adding External 3D Vehicle Models (GLB / glTF)
 
@@ -147,4 +197,4 @@ Missing or unplaced models never break startup — the loader checks availabilit
 
 - **Mock Booking Flow**: All reservations, pricing, and confirmation codes in `src/booking/bookingService.ts` are clearly labeled mock data. Replace `submitMockBooking()` with the real SIXT booking API when moving beyond hackathon demo scope.
 - **Procedural Assets**: All environment geometry, textures, ocean water, character, and fallback vehicles are generated procedurally in code so the project runs immediately out of the box with zero external binary dependencies.
-- **Audio & Traffic**: Ambient traffic AI and WebAudio engine synthesis are intentionally omitted to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.
+- **Audio & Traffic**: Ambient traffic AI is intentionally omitted (pedestrians exist, see above) to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.

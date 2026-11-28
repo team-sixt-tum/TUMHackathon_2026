@@ -1,0 +1,77 @@
+{
+  "_comment": "SIXT FM playlist. Order here = play order in the game. Files are generated with Google Lyria by tools/music/generate_tracks.py from each 'prompt'. Artists are fictional; no real artist voices or lyrics.",
+  "tracks": [
+    {
+      "file": "01-neon-autobahn.mp3",
+      "title": "Neon Autobahn",
+      "artist": "Isar Nightdrive",
+      "prompt": "A 2-minute synthwave track for night driving through a rainy neon city. 105 BPM, pulsing analog bass arpeggio, gated reverb drums, bright lead synth hook, warm 80s pads, cinematic build into a soaring chorus. Instrumental only, no vocals."
+    },
+    {
+      "file": "02-last-minute-rental.mp3",
+      "title": "Last Minute Rental",
+      "artist": "Gate 40",
+      "prompt": "A 2-minute West Coast hip hop song, 92 BPM, laid-back G-funk groove with whiny portamento synth lead, deep sub bass, crisp snare, talkbox accents. Confident male rap vocals in English about grabbing a rental car at midnight and cruising the city with the windows down. Catchy hook."
+    },
+    {
+      "file": "03-marienplatz-fuego.mp3",
+      "title": "Marienplatz Fuego",
+      "artist": "La Orange",
+      "prompt": "A 2-minute modern reggaeton song, 96 BPM dembow rhythm, punchy kick, plucked synth melody, Latin percussion. Female vocals in Spanish about dancing all night in the old town square under city lights. Energetic, summer club feel."
+    },
+    {
+      "file": "04-ring-road-drift.mp3",
+      "title": "Ring Road Drift",
+      "artist": "Mittlerer",
+      "prompt": "A 2-minute drift phonk track, 140 BPM, heavy distorted 808 cowbell melody, aggressive sliding 808 bass, chopped vocal samples without words, dark and hypnotic, made for street racing. Instrumental only, no lyrics."
+    },
+    {
+      "file": "05-golden-hour-convertible.mp3",
+      "title": "Golden Hour Convertible",
+      "artist": "Sunset Fleet",
+      "prompt": "A 2-minute upbeat 80s-inspired pop song, 118 BPM, shimmering chorus guitar, big gated drums, glossy synth brass, saxophone solo in the bridge. Bright female vocals in English about driving a convertible into the sunset with no plans. Feel-good, radio-ready chorus."
+    },
+    {
+      "file": "06-tunnel-vision.mp3",
+      "title": "Tunnel Vision",
+      "artist": "Concrete Lights",
+      "prompt": "A 2-minute driving alternative rock song, 128 BPM, overdriven guitar riff, punchy live drums, bass with drive, anthemic shouted chorus. Male vocals in English about speeding through a city tunnel at night chasing the next green light. Raw and energetic."
+    },
+    {
+      "file": "07-airport-run.mp3",
+      "title": "Airport Run",
+      "artist": "Terminal 2",
+      "prompt": "A 2-minute high-energy liquid drum and bass track, 174 BPM, rolling breakbeats, deep reese bass, atmospheric pads, urgent build-ups like racing against a countdown to catch a flight. Instrumental only, no vocals."
+    },
+    {
+      "file": "08-velvet-dashboard.mp3",
+      "title": "Velvet Dashboard",
+      "artist": "Mo Kassette",
+      "prompt": "A 2-minute smooth late-night R&B song, 78 BPM, lush Rhodes chords, soft trap hi-hats, warm sub bass, silky falsetto male vocals in English about a slow drive home through the city at 3 a.m. Intimate and moody."
+    },
+    {
+      "file": "09-blau-weiss-bass.mp3",
+      "title": "Blau Weiss Bass",
+      "artist": "Lederhosen Lazer",
+      "prompt": "A 2-minute playful electro house track, 126 BPM, four-on-the-floor kick, bouncy big-room synth lead that quotes a Bavarian brass band melody, oompah tuba bass layered with modern saw bass, festival drop. Instrumental only, no vocals."
+    },
+    {
+      "file": "10-disco-garage.mp3",
+      "title": "Disco Garage",
+      "artist": "Level Minus Two",
+      "prompt": "A 2-minute nu-disco funk track, 120 BPM, slap bass groove, clean funky rhythm guitar, string stabs, cowbell and handclaps, filtered disco loops, joyful and groovy. Instrumental only, no vocals."
+    },
+    {
+      "file": "11-no-waiting.mp3",
+      "title": "No Waiting",
+      "artist": "SIX & The Queue",
+      "prompt": "A 2-minute melodic trap song, 145 BPM, dark piano melody, booming 808s, rapid hi-hat rolls, confident male rap vocals in English about never standing in line, skipping the queue and driving off instantly. Hard-hitting hook."
+    },
+    {
+      "file": "12-rain-on-the-windshield.mp3",
+      "title": "Rain On The Windshield",
+      "artist": "Chillwave Chauffeur",
+      "prompt": "A 2-minute dreamy chillwave lo-fi track, 85 BPM, tape-warped synth chords, soft vinyl crackle, mellow electric piano, gentle rain ambience, relaxed late-night city cruising mood. Instrumental only, no vocals."
+    }
+  ]
+}
