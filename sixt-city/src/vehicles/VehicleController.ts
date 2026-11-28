@@ -46,6 +46,7 @@ export class VehicleController {
   public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
 
   private readonly physics: PhysicsWorld;
+  private physicsDetached = false;
   private isDriven = false;
   private settleStepsRemaining = 55;
   private currentSteer = 0;
@@ -786,16 +787,24 @@ export class VehicleController {
    * model can be handed back to an AI driver (police patrol leaving the kerb).
    */
   public detachPhysics(): void {
+    if (this.physicsDetached) return;
+    this.physicsDetached = true;
+    this.upgrades.dispose();
     this.physics.world.removeVehicleController(this.vehicleController);
     this.physics.world.removeRigidBody(this.chassisBody);
   }
 
   public dispose(): void {
     this.upgrades.dispose();
-    this.vehicleController.free();
+    if (!this.physicsDetached) {
+      this.physicsDetached = true;
+      this.vehicleController.free();
+    }
     this.visuals.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
+        if (!obj.userData.sharedGeometry) {
+          obj.geometry.dispose();
+        }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) m.dispose();
       }

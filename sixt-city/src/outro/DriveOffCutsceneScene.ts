@@ -73,6 +73,8 @@ export class DriveOffCutsceneScene {
   private readonly rightVec = new THREE.Vector3();
   private readonly upVec = new THREE.Vector3(0, 1, 0);
   private readonly xAxis = new THREE.Vector3(1, 0, 0);
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler();
 
   constructor(opts: {
     camera: THREE.PerspectiveCamera;
@@ -432,14 +434,15 @@ export class DriveOffCutsceneScene {
       const breathe = Math.sin(t * 2.1) * 0.01;
       this.spineBone.quaternion
         .copy(this.spineRest)
-        .multiply(new THREE.Quaternion().setFromAxisAngle(this.xAxis, breathe));
+        .multiply(this.tmpQuat.setFromAxisAngle(this.xAxis, breathe));
     }
     if (this.headBone) {
       const glance = Math.sin(t * 0.65) * 0.06;
       const bob = Math.sin(t * 3.8) * 0.012;
+      this.tmpEuler.set(bob, glance, 0);
       this.headBone.quaternion
         .copy(this.headRest)
-        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(bob, glance, 0)));
+        .multiply(this.tmpQuat.setFromEuler(this.tmpEuler));
     }
 
     // ---- 2. Multi-shot GTA Finale Camera
@@ -563,6 +566,9 @@ export class DriveOffCutsceneScene {
 
   public dispose(restoreCarTransform = false): void {
     if (this.seated) {
+      this.seated.traverse((o) => {
+        if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+      });
       this.seated.removeFromParent();
       this.seated = null;
     }

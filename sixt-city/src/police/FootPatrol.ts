@@ -197,4 +197,13 @@ export class FootPatrol {
       o.root.rotation.y = this.yaw;
     });
   }
+
+  public dispose(): void {
+    for (const o of this.officers) {
+      o.mixer.stopAllAction();
+      o.root.traverse((obj) => {
+        if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose();
+      });
+    }
+  }
 }

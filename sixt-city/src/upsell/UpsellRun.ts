@@ -473,20 +473,17 @@ export class UpsellRun {
       const z = this.sampler.project(b.pts[b.pts.length - 2], b.pts[b.pts.length - 1]).s;
       this.branches.push({ sampler, side: b.side, sFork: Math.min(a, z), sMerge: Math.max(a, z) });
     }
-    // the gates leave the stretch with the side loops alone: there the choice is left / straight / right
-    let skipA = Infinity;
-    let skipB = -Infinity;
-    for (const b of this.branches) {
-      skipA = Math.min(skipA, b.sFork - 32);
-      skipB = Math.max(skipB, b.sMerge + 18);
-    }
+    // rows over the whole run, the stretch with the side loops included (left / straight / right
+    // all have something to pick up)
     const firstGateS = this.startS + 30;
-    const skipLen = skipB > skipA && skipA > firstGateS && skipB < lastGateS ? skipB - skipA : 0;
-    const spacing = (lastGateS - firstGateS - skipLen) / Math.max(1, gates - 1);
-    const gateS = (gate: number) => {
-      const s = firstGateS + gate * spacing;
-      return skipLen > 0 && s >= skipA ? s + skipLen : s;
+    const spacing = (lastGateS - firstGateS) / Math.max(1, gates - 1);
+    // deterministic scatter (the same layout every session): 0..1 per row and channel
+    const rnd = (gate: number, ch: number) => {
+      const v = Math.sin(gate * 127.1 + ch * 311.7 + 4.2) * 43758.5453;
+      return v - Math.floor(v);
     };
+    // shifted along the road by up to 0.3 rows: uneven gaps, the order of the rows stays
+    const gateS = (gate: number, jitter = 0) => firstGateS + Math.min(gates - 1, Math.max(0, gate + jitter * 0.6)) * spacing;
 
     for (const kind of ['extra', 'protection', 'voucher'] as UpsellKind[]) {
       const c = new THREE.Color(KIND_COLORS[kind]);
@@ -510,10 +507,14 @@ export class UpsellRun {
       pair.forEach((key, li) => {
         if (!key) return;
         const side: -1 | 1 = li === 0 ? -1 : 1;
-        const s = gateS(gate);
+        const pairRow = !!pair[0] && !!pair[1];
+        const s = gateS(gate, pairRow ? 0 : rnd(gate, 1) - 0.5);
         const p = this.sampler.at(s);
-        // centre of each half of the carriageway
-        const lane = Math.min(5.2, Math.max(2.2, (path.widths?.[p.seg] ?? path.width) / 4));
+        const half = (path.widths?.[p.seg] ?? path.width) / 2;
+        // an either-or pair: centre of each half of the carriageway. Single items: anywhere
+        // between the centre line and the kerb of their half
+        const outer = Math.max(1.2, Math.min(6.4, half - 1.7));
+        const lane = pairRow ? Math.min(5.2, Math.max(2.2, half / 2)) : 0.7 + (outer - 0.7) * rnd(gate, 2);
         const x = p.x + -p.dz * side * lane;
         const z = p.z + p.dx * side * lane;
         this.tokens.push(this.createToken(gate * 2 + li, key, gate, side, s, x, z));

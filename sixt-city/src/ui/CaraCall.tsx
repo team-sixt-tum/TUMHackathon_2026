@@ -9,12 +9,16 @@ import { KIND_COLORS, UpsellItemDef, shortPrice } from '../upsell/upsellCatalog'
 import { upsellIconImageUrl } from '../upsell/upsellIcons';
 import { upsellStore } from '../upsell/upsellStore';
 import { useUpsellVersion } from './UpsellHud';
+import { Incident, carReport, incidentSince, lastEventNumber, pitchRules, readContext } from './caraContext';
 
 /**
  * Cara, the SIXT concierge: a live voice call (OpenAI Realtime) while you are in the world.
  * She rings at random moments inside fixed time windows while you drive, or you ring her.
  * She asks about your trip ("bringing your dog?"); a yes books the matching option straight
  * into the car's SIXT MCP draft, and you drive through its token.
+ * She sees the car live (caraContext): its health and damage, how you drive, what just happened.
+ * That decides what she asks first and how, she answers questions about it, reacts to a crash
+ * during the call and rings shortly after one.
  */
 
 /** Pick up / call Cara / hold to talk. Not used by any other control. */
@@ -29,11 +33,19 @@ const SESSION_URL = '/api/cara/realtime-session';
  * When Cara rings: a random second inside the window, counted in seconds of driving since the
  * last call ended. ?cara=<seconds> in the URL sets the first call (demo).
  */
-const CALL_WINDOWS: Record<'first' | 'next' | 'afterDecline', [number, number]> = {
+const CALL_WINDOWS: Record<'first' | 'next' | 'afterDecline' | 'afterIncident', [number, number]> = {
   first: [5, 10],
   next: [40, 70],
   afterDecline: [70, 110],
+  /** a major crash, a rollover, a swim: she rings while it still hurts */
+  afterIncident: [4, 8],
 };
+/** no second ring right after a call, incident or not */
+const INCIDENT_CALL_GAP_S = 25;
+/** a crash during the call is old news after this long */
+const INCIDENT_NOTE_MAX_AGE_MS = 8000;
+/** questions that take over the call when the car just got hurt */
+const URGENT_ITEMS = new Set(['protection_all', 'protection_smart', 'roadside_help']);
 const RING_SECONDS = 14;
 const QUESTIONS_PER_CALL = 3;
 /** holding the key this long opens the mic; shorter is a tap (yes) */
@@ -72,24 +84,11 @@ interface Pitch {
   ask: string;
   /** declined together (the two protection questions) */
   group?: string;
-  /** only after a rough / a clean drive so far */
-  when?: 'rough' | 'clean';
 }
 
-/** In the order Cara brings them up */
-const PITCHES: Pitch[] = [
-  { id: 'pet', ask: 'You bringing your dog along for the ride?' },
-  { id: 'extra_driver', ask: 'Your better half wanna grab the wheel too?' },
-  { id: 'child_seat', ask: 'Got a little one riding in the back?' },
-  { id: 'protection_all', group: 'protection', when: 'rough', ask: 'Saw how you drive, homie. Want me to cover every scratch, zero stress?' },
-  { id: 'protection_smart', group: 'protection', when: 'clean', ask: "City's full of crazy drivers. Want me to cover the whip?" },
-  { id: 'gps', ask: 'First time in Munich? Want me to keep you from getting lost?' },
-  { id: 'cross_border', ask: 'Thinking about a run down to Austria or Italy?' },
-  { id: 'snow_chains', ask: 'Heading up into the mountains, into the snow?' },
-  { id: 'ski_rack', ask: 'Taking skis or a board with you?' },
-  { id: 'refuel_service', ask: 'Hate hunting for a gas station before drop-off?' },
-  { id: 'roadside_help', ask: 'Want backup on speed dial if the whip breaks down?' },
-];
+/** Declined together: one "no" to cover is a no to every package */
+const groupOf = (id: string) => (id.startsWith('protection_') ? 'protection' : id);
+
 const CHECKOUT_PITCH: Pitch = { id: CHECKOUT, ask: 'Wanna seal the deal right now?' };
 
 function randomIn([min, max]: [number, number]): number {
@@ -101,25 +100,30 @@ function firstCallDelay(): number {
   return Number.isFinite(forced) && forced > 0 ? forced : randomIn(CALL_WINDOWS.first);
 }
 
-/** Questions still worth asking for this car, in order */
+const heldTierOf = (vehicleId: string) => Math.max(0, ...upsellStore.getItems(vehicleId).map((i) => i.def.tier ?? 0));
+
+/** Questions still worth asking for this car, the one that fits its state and the driving best first */
 function pitchQueue(vehicle: VehicleConfig, hud: HudSnapshot, declined: Set<string>): Pitch[] {
+  const ctx = readContext(hud);
+  if (!ctx || ctx.vehicle.id !== vehicle.id) return [];
   const catalog = upsellStore.getCatalog(vehicle.id);
-  const held = upsellStore.getItems(vehicle.id);
-  const heldKeys = new Set(held.map((i) => i.def.key));
-  const heldTier = Math.max(0, ...held.map((i) => i.def.tier ?? 0));
-  const rough = (hud.activeVehicleCondition?.conditionPercent ?? 100) < 97 || (hud.drivingStyle?.score ?? 100) < 60;
+  const heldKeys = new Set(upsellStore.getItems(vehicle.id).map((i) => i.def.key));
+  const heldTier = heldTierOf(vehicle.id);
   const month = new Date(`${sixtMcpStore.getState().pickupDate}T12:00:00`).getMonth();
-  return PITCHES.filter((p) => {
-    const def = catalog.get(ITEM_KEYS[p.id]);
-    if (!def || heldKeys.has(def.key)) return false;
-    if (declined.has(`${vehicle.id}:${p.group ?? p.id}`)) return false;
-    if (p.when && (p.when === 'rough') !== rough) return false;
-    if (def.tier && heldTier >= def.tier) return false;
-    if (def.isProtectionAddon && heldTier === 3) return false;
-    // no snow chains in summer (same rule as the booking store)
-    if (def.code === 'SC' && month >= 4 && month <= 8) return false;
-    return true;
-  });
+  return pitchRules(Number.isNaN(month) ? new Date().getMonth() : month)
+    .map((rule) => ({ rule, score: rule.score(ctx) }))
+    .filter(({ rule, score }) => {
+      const def = catalog.get(ITEM_KEYS[rule.id]);
+      if (score <= 0 || !def || heldKeys.has(def.key)) return false;
+      if (declined.has(`${vehicle.id}:${groupOf(rule.id)}`)) return false;
+      if (def.tier && heldTier >= def.tier) return false;
+      if (def.isProtectionAddon && heldTier === 3) return false;
+      // no snow chains in summer (same rule as the booking store)
+      if (def.code === 'SC' && month >= 4 && month <= 8) return false;
+      return true;
+    })
+    .sort((x, y) => y.score - x.score)
+    .map(({ rule }) => ({ id: rule.id, group: rule.group, ask: rule.ask(ctx) }));
 }
 
 function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' | 'outgoing'): string {
@@ -139,8 +143,12 @@ function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' 
     direction === 'incoming'
       ? `You called the player. Your first turn is exactly "Yo, it's Cara from SIXT." followed by the first question.`
       : `The player called you. Your first turn is exactly "Cara. Talk to me, homie." Then listen. If they have no request, ask the first question.`,
-    `HARD LIMIT: every turn is at most 14 words and holds at most ONE question. No explanations, no lists, no emojis, no stage directions. Never mention rules, tools, item ids or formats. Speak English unless the player speaks another language, then switch to it and keep the attitude.`,
+    `HARD LIMIT: every turn is at most 14 words (20 when you answer a question about the car or their driving) and holds at most ONE question. No explanations, no lists, no emojis, no stage directions. Never mention rules, tools, item ids or formats. Speak English unless the player speaks another language, then switch to it and keep the attitude.`,
     `Your job: get extras onto the player's booking by asking about their LIFE, never about products. Every question is a casual yes/no nudge where "yes" means they need the extra: "You bringing your dog?", never "Do you want the pet pass?". The question to ask comes from the context and from every tool result (next_question.ask). Say it in your own slang, keep its meaning. Do not name a price before they said yes, unless they ask.`,
+    `You see the car live: CAR STATUS in the context holds its health, the damage, how they drive and what just happened. The questions you get are already picked for that. Use what you see: drop ONE concrete fact when it fits (the crash, the busted front, the top speed). Tease, never lecture, at most one number per turn, never read out a list.`,
+    `They ask about the car, the damage, the repair bill or their driving ("how's my car?", "how am I driving?"): call get_car_status, then answer with the one fact that matters plus its advice, in your own words. Never guess the state from memory, it changes while you talk.`,
+    `Notes starting with [LIVE are things happening right now (a crash, a rollover). React like you heard it over the phone, in at most six words, then ask the question the note gives.`,
+    `Cover does not fix the car by itself: when a tool result has a "note", pass it on in a few words.`,
     `They say yes (or anything like it): call add_upsell with that item FIRST and silently. Then confirm in at most five words plus the price from the tool result in euros ("Bet. Dog rides. Nineteen euros."), then ask next_question in the same turn.`,
     `They say no: call skip_upsell with that item silently, then "Aight." and next_question. Never push the same thing twice, never argue.`,
     `If a tool answers ok false: say why in at most five words from its reason, then move on.`,
@@ -189,6 +197,13 @@ const TOOLS: RealtimeTool[] = [
   },
   {
     type: 'function',
+    name: 'get_car_status',
+    description:
+      "Live state of the car and the driver right now: health, damage and repair estimate, speed, driving score and style, crashes, recent events, the cover on the booking, and 'advice' (what to tell them). Call it whenever they ask about the car or their driving.",
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    type: 'function',
     name: 'open_booking',
     description: 'The player wants to lock the booking in now: ends the call and opens the booking page.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -223,6 +238,8 @@ interface AddResult {
   item?: string;
   price?: string;
   reason?: string;
+  /** what the player has to do next (damaged car: drive through the repair token) */
+  note?: string;
   replaced?: string[];
   on_booking?: string[];
   booking_total?: string;
@@ -243,6 +260,8 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
   const [textOnly, setTextOnly] = useState(false);
   const [hasMic, setHasMic] = useState(false);
   const [talking, setTalking] = useState(false);
+  const talkingRef = useRef(false);
+  talkingRef.current = talking;
   const [pitch, setPitchState] = useState<Pitch | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [subtitle, setSubtitle] = useState<{ text: string; who: 'caller' | 'player' } | null>(null);
@@ -278,6 +297,13 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
   const ringLeft = useRef(0);
   const barsRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef<number[]>([]);
+  /** newest driving event already looked at */
+  const seenEvent = useRef(lastEventNumber(hud));
+  /** something bad happened during the call: told to Cara as soon as nobody is talking */
+  const pendingIncident = useRef<{ incident: Incident; at: number } | null>(null);
+  /** a tool call or a tap is being worked on: no interruptions */
+  const busy = useRef(0);
+  const callEndedAt = useRef(-Infinity);
 
   const currentVehicle = (): VehicleConfig | null => {
     const h = hudRef.current;
@@ -397,6 +423,8 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       voiceRef.current?.close();
       voiceRef.current = null;
       afterGoodbye.current = null;
+      pendingIncident.current = null;
+      callEndedAt.current = performance.now();
       speaking.current = false;
       engineRef.current?.setCallAudio(false);
       nextCallIn.current = randomIn(cooldown);
@@ -443,11 +471,18 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
     }
     const res = engineRef.current.voiceUpsellAdd(key);
     const total = res.ok ? await waitForSync(vehicle.id) : null;
+    const ctx = readContext(hudRef.current);
+    // cover booked on a dented car: the repair itself is the token on the road
+    const note =
+      res.ok && res.def?.tier && ctx?.damaged && !ctx.wrecked
+        ? 'The car is still damaged: a free repair token shows up on the road ahead. Tell them to drive through it.'
+        : undefined;
     return {
       ok: res.ok,
       item: res.def?.title,
       price: res.def?.priceLabel,
       reason: res.ok ? undefined : res.reason,
+      note,
       replaced: res.replaced?.length ? res.replaced.map((d) => d.title) : undefined,
       ...bookingState(vehicle),
       ...(total ? { booking_total: total } : {}),
@@ -481,14 +516,15 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       } else if (!yes && vehicle) {
         declined.current.add(`${vehicle.id}:${p.group ?? p.id}`);
       }
-      const result = yes && p.id !== CHECKOUT ? await addItem(p.id) : null;
+      busy.current++;
+      const result = yes && p.id !== CHECKOUT ? await addItem(p.id).finally(() => busy.current--) : (busy.current--, null);
       if (seq !== callSeq.current) return;
       const next = advancePitch();
       const voice = voiceRef.current;
       if (voice) {
         const what = result
           ? result.ok
-            ? `YES to "${p.ask}". ${result.item} is booked (${result.price}), total now ${result.booking_total}. Do not call add_upsell for it.`
+            ? `YES to "${p.ask}". ${result.item} is booked (${result.price}), total now ${result.booking_total}. Do not call add_upsell for it.${result.note ? ` ${result.note}` : ''}`
             : `YES to "${p.ask}", but it was refused: ${result.reason}.`
           : `NO to "${p.ask}". Do not call skip_upsell for it.`;
         const then = next
@@ -539,8 +575,23 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
         },
         onToolCall: async (name, args) => {
           if (stale()) return { ok: false };
+          busy.current++;
+          try {
+            return await runTool(name, args);
+          } finally {
+            busy.current--;
+          }
+        },
+      });
+      const runTool = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+        {
           const item = typeof args.item === 'string' ? args.item : '';
           const v = currentVehicle();
+          if (name === 'get_car_status') {
+            const ctx = readContext(hudRef.current);
+            if (!ctx) return { ok: false, reason: 'The player is on foot, not in a car.' };
+            return { ok: true, ...carReport(ctx, heldTierOf(ctx.vehicle.id)), ...bookingState(ctx.vehicle), ...nextPayload(pitchRef.current) };
+          }
           if (name === 'add_upsell') {
             const result = await addItem(item);
             // any seat answers the "little one" question
@@ -549,8 +600,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
             return { ...result, ...nextPayload(next) };
           }
           if (name === 'skip_upsell') {
-            const p = PITCHES.find((x) => x.id === item);
-            if (v && item !== CHECKOUT) declined.current.add(`${v.id}:${p?.group ?? item}`);
+            if (v && item !== CHECKOUT) declined.current.add(`${v.id}:${groupOf(item)}`);
             const next = pitchRef.current?.id === item || !pitchRef.current ? advancePitch() : pitchRef.current;
             return { ok: true, ...nextPayload(next) };
           }
@@ -573,16 +623,16 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
             return { ok: true };
           }
           return { ok: false };
-        },
-      });
+        }
+      };
       voiceRef.current = voice;
       voice.onMicReady = () => !stale() && setHasMic(true);
 
-      const h = hudRef.current;
+      const ctx = readContext(hudRef.current);
       const opener = vehicle
-        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} They drive a ${vehicle.displayName} at ${Math.round(h.speedKmh)} km/h near ${h.currentStreet}. On the booking: ${
-            bookingState(vehicle).on_booking.join(', ') || 'no extras yet'
-          }. ${first ? `First question (item ${first.id}): "${first.ask}"` : 'Nothing left to offer: ask what they need, or say goodbye and call end_call.'}]`
+        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} CAR STATUS: ${
+            ctx ? JSON.stringify(carReport(ctx, heldTierOf(vehicle.id))) : vehicle.displayName
+          }. On the booking: ${bookingState(vehicle).on_booking.join(', ') || 'no extras yet'}. ${first ? `First question (item ${first.id}): "${first.ask}"` : 'Nothing left to offer: ask what they need, or say goodbye and call end_call.'}]`
         : `[${dir === 'incoming' ? 'The player picks up' : 'The player calls you'}, but is on foot without a car. Tell them in one short line to grab a ride first, then call end_call.]`;
 
       voice
@@ -612,6 +662,58 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
     },
     [addItem, advancePitch, clearCallerText, endAfterSpeech, openBooking, pushCallerText, say, setPhase, setPitch]
   );
+
+  // ---- the car just got hurt: Cara rings soon, or reacts when she is already on the line
+  const topEvent = lastEventNumber(hud);
+  useEffect(() => {
+    const since = seenEvent.current;
+    if (topEvent <= since) return;
+    seenEvent.current = topEvent;
+    const ctx = readContext(hudRef.current);
+    const incident = ctx && incidentSince(ctx, since);
+    if (!ctx || !incident) return;
+    // things changed: cover and backup are worth one more question
+    declined.current.delete(`${ctx.vehicle.id}:protection`);
+    declined.current.delete(`${ctx.vehicle.id}:roadside_help`);
+    if (phaseRef.current === 'live') pendingIncident.current = { incident, at: performance.now() };
+    else if (phaseRef.current === 'idle') {
+      const sinceCall = (performance.now() - callEndedAt.current) / 1000;
+      const soon = randomIn(CALL_WINDOWS.afterIncident) + Math.max(0, INCIDENT_CALL_GAP_S - sinceCall);
+      nextCallIn.current = Math.min(nextCallIn.current, Math.round(soon));
+    }
+  }, [topEvent]);
+
+  useEffect(() => {
+    if (phase !== 'live') return;
+    const id = window.setInterval(() => {
+      const pending = pendingIncident.current;
+      if (!pending) return;
+      const voice = voiceRef.current;
+      if (performance.now() - pending.at > INCIDENT_NOTE_MAX_AGE_MS || afterGoodbye.current) {
+        pendingIncident.current = null;
+        return;
+      }
+      // never cut into an answer, a booking or the player's own words
+      if (busy.current > 0 || talkingRef.current || speaking.current || voice?.busy) return;
+      pendingIncident.current = null;
+      const vehicle = currentVehicle();
+      let p = pitchRef.current;
+      if (vehicle && p?.id !== CHECKOUT) {
+        // the question that fits the wreck replaces whatever was open (that one comes back later)
+        const top = pitchQueue(vehicle, hudRef.current, declined.current)[0];
+        if (top && URGENT_ITEMS.has(top.id)) {
+          p = top;
+          setPitch(top);
+        }
+      }
+      if (voice) {
+        voice.sendUserText(
+          `[LIVE: ${pending.incident.what} React in at most six words, then ${p ? `ask (item ${p.id}): "${p.ask}"` : 'carry on where you were'}.]`
+        );
+      } else say(`${pending.incident.line}${p ? ` ${p.ask}` : ''}`);
+    }, 350);
+    return () => window.clearInterval(id);
+  }, [phase, say, setPitch]);
 
   // ---- ringing, call clock and the random call schedule (one tick per second)
   useEffect(() => {

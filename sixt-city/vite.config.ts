@@ -650,37 +650,30 @@ function resolveModel(fileName: string): string | null {
   return null;
 }
 
+/** public/models sub-folders whose GLBs have lighter copies in `.model-cache/<folder>/` */
+const OPTIMIZED_PUBLIC_DIRS = ['police', 'npcs', 'character'];
+
+function resolveOptimizedPublicModel(dir: string, fileName: string): string | null {
+  const cacheDir = path.resolve(OPTIMIZED_MODELS_DIR, dir);
+  const optimized = path.resolve(cacheDir, fileName);
+  if (optimized.startsWith(cacheDir) && fs.existsSync(optimized)) return optimized;
+  return null;
+}
+
 /**
  * Serves vehicle GLB/glTF assets from the repo-level `../models` folder under
- * `/models/vehicles/*` without duplicating large binary files in git.
+ * `/models/vehicles/*` without duplicating large binary files in git, and serves
+ * optimized copies of police and NPC models from `.model-cache/<folder>/*`.
  * Files placed in `public/models/vehicles/` still take precedence.
  */
 function sharedParentModelsPlugin(): Plugin {
-  const serveFromSharedDir = (
-    reqUrl: string | undefined,
+  const streamFile = (
+    filePath: string,
+    fileName: string,
     method: string | undefined,
-    res: import('node:http').ServerResponse,
-    next: () => void
+    res: import('node:http').ServerResponse
   ) => {
-    if (!reqUrl || !reqUrl.startsWith('/models/vehicles/')) {
-      next();
-      return;
-    }
-
-    const fileName = path.basename(decodeURIComponent(reqUrl.split('?')[0]));
-    const localPublicPath = path.resolve(__dirname, 'public/models/vehicles', fileName);
-    if (fs.existsSync(localPublicPath)) {
-      next();
-      return;
-    }
-
-    const sharedPath = resolveModel(fileName);
-    if (!sharedPath) {
-      next();
-      return;
-    }
-
-    const stat = fs.statSync(sharedPath);
+    const stat = fs.statSync(filePath);
     const contentType = fileName.endsWith('.glb')
       ? 'model/gltf-binary'
       : fileName.endsWith('.gltf')
@@ -705,7 +698,51 @@ function sharedParentModelsPlugin(): Plugin {
       res.end();
       return;
     }
-    fs.createReadStream(sharedPath).pipe(res);
+    fs.createReadStream(filePath).pipe(res);
+  };
+
+  const serveFromSharedDir = (
+    reqUrl: string | undefined,
+    method: string | undefined,
+    res: import('node:http').ServerResponse,
+    next: () => void
+  ) => {
+    if (!reqUrl) {
+      next();
+      return;
+    }
+
+    const optimizedDir = OPTIMIZED_PUBLIC_DIRS.find((dir) => reqUrl.startsWith(`/models/${dir}/`));
+    if (optimizedDir) {
+      const fileName = path.basename(decodeURIComponent(reqUrl.split('?')[0]));
+      const cached = resolveOptimizedPublicModel(optimizedDir, fileName);
+      if (cached) {
+        streamFile(cached, fileName, method, res);
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (!reqUrl.startsWith('/models/vehicles/')) {
+      next();
+      return;
+    }
+
+    const fileName = path.basename(decodeURIComponent(reqUrl.split('?')[0]));
+    const localPublicPath = path.resolve(__dirname, 'public/models/vehicles', fileName);
+    if (fs.existsSync(localPublicPath)) {
+      next();
+      return;
+    }
+
+    const sharedPath = resolveModel(fileName);
+    if (!sharedPath) {
+      next();
+      return;
+    }
+
+    streamFile(sharedPath, fileName, method, res);
   };
 
   return {
@@ -721,17 +758,26 @@ function sharedParentModelsPlugin(): Plugin {
       });
     },
     closeBundle() {
-      if (!fs.existsSync(SHARED_MODELS_DIR)) return;
-      const outDir = path.resolve(__dirname, 'dist/models/vehicles');
-      fs.mkdirSync(outDir, { recursive: true });
-      const registryPath = path.resolve(__dirname, 'src/config/vehicleRegistry.ts');
-      const registryText = fs.existsSync(registryPath) ? fs.readFileSync(registryPath, 'utf8') : '';
-      for (const file of fs.readdirSync(SHARED_MODELS_DIR)) {
-        if (!file.endsWith('.glb') && !file.endsWith('.gltf')) continue;
-        if (!registryText.includes(file)) continue;
-        const dst = path.join(outDir, file);
-        if (!fs.existsSync(dst)) {
+      if (fs.existsSync(SHARED_MODELS_DIR)) {
+        const outDir = path.resolve(__dirname, 'dist/models/vehicles');
+        fs.mkdirSync(outDir, { recursive: true });
+        const registryPath = path.resolve(__dirname, 'src/config/vehicleRegistry.ts');
+        const registryText = fs.existsSync(registryPath) ? fs.readFileSync(registryPath, 'utf8') : '';
+        for (const file of fs.readdirSync(SHARED_MODELS_DIR)) {
+          if (!file.endsWith('.glb') && !file.endsWith('.gltf')) continue;
+          if (!registryText.includes(file)) continue;
+          const dst = path.join(outDir, file);
           fs.copyFileSync(resolveModel(file) ?? path.join(SHARED_MODELS_DIR, file), dst);
+        }
+      }
+      for (const dir of OPTIMIZED_PUBLIC_DIRS) {
+        const cacheDir = path.resolve(OPTIMIZED_MODELS_DIR, dir);
+        if (!fs.existsSync(cacheDir)) continue;
+        const outDir = path.resolve(__dirname, 'dist/models', dir);
+        fs.mkdirSync(outDir, { recursive: true });
+        for (const file of fs.readdirSync(cacheDir)) {
+          if (!file.endsWith('.glb')) continue;
+          fs.copyFileSync(path.join(cacheDir, file), path.join(outDir, file));
         }
       }
     },
@@ -740,13 +786,11 @@ function sharedParentModelsPlugin(): Plugin {
 
 /**
  * POST /api/intro/realtime-session (Rico, intro), /api/cara/realtime-session (Cara, in-game
- * calls), and /api/advisor/realtime-session (Clara, SIXT AI Advisor): shared handlers that
- * also run as serverless functions on a deployment (api/).
+ * calls): shared handlers that also run as serverless functions on a deployment (api/).
  */
 const REALTIME_ROUTES: Record<string, ReturnType<typeof realtimeSessionHandler>> = {
   '/api/intro/realtime-session': realtimeSessionHandler('intro'),
   '/api/cara/realtime-session': realtimeSessionHandler('cara'),
-  '/api/advisor/realtime-session': realtimeSessionHandler('advisor'),
 };
 
 function introRealtimePlugin(): Plugin {

@@ -7,12 +7,15 @@ import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
+import { STICKER_CATALOG } from '../config/stickerConfig';
+import { StickerSystem } from '../stickers/StickerSystem';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
 import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
+import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
 import { TireEffects } from '../vehicles/TireEffects';
@@ -23,6 +26,8 @@ import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
 import { RendererManager } from './RendererManager';
+import { clearGltfCache } from './gltfLoader';
+import { clearSharedVehicleTemplates } from '../vehicles/VehicleAssetLoader';
 
 /** Keys the radio wheel takes over from steering while it is open */
 const RADIO_WHEEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -55,7 +60,10 @@ export class GameEngine {
   private upsell: UpsellController | null = null;
   /** Police patrols (Munich only) */
   private police: PoliceSystem | null = null;
+  /** Civilian Munich NPCs strolling on pavements and pedestrian zones (Munich only) */
+  private npcs: NpcSystem | null = null;
   private damageEffects!: DamageEffects;
+  private stickerSystem!: StickerSystem;
   private readonly drivingStyle = new DrivingStyleTracker();
   private readonly telemetryService = new DrivingTelemetryService(this.drivingStyle.sessionId);
   private telemetrySyncTimer = 0;
@@ -88,12 +96,17 @@ export class GameEngine {
   private mode: ControlMode = 'character';
   private radioWheelOpen = false;
   private radioWheelSelected = 0;
+  private stickerWheelOpen = false;
+  private stickerWheelSelected = 0;
+  private stickerTargetLabel: string | null = null;
   private debugMode = false;
   private pausedForMenu = false;
   private ready = false;
   private disposed = false;
 
   private rafId: number | null = null;
+  private readonly pendingTimeouts = new Set<number>();
+  private loopErrorCount = 0;
   private lastFrameTime = 0;
   private elapsedTime = 0;
   private accumulator = 0;
@@ -119,7 +132,11 @@ export class GameEngine {
   }
 
   public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
-    this.rendererManager = new RendererManager(this.container, initialQuality);
+    // Kick off independent network & WASM work immediately in parallel
+    const mapDataPromise = MunichMap.prefetchData();
+    CharacterController.prefetchAssets();
+
+    this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
@@ -127,64 +144,109 @@ export class GameEngine {
 
     this.input = new InputManager(this.rendererManager.renderer.domElement);
 
-    // Smart loading: the showroom cars download in parallel while the city is being built
-    this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
+    // Weighted progress across ALL real loading phases (capped at 99% until final render finishes):
+    //   0.03 engine init
+    // + 0.20 Munich map build
+    // + 0.52 SIXT fleet models (all 15)
+    // + 0.09 police patrols & officers
+    // + 0.06 player character & animation retargeting
+    // + 0.08 physics warmup, GPU prewarm & intro staging
+    // = 0.98 max while loading -> transitions directly to ready (BOOK MY CAR) at 100%.
     let worldFraction = 0;
-    let carFraction = 0;
-    const progress = (stage?: string) => {
-      this.setLoadProgress(worldFraction * 0.7 + carFraction * 0.3, stage);
+    let fleetFraction = 0;
+    let policeFraction = 0;
+    let characterFraction = 0;
+    let finalizeFraction = 0;
+
+    const updateProgress = (stage?: string) => {
+      const total =
+        0.03 +
+        worldFraction * 0.2 +
+        fleetFraction * 0.52 +
+        policeFraction * 0.09 +
+        characterFraction * 0.06 +
+        finalizeFraction * 0.08;
+      this.setLoadProgress(total, stage);
     };
-    this.vehicleManager.prefetchHeroes((loaded, total) => {
-      carFraction = loaded / total;
-      progress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
-    });
-    // stream the rest of the fleet only on the start screen, on foot, or standing still in a car
-    this.vehicleManager.setStreamGate(() => {
-      if (this.pausedForMenu) return true;
-      const v = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
-      return !v || v.getSpeedMs() < 0.5;
+    updateProgress('Loading Munich map data');
+
+    // Start building player character & animation retargeting right away (in parallel with map & fleet)
+    this.character = new CharacterController(this.rendererManager.scene, this.physics);
+    void this.character.modelReady.then(() => {
+      characterFraction = 1;
+      updateProgress();
     });
 
-    this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
-      worldFraction = p;
-      progress(stage);
-    });
+    // Smart parallel loading: bounded concurrency (2) avoids peak RAM/VRAM spikes on Apple Silicon
+    this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
+    this.vehicleManager.prefetchFleet((loaded, total) => {
+      fleetFraction = loaded / Math.max(1, total);
+      updateProgress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
+    }, 2);
+
+    this.gameMap = await MunichMap.load(
+      this.physics,
+      VEHICLE_REGISTRY.length,
+      (p, stage) => {
+        worldFraction = p;
+        updateProgress(stage);
+      },
+      mapDataPromise
+    );
     if (this.disposed) return;
     this.rendererManager.scene.add(this.gameMap.group);
-    progress('Preparing the SIXT fleet');
     setActiveMinimapSource(this.gameMap.minimap);
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
+    updateProgress('Preparing the SIXT fleet');
 
-    await this.vehicleManager.spawnFleet(() => {
-      this.publishHudSnapshot(true);
-      const n = this.vehicleManager.getLoadedFleetCount();
-      const total = this.vehicleManager.getTotalFleetCount();
-      if (!this.ready) this.setLoadProgress(0.7 + 0.29 * (n / total), `Preparing the SIXT fleet ${n}/${total}`);
-    }, this.gameMap.vehicleSpawns);
-    // every car is in place on the first frame (the loading slides cover the wait)
-    await this.vehicleManager.whenFleetLoaded();
+    // Start police initialization concurrently with attaching & finishing the SIXT fleet
+    let policePromise: Promise<void> = Promise.resolve();
     if (this.gameMap.getTrafficRoads) {
+      PoliceSystem.prefetchAssets();
       this.police = new PoliceSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
-      await this.police.init(this.gameMap, this.gameMap.playerSpawn, (n, total) =>
-        this.setLoadProgress(0.99, `Police on patrol ${n}/${total}`)
+      policePromise = this.police
+        .init(this.gameMap, this.gameMap.playerSpawn, (n, total) => {
+          policeFraction = n / Math.max(1, total);
+          updateProgress(fleetFraction >= 1 ? `Police on patrol ${n}/${total}` : undefined);
+        })
+        .then(() => {
+          policeFraction = 1;
+          updateProgress();
+        });
+    } else {
+      policeFraction = 1;
+    }
+
+    const fleetPromise = this.vehicleManager
+      .spawnFleet(() => {
+        this.publishHudSnapshot(true);
+      }, this.gameMap.vehicleSpawns)
+      .then(() => this.vehicleManager.whenFleetLoaded());
+
+    await Promise.all([
+      fleetPromise,
+      policePromise,
+      Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]),
+    ]);
+    if (this.disposed) return;
+
+    finalizeFraction = 0.25;
+    updateProgress('Setting up the streets');
+
+    if (this.gameMap.getPedestrianData) {
+      this.npcs = new NpcSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
+      await this.npcs.init(this.gameMap, this.gameMap.playerSpawn, (stage) =>
+        this.setLoadProgress(0.992, stage)
       );
       if (this.disposed) return;
-      this.rendererManager.prewarm(this.police.getRoots());
+      this.police?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
+      this.npcs.setExtraObstacleSource(() => this.police?.getObstacleList() ?? []);
     }
     this.damageEffects = new DamageEffects();
     this.rendererManager.scene.add(this.damageEffects.group);
     void this.telemetryService.initSession(this.mapId, this.vehicleManager.getFleetConditionSnapshots());
-    this.setLoadProgress(0.995, 'Preparing car details');
-    // upload every car in every level of detail now, so switching later never stalls a frame
-    const carRoots = this.vehicleManager.vehicles.map((v) => v.visuals.root);
-    this.vehicleManager.forEachLodLevel(() => this.rendererManager.prewarm(carRoots));
-    // Prewarm GTA map props (totem textures, bridge flags, flamingos) during loading so driving never hitches
-    const mapPrewarm: THREE.Object3D[] = [];
-    for (const name of ['ViceCityProps', 'ViceWelcomeArch']) {
-      const obj = this.gameMap.group.getObjectByName(name);
-      if (obj) mapPrewarm.push(obj);
-    }
-    if (mapPrewarm.length) this.rendererManager.prewarm(mapPrewarm);
+
+    let upsellPrewarmRoot: THREE.Object3D | null = null;
     if (this.gameMap.upsellRun) {
       this.upsell = new UpsellController(
         this.rendererManager.scene,
@@ -197,26 +259,24 @@ export class GameEngine {
           if (active) this.repairVehicleInstance(active, false);
         }
       );
-      this.rendererManager.prewarm([this.upsell.beginPrewarm()]);
-      this.upsell.endPrewarm();
+      upsellPrewarmRoot = this.upsell.beginPrewarm();
       // trunk inventory + booking deal flow show what is really collected on this run
       enableRoadPickups(this.gameMap.upsellRun.name);
     } else {
       disableRoadPickups();
     }
 
-    if (this.disposed) return;
-
-    this.character = new CharacterController(this.rendererManager.scene, this.physics);
     this.cameraController = new CameraController(this.rendererManager.camera, this.physics);
     const spawn = this.gameMap.playerSpawn;
     this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
-    // patrols brake for the player and only leave the kerb when the player is out of sight
+    // patrols & civilian NPCs react to the player position
     const policePlayerPos = new THREE.Vector3();
-    this.police?.setPlayerSource(() => {
+    const getPlayerPos = () => {
       const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
       return car ? car.getPosition(policePlayerPos) : this.character.getPosition(policePlayerPos);
-    });
+    };
+    this.police?.setPlayerSource(getPlayerPos);
+    this.npcs?.setPlayerSource(getPlayerPos);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
     this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
     this.cabinLight.castShadow = false;
@@ -235,12 +295,41 @@ export class GameEngine {
     }
     this.vehicleManager.updateVisuals(1);
 
+    // Place decorative SIXT stickers on curated Munich house facades and selected fleet cars
+    this.stickerSystem = new StickerSystem(this.rendererManager.scene, this.gameMap.group);
+    const houseSpots = this.gameMap.getStickerWallSpots?.() ?? [];
+    this.stickerSystem.placeMapHouseStickers(houseSpots);
+    this.stickerSystem.placeFleetCarStickers(this.vehicleManager.vehicles);
+    finalizeFraction = 0.6;
+    updateProgress('Compiling shaders & staging scene');
+    await new Promise((r) => setTimeout(r, 0));
+    if (this.disposed) return;
+
     // Stage the opening cutscene while the loading screen still covers the canvas: the seated
     // character, the phone and their shaders are all in place before PLAY can be pressed.
-    this.setLoadProgress(1, 'Setting the scene');
-    await Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]);
-    if (this.disposed) return;
     this.stageIntroCutscene();
+
+    // Batched GPU prewarm for fleet, police, and upsell assets (avoids macOS Metal GPU timeouts)
+    const prewarmRoots: THREE.Object3D[] = [
+      ...this.vehicleManager.vehicles.map((v) => v.visuals.root),
+      ...(this.police ? this.police.getRoots() : []),
+      ...(this.npcs ? this.npcs.getRoots() : []),
+      ...(upsellPrewarmRoot ? [upsellPrewarmRoot] : []),
+      // GTA map props (totem textures, bridge flags, flamingos) so driving never hitches
+      ...['ViceCityProps', 'ViceWelcomeArch']
+        .map((name) => this.gameMap.group.getObjectByName(name))
+        .filter((obj): obj is THREE.Object3D => !!obj),
+    ];
+    await this.rendererManager.prewarmAsync(prewarmRoots, () => this.disposed, 3);
+    if (this.disposed) return;
+    this.upsell?.endPrewarm();
+
+    // Release raw GLTF / template caches once all startup instances are cloned into the scene
+    clearGltfCache();
+    clearSharedVehicleTemplates();
+
+    finalizeFraction = 1;
+    updateProgress('Finalizing scene');
     this.rendererManager.render(this.elapsedTime);
 
     this.ready = true;
@@ -251,10 +340,17 @@ export class GameEngine {
     // Expose a clean read-only debug handle on window for testing & diagnostics
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
+      getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
+      setStickerWheelOpen: (open: boolean) => this.setStickerWheelOpen(open),
+      placeSelectedSticker: () => this.placeSelectedSticker(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
       getPolicePatrols: () => this.police?.getPatrols() ?? [],
       getFootPatrols: () => this.police?.getFootPatrols() ?? [],
       simulatePolice: (seconds?: number, cars?: number, seed?: number) => this.police?.simulate(seconds, cars, seed) ?? null,
+      getNpcInfo: () => this.npcs?.getInfo() ?? null,
+      getNpcs: () => this.npcs?.getNpcs() ?? [],
+      simulateNpcs: (seconds?: number, count?: number, seed?: number) => this.npcs?.simulate(seconds, count, seed) ?? null,
+      toggleNpcHeatmap: () => this.npcs?.toggleHeatmap() ?? false,
       introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
@@ -383,6 +479,11 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
+    if (this.rendererManager.isContextLost()) {
+      this.lastFrameTime = now;
+      return;
+    }
+
     const frameDt = Math.min(0.05, Math.max(0.0001, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
     this.elapsedTime += frameDt;
@@ -394,6 +495,25 @@ export class GameEngine {
       this.fpsFrames = 0;
       this.fpsWindowStart = now;
     }
+
+    try {
+      this.tickFrame(now, frameDt);
+      this.loopErrorCount = 0;
+    } catch (err) {
+      this.loopErrorCount++;
+      if (this.loopErrorCount <= 3) {
+        console.error('[GameEngine] Frame error:', err);
+      }
+      // Avoid tight crash loops if Rapier WASM or WebGL enters an unrecoverable state
+      if (this.loopErrorCount >= 10 && this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+        console.error('[GameEngine] Loop halted after repeated errors');
+      }
+    }
+  };
+
+  private tickFrame(now: number, frameDt: number): void {
 
     if (!this.pausedForMenu) {
       this.handleGlobalInputs();
@@ -426,6 +546,7 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
+      this.npcs?.update(frameDt);
       this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.vehicleManager.setCockpitDriverHidden(
         this.mode === 'vehicle' && this.cameraController.getPerspective() === 'cockpit'
@@ -440,6 +561,17 @@ export class GameEngine {
         charPos,
         this.vehicleManager.getActiveVehicle()
       );
+      if (this.stickerSystem) {
+        this.stickerTargetLabel = this.stickerSystem.update(
+          frameDt,
+          this.stickerWheelOpen && this.mode === 'character',
+          this.stickerWheelSelected,
+          this.rendererManager.camera,
+          charPos,
+          this.character.getYaw(),
+          this.vehicleManager.vehicles
+        );
+      }
       this.updateDrivingFeedback(frameDt);
       if (this.upsell) {
         const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
@@ -489,7 +621,7 @@ export class GameEngine {
       this.lastHudPublishTime = now;
       this.publishHudSnapshot(false);
     }
-  };
+  }
 
   private handleGlobalInputs(): void {
     if (this.input.consumePress('KeyE')) {
@@ -522,6 +654,18 @@ export class GameEngine {
     if (this.radioWheelOpen) {
       this.handleRadioWheelInput();
     }
+    // K: on foot it opens / closes the sticker selection wheel (Enter places the chosen sticker)
+    if (this.input.consumePress('KeyK')) {
+      if (this.mode === 'character') {
+        this.setStickerWheelOpen(!this.stickerWheelOpen);
+      } else {
+        this.showToast('Sticker', 'Steig aus (E), um Sticker zu kleben', 2.0);
+      }
+      this.publishHudSnapshot(true);
+    }
+    if (this.stickerWheelOpen) {
+      this.handleStickerWheelInput();
+    }
     // N: next song in the fixed playlist order
     if (this.input.consumePress('KeyN')) {
       if (!this.audio.hasRadio()) {
@@ -553,7 +697,7 @@ export class GameEngine {
     if (open === this.radioWheelOpen) return;
     this.radioWheelOpen = open;
     // the arrows steer the car otherwise; W/S/A/D keep driving while the wheel is open
-    this.input.setSuppressedKeys(open ? RADIO_WHEEL_KEYS : []);
+    this.input.setSuppressedKeys(this.radioWheelOpen || this.stickerWheelOpen ? RADIO_WHEEL_KEYS : []);
     if (open) {
       this.radioWheelSelected = this.audio.isRadioOn() ? this.audio.getTrackIndex() : RADIO_OFF;
     } else if (this.audio.isRadioOn()) {
@@ -563,6 +707,54 @@ export class GameEngine {
       this.showToast('Radio', 'Off', 1.4);
     }
     this.publishHudSnapshot(true);
+  }
+
+  /**
+   * Sticker wheel (on foot, K): arrow keys cycle through the 15 SIXT stickers,
+   * Enter sticks the chosen sticker onto the surface ahead, K or Esc closes it.
+   */
+  private setStickerWheelOpen(open: boolean): void {
+    if (open === this.stickerWheelOpen) return;
+    if (open && this.mode !== 'character') return;
+    this.stickerWheelOpen = open;
+    this.input.setSuppressedKeys(this.radioWheelOpen || this.stickerWheelOpen ? RADIO_WHEEL_KEYS : []);
+    if (!open) {
+      this.stickerTargetLabel = null;
+    }
+    this.publishHudSnapshot(true);
+  }
+
+  private placeSelectedSticker(): boolean {
+    if (this.mode !== 'character' || !this.stickerSystem) return false;
+    const charPos = this.character.getPosition(this.tempPlayerPos);
+    const placed = this.stickerSystem.placePlayerSticker(
+      this.stickerWheelSelected,
+      this.rendererManager.camera,
+      charPos,
+      this.character.getYaw(),
+      this.vehicleManager.vehicles
+    );
+    if (!placed) return false;
+    this.audio.playStickerSlap();
+    this.showToast('Sticker geklebt', `${placed.sticker.title} → ${placed.targetLabel}`, 2.2);
+    return true;
+  }
+
+  private handleStickerWheelInput(): void {
+    const count = STICKER_CATALOG.length;
+    let step = 0;
+    if (this.input.consumePress('ArrowRight') || this.input.consumePress('ArrowDown')) step += 1;
+    if (this.input.consumePress('ArrowLeft') || this.input.consumePress('ArrowUp')) step -= 1;
+    if (step !== 0 && count > 0) {
+      this.stickerWheelSelected = (((this.stickerWheelSelected + step) % count) + count) % count;
+      this.publishHudSnapshot(true);
+    }
+    if (this.input.consumePress('Enter')) {
+      this.placeSelectedSticker();
+      this.setStickerWheelOpen(false);
+    } else if (this.input.consumePress('Escape')) {
+      this.setStickerWheelOpen(false);
+    }
   }
 
   private handleRadioWheelInput(): void {
@@ -614,6 +806,7 @@ export class GameEngine {
   }
 
   private enterVehicle(vehicle: VehicleController): void {
+    this.setStickerWheelOpen(false);
     this.character.setActive(false);
     this.vehicleManager.enterVehicle(vehicle);
     this.audio.thud(2.2);
@@ -626,9 +819,10 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
-  /** Debug/tests: jump straight into a specific fleet car */
+  /** Updates loading progress (strictly capped below 100% until ready === true) */
   private setLoadProgress(progress: number, stage?: string): void {
-    this.loadProgress = Math.max(this.loadProgress, Math.min(1, progress));
+    const cap = this.ready ? 1 : 0.99;
+    this.loadProgress = Math.max(this.loadProgress, Math.min(cap, progress));
     if (stage) this.loadStage = stage;
     if (!this.ready) this.onHudUpdate({ ...this.buildLoadingSnapshot() });
   }
@@ -674,6 +868,9 @@ export class GameEngine {
       radioTrackIndex: 0,
       radioWheelOpen: false,
       radioWheelSelected: 0,
+      stickerWheelOpen: false,
+      stickerWheelSelected: 0,
+      stickerTargetLabel: null,
       upsell: null,
     };
   }
@@ -687,7 +884,10 @@ export class GameEngine {
   }
 
   public setPausedForMenu(paused: boolean, keepAudio = false): void {
-    if (paused) this.setRadioWheelOpen(false);
+    if (paused) {
+      this.setRadioWheelOpen(false);
+      this.setStickerWheelOpen(false);
+    }
     this.pausedForMenu = paused;
     this.input?.setUiBlocked(paused);
     this.audio.setSuspended(paused && !keepAudio);
@@ -999,11 +1199,11 @@ export class GameEngine {
     }
   }
 
-  /** Sharpest texture filtering for a car seen up close (cockpit, booking showroom) */
+  /** Crisp texture filtering for a car seen up close (capped at 4x to avoid GPU upload/bandwidth spikes) */
   private sharpenVehicle(vehicle: VehicleController): void {
     if (this.sharpenedVehicles.has(vehicle)) return;
     this.sharpenedVehicles.add(vehicle);
-    const aniso = this.rendererManager.getMaxAnisotropy();
+    const aniso = Math.min(4, this.rendererManager.getMaxAnisotropy());
     vehicle.visuals.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -1209,9 +1409,11 @@ export class GameEngine {
           this.damageEffects.spawnImpactBurst(chainRes.worldHitPoint, chainRes.severity, chainRes.glassShattered);
           if (chainRes.triggeredExplosion) {
             // Slight stagger for epic GTA chain explosions!
-            window.setTimeout(() => {
+            const tid = window.setTimeout(() => {
+              this.pendingTimeouts.delete(tid);
               if (!this.disposed) this.handleVehicleExplosion(other);
             }, 260 + Math.random() * 240);
+            this.pendingTimeouts.add(tid);
           }
         }
       }
@@ -1392,6 +1594,9 @@ export class GameEngine {
       radioTrackIndex: this.audio.getTrackIndex(),
       radioWheelOpen: this.radioWheelOpen,
       radioWheelSelected: this.radioWheelSelected,
+      stickerWheelOpen: this.stickerWheelOpen,
+      stickerWheelSelected: this.stickerWheelSelected,
+      stickerTargetLabel: this.stickerTargetLabel,
       upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
     };
   }
@@ -1403,6 +1608,8 @@ export class GameEngine {
 
   public dispose(): void {
     this.disposed = true;
+    for (const tid of this.pendingTimeouts) window.clearTimeout(tid);
+    this.pendingTimeouts.clear();
     this.introCutscene?.dispose();
     this.introCutscene = null;
     this.bookingShowroom?.dispose();
@@ -1419,7 +1626,9 @@ export class GameEngine {
     this.tireEffects?.dispose();
     this.upsell?.dispose();
     this.police?.dispose();
+    this.npcs?.dispose();
     this.damageEffects?.dispose();
+    this.stickerSystem?.dispose();
     this.character?.dispose();
     this.vehicleManager?.dispose();
     this.gameMap?.dispose();

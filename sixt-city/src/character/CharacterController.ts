@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { loadSharedGltf, prefetchSharedGltf } from '../engine/gltfLoader';
+import { attachSixtSocks, buildProceduralSock } from './SixtSocks';
 import { seatedOccupants } from './SeatedOccupants';
 import { InputManager } from '../engine/InputManager';
 import {
@@ -230,6 +231,10 @@ export class CharacterController {
       shin.castShadow = true;
       pivot.add(shin);
 
+      const sock = buildProceduralSock();
+      sock.position.y = -0.65;
+      pivot.add(sock);
+
       const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.11, 0.26), shoeMat);
       shoe.position.set(0, -0.82, 0.04);
       shoe.castShadow = true;
@@ -245,17 +250,22 @@ export class CharacterController {
     buildLeg(this.rightLegPivot, 0.12);
   }
 
+  /** Kick off network downloads for the player character & animation clips at startup */
+  public static prefetchAssets(): void {
+    prefetchSharedGltf('/models/character/gavin_reed.glb');
+    prefetchSharedGltf('/models/character/mixamo_anims.glb');
+  }
+
   private async loadGavinCharacter(): Promise<void> {
-    const loader = new GLTFLoader();
     try {
       const [gavinGltf, animGltf] = await Promise.all([
-        loader.loadAsync('/models/character/gavin_reed.glb'),
-        loader.loadAsync('/models/character/mixamo_anims.glb'),
+        loadSharedGltf('/models/character/gavin_reed.glb'),
+        loadSharedGltf('/models/character/mixamo_anims.glb'),
       ]);
 
       if (this.disposed) return;
 
-      const model = gavinGltf.scene;
+      const model = SkeletonUtils.clone(gavinGltf.scene) as THREE.Group;
       let gavinSkinned: THREE.SkinnedMesh | null = null;
       model.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -402,6 +412,8 @@ export class CharacterController {
       // Still in the rest pose here (no action has played yet): remember where the soles are
       this.soleSamples = this.collectSoleSamples(model);
       this.modelNode = model;
+      // SIXT merch socks under cropped jeans (added before the driver copy so he keeps them on)
+      attachSixtSocks(model);
       this.setupPhoneCallRig(model);
 
       // The same person sits behind the wheel while driving: hand the cars a rest-pose copy

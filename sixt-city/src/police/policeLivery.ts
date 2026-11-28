@@ -32,13 +32,29 @@ function repaintedTexture(source: THREE.Texture): THREE.Texture {
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
   repaintLiveryPixels(data.data, canvas.width, canvas.height);
   ctx.putImageData(data, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
+
+  // Downscale the 2048px repainted livery to 1024px for GPU upload (75% less VRAM) and free source
+  let finalCanvas = canvas;
+  if (canvas.width > 1024 || canvas.height > 1024) {
+    finalCanvas = document.createElement('canvas');
+    finalCanvas.width = Math.min(1024, canvas.width);
+    finalCanvas.height = Math.min(1024, canvas.height);
+    const dctx = finalCanvas.getContext('2d')!;
+    dctx.imageSmoothingEnabled = true;
+    dctx.imageSmoothingQuality = 'high';
+    dctx.drawImage(canvas, 0, 0, finalCanvas.width, finalCanvas.height);
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  const tex = new THREE.CanvasTexture(finalCanvas);
   tex.flipY = source.flipY;
   tex.colorSpace = source.colorSpace;
   tex.wrapS = source.wrapS;
   tex.wrapT = source.wrapT;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.channel = source.channel;
+  source.dispose();
   repainted = tex;
   return tex;
 }

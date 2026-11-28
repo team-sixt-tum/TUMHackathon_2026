@@ -75,6 +75,10 @@ export class IntroCutsceneScene {
   private readonly eye = new THREE.Vector3();
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
+  private readonly tmpAxisX = new THREE.Vector3(1, 0, 0);
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpIdQuat = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler();
 
   constructor(opts: {
     camera: THREE.PerspectiveCamera;
@@ -446,7 +450,7 @@ export class IntroCutsceneScene {
     if (this.spineBone) {
       const breathe = Math.sin(this.time * 1.5) * 0.012;
       this.spineBone.quaternion.copy(this.spineRest).multiply(
-        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), breathe)
+        this.tmpQuat.setFromAxisAngle(this.tmpAxisX, breathe)
       );
     }
     this.talkBlend += ((this.playerTalking ? 1 : 0) - this.talkBlend) * Math.min(1, dt * 7);
@@ -459,10 +463,11 @@ export class IntroCutsceneScene {
       const speech = (Math.sin(this.time * 11.3) * 0.022 + Math.sin(this.time * 6.1 + 1.3) * 0.028) * talk;
       const nod = Math.sin(this.time * 0.7) * 0.03 * (1 - talk) + speech;
       const turn = Math.sin(this.time * 0.31) * 0.05 * (1 - talk) + Math.sin(this.time * 2.3) * 0.04 * talk;
+      this.tmpEuler.set(nod, turn, 0);
       this.headBone.quaternion
         .copy(this.headRest)
         .slerp(this.headTalk, talk)
-        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(nod, turn, 0)));
+        .multiply(this.tmpQuat.setFromEuler(this.tmpEuler));
     }
     if (this.phoneLight && this.phone) {
       // screen glow: sits out in front of the glass so it lights the face, not the knuckles
@@ -490,7 +495,7 @@ export class IntroCutsceneScene {
     }
     // dev aid: `window.__INTRO_CAM__ = [x, y, z, fov]` orbits the phone (offset in the phone's own frame: +z is in front of the screen)
     const orbit = (window as unknown as { __INTRO_CAM__?: number[] }).__INTRO_CAM__;
-    const carQuat = this.car ? this.car.visuals.root.quaternion : new THREE.Quaternion();
+    const carQuat = this.car ? this.car.visuals.root.quaternion : this.tmpIdQuat;
     this.tmpA
       .set(
         THREE.MathUtils.lerp(shot.from[0], shot.to[0], t),
@@ -516,7 +521,22 @@ export class IntroCutsceneScene {
   }
 
   public dispose(): void {
+    if (this.phone) {
+      this.phone.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) m.dispose();
+        }
+      });
+      this.phone.removeFromParent();
+      this.phone = null;
+      this.screenMat = null;
+    }
     if (this.seated) {
+      this.seated.traverse((o) => {
+        if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+      });
       this.seated.removeFromParent();
       this.seated = null;
     }

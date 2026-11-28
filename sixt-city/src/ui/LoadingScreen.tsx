@@ -94,6 +94,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
         {SLIDES.map((slide, idx) => {
           const isActive = idx === slideState.active;
           const isPrev = idx === slideState.prev;
+          const isNext = idx === (slideState.active + 1) % SLIDES.length;
           return (
             <div
               key={slide.id}
@@ -104,7 +105,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
                 src={slide.image}
                 alt=""
                 className="gta-slide-img"
-                loading="eager"
+                loading={isActive || isNext ? 'eager' : 'lazy'}
+                fetchPriority={idx === 0 ? 'high' : 'low'}
                 decoding="async"
                 draggable={false}
               />
@@ -137,17 +139,22 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
             <span>BOOK MY CAR</span>
           </button>
         ) : (
-          <div className="gta-minimal-loader" role="status" aria-label="Loading">
-            <span
-              className="gta-loader-fill"
-              style={{ width: `${Math.max(4, Math.min(100, Math.round(progress * 100)))}%` }}
-              aria-hidden="true"
-            />
-            <span className="gta-loader-content">
-              <span className="gta-spinner-ring" />
-              <span className="gta-loader-label">LOADING {Math.round(progress * 100)}%</span>
-            </span>
-          </div>
+          (() => {
+            const pct = Math.min(99, Math.floor(Math.max(0, progress) * 100));
+            return (
+              <div className="gta-minimal-loader" role="status" aria-label="Loading">
+                <span
+                  className="gta-loader-fill"
+                  style={{ width: `${Math.max(4, pct)}%` }}
+                  aria-hidden="true"
+                />
+                <span className="gta-loader-content">
+                  <span className="gta-spinner-ring" />
+                  <span className="gta-loader-label">LOADING {pct}%</span>
+                </span>
+              </div>
+            );
+          })()
         )}
       </div>
     </div>

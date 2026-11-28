@@ -775,6 +775,43 @@ export class GameAudio {
     }
   }
 
+  /** Crisp vinyl slap + subtle pop SFX when the player sticks a sticker onto a wall or car */
+  public playStickerSlap(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const t = ctx.currentTime;
+
+    // 1. Short papery/vinyl slap transient from filtered noise
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1900, t);
+    bp.frequency.exponentialRampToValueAtTime(650, t + 0.08);
+    bp.Q.value = 1.4;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.32, t);
+    nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.sfxBus);
+    noise.start(t, Math.random() * 0.4);
+    noise.stop(t + 0.095);
+
+    // 2. Pleasant tactile pop (quick rising pitch snap)
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.055);
+    const oGain = ctx.createGain();
+    oGain.gain.setValueAtTime(0.18, t);
+    oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+    osc.connect(oGain);
+    oGain.connect(this.sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.085);
+  }
+
   public dispose(): void {
     this.unsubscribeDuck?.();
     this.unsubscribeDuck = null;

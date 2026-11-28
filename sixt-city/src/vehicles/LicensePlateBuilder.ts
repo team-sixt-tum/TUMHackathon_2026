@@ -262,28 +262,62 @@ export function attachLicensePlatesToGltfVehicle(
     obj.visible = false;
   });
 
-  // Helper: sample exact outermost bumper/recess surface Z in chassis local space at height targetY
-  const sampleSurfaceZ = (targetY: number, isFront: boolean): number | null => {
-    let extZ = isFront ? -Infinity : Infinity;
+  // Helper: sample exact outermost front & rear bumper/recess surface Z in a single pass with bbox culling
+  const sampleFrontAndRearSurfaceZ = (
+    targetFrontY: number,
+    targetRearY: number
+  ): { frontZ: number | null; rearZ: number | null } => {
+    let frontExtZ = -Infinity;
+    let rearExtZ = Infinity;
     const halfBandY = 0.072;
     const halfWidthX = 0.19;
+    const frontMinY = targetFrontY - halfBandY;
+    const frontMaxY = targetFrontY + halfBandY;
+    const rearMinY = targetRearY - halfBandY;
+    const rearMaxY = targetRearY + halfBandY;
 
     modelScene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !obj.visible || !obj.geometry) return;
-      const pos = obj.geometry.attributes.position as THREE.BufferAttribute | undefined;
+      const geo = obj.geometry as THREE.BufferGeometry;
+      const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
       if (!pos || pos.count === 0) return;
 
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      if (geo.boundingBox) {
+        tempBox.copy(geo.boundingBox).applyMatrix4(obj.matrixWorld).applyMatrix4(invChassis);
+        if (tempBox.max.x < -halfWidthX || tempBox.min.x > halfWidthX) return;
+        const hitsFront = tempBox.max.z > 0.4 && tempBox.max.y >= frontMinY && tempBox.min.y <= frontMaxY;
+        const hitsRear = tempBox.min.z < -0.4 && tempBox.max.y >= rearMinY && tempBox.min.y <= rearMaxY;
+        if (!hitsFront && !hitsRear) return;
+      }
+
       toChassis.multiplyMatrices(invChassis, obj.matrixWorld);
-      for (let i = 0; i < pos.count; i++) {
-        pt.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis);
-        if (Math.abs(pt.x) <= halfWidthX && Math.abs(pt.y - targetY) <= halfBandY) {
-          if (isFront && pt.z > 0.4 && pt.z > extZ) extZ = pt.z;
-          if (!isFront && pt.z < -0.4 && pt.z < extZ) extZ = pt.z;
-        }
+      const e = toChassis.elements;
+      const e0 = e[0], e1 = e[1], e2 = e[2];
+      const e4 = e[4], e5 = e[5], e6 = e[6];
+      const e8 = e[8], e9 = e[9], e10 = e[10];
+      const e12 = e[12], e13 = e[13], e14 = e[14];
+      const count = pos.count;
+      for (let i = 0; i < count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const pz = pos.getZ(i);
+        const cx = e0 * px + e4 * py + e8 * pz + e12;
+        if (cx < -halfWidthX || cx > halfWidthX) continue;
+        const cy = e1 * px + e5 * py + e9 * pz + e13;
+        const inFrontY = cy >= frontMinY && cy <= frontMaxY;
+        const inRearY = cy >= rearMinY && cy <= rearMaxY;
+        if (!inFrontY && !inRearY) continue;
+        const cz = e2 * px + e6 * py + e10 * pz + e14;
+        if (inFrontY && cz > 0.4 && cz > frontExtZ) frontExtZ = cz;
+        if (inRearY && cz < -0.4 && cz < rearExtZ) rearExtZ = cz;
       }
     });
 
-    return Number.isFinite(extZ) ? extZ : null;
+    return {
+      frontZ: Number.isFinite(frontExtZ) ? frontExtZ : null,
+      rearZ: Number.isFinite(rearExtZ) ? rearExtZ : null,
+    };
   };
 
   const isSuv = config.bodyStyle === 'boxySuv' || config.bodyStyle === 'sleekSuv';
@@ -292,17 +326,19 @@ export function attachLicensePlatesToGltfVehicle(
     rearHeight: isSuv ? 0.88 : 0.78,
   };
 
+  const frontY = !detectedFrontBox.isEmpty()
+    ? (detectedFrontBox.min.y + detectedFrontBox.max.y) * 0.5
+    : groundY + heights.frontHeight;
+  const rearY = !detectedRearBox.isEmpty()
+    ? (detectedRearBox.min.y + detectedRearBox.max.y) * 0.5
+    : groundY + heights.rearHeight;
+
+  const sampled = sampleFrontAndRearSurfaceZ(frontY, rearY);
+
   // --- FRONT LICENSE PLATE (+Z) ---
-  let frontY = groundY + heights.frontHeight;
-  let frontZ: number;
-  if (!detectedFrontBox.isEmpty()) {
-    frontY = (detectedFrontBox.min.y + detectedFrontBox.max.y) * 0.5;
-    const surfaceZ = sampleSurfaceZ(frontY, true);
-    frontZ = Math.max(detectedFrontBox.max.z - 0.004, (surfaceZ ?? detectedFrontBox.max.z) + 0.004);
-  } else {
-    const surfaceZ = sampleSurfaceZ(frontY, true);
-    frontZ = (surfaceZ ?? config.chassisDimensions[2] * 0.5) + 0.008;
-  }
+  const frontZ = !detectedFrontBox.isEmpty()
+    ? Math.max(detectedFrontBox.max.z - 0.004, (sampled.frontZ ?? detectedFrontBox.max.z) + 0.004)
+    : (sampled.frontZ ?? config.chassisDimensions[2] * 0.5) + 0.008;
 
   const frontPlate = createGtaSixtLicensePlate();
   frontPlate.name = 'FrontLicensePlate_GTA_SIXT';
@@ -310,16 +346,9 @@ export function attachLicensePlatesToGltfVehicle(
   chassisMesh.add(frontPlate);
 
   // --- REAR LICENSE PLATE (-Z) ---
-  let rearY = groundY + heights.rearHeight;
-  let rearZ: number;
-  if (!detectedRearBox.isEmpty()) {
-    rearY = (detectedRearBox.min.y + detectedRearBox.max.y) * 0.5;
-    const surfaceZ = sampleSurfaceZ(rearY, false);
-    rearZ = Math.min(detectedRearBox.min.z + 0.004, (surfaceZ ?? detectedRearBox.min.z) - 0.004);
-  } else {
-    const surfaceZ = sampleSurfaceZ(rearY, false);
-    rearZ = (surfaceZ ?? -config.chassisDimensions[2] * 0.5) - 0.008;
-  }
+  const rearZ = !detectedRearBox.isEmpty()
+    ? Math.min(detectedRearBox.min.z + 0.004, (sampled.rearZ ?? detectedRearBox.min.z) - 0.004)
+    : (sampled.rearZ ?? -config.chassisDimensions[2] * 0.5) - 0.008;
 
   const rearPlate = createGtaSixtLicensePlate();
   rearPlate.name = 'RearLicensePlate_GTA_SIXT';
