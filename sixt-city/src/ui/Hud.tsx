@@ -214,7 +214,8 @@ export const Hud: React.FC<HudProps> = ({
       )}
 
       {/* TOP CENTER: 5-LEVEL OBJECTIVE HUD */}
-      {!hud.wasted && !hud.insuranceGates && (
+      {/* one card at the top: the level, unless there is an insurance message (cover offer / choice) */}
+      {!hud.wasted && !hud.insuranceGates && hud.upsell?.cover?.state !== 'offer' && (
         <div
           key={`lvl-${currentLevel}`}
           className={`fx-level-hud single${currentLevel === 4 ? ' insurance' : ''}`}
