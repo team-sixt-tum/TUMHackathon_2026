@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { inBox } from './crop';
+import { buildChunkedInstances } from './chunkedInstances';
 import { Flat, Geo, Ring } from './geometry';
 import { Box, MunichRoad } from './types';
 
@@ -494,18 +495,31 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
   if (lamps.length) {
     const poleMat = new THREE.MeshStandardMaterial({ color: '#2d3a32', roughness: 0.55, metalness: 0.5 });
     const glassMat = new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: '#ffcf86', emissiveIntensity: 0.35, roughness: 0.2 });
-    const poleG = new THREE.CylinderGeometry(0.06, 0.1, 5.4, 8).translate(0, 2.7, 0);
-    const armG = new THREE.BoxGeometry(0.06, 0.06, 0.9).translate(0, 5.25, 0.45);
-    const headG = new THREE.CylinderGeometry(0.18, 0.28, 0.45, 6).translate(0, 5.0, 0.9);
-    const [poles, arms, heads] = [poleG, armG, headG].map((geo, k) => new THREE.InstancedMesh(geo, k === 2 ? glassMat : poleMat, lamps.length));
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-    lamps.forEach((l, i) => {
+    const poleG = new THREE.CylinderGeometry(0.06, 0.1, 5.4, 8);
+    poleG.translate(0, 2.7, 0);
+    const armG = new THREE.BoxGeometry(0.06, 0.06, 0.9);
+    armG.translate(0, 5.25, 0.45);
+    const headG = new THREE.CylinderGeometry(0.18, 0.28, 0.45, 6);
+    headG.translate(0, 5.0, 0.9);
+    const one = new THREE.Vector3(1, 1, 1);
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const instances = lamps.map((l) => {
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, l.yaw);
-      m.compose(v.set(l.x, 0, l.z), q, one);
-      poles.setMatrixAt(i, m); arms.setMatrixAt(i, m); heads.setMatrixAt(i, m);
+      const m = new THREE.Matrix4().compose(v.set(l.x, 0, l.z), q, one);
       o.physics.addStaticCylinder(l.x, 1.5, l.z, 1.5, 0.14);
+      return { matrices: [m, m, m] };
     });
-    for (const im of [poles, arms, heads]) { im.castShadow = true; im.frustumCulled = false; g.add(im); }
+    g.add(
+      buildChunkedInstances(
+        [
+          { geometry: poleG, material: poleMat },
+          { geometry: armG, material: poleMat },
+          { geometry: headG, material: glassMat, castShadow: false },
+        ],
+        instances
+      )
+    );
   }
 
   // ---------------------------------------------------------------- Munich traffic lights (portals, cantilevers & poles)

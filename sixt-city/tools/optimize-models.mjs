@@ -1,6 +1,5 @@
 // Builds lighter copies of the car GLBs in ../models into .model-cache/ (git-ignored):
-// welded + simplified geometry (about a third of the triangles, max deviation ~0.4% of the
-// model size). Node names are kept, so steering-wheel lookups
+// compacted and welded geometry (lossless). Node names are kept, so steering-wheel lookups
 // and the wheel detection keep working. Runs automatically before `npm run dev` / `build`
 // and only re-processes models that are new or changed.
 import fs from 'node:fs';
@@ -8,13 +7,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { compactPrimitive, simplify, weld } from '@gltf-transform/functions';
-import { MeshoptSimplifier } from 'meshoptimizer';
+import { compactPrimitive, weld } from '@gltf-transform/functions';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(here, '../../models');
 const OUT = path.resolve(here, '../.model-cache');
-const VERSION = 'v2-compact-r0.2-e0.004'; // bump to rebuild the cache when settings change
+const VERSION = 'v3-lossless'; // bump to rebuild the cache when settings change
 
 if (!fs.existsSync(SRC)) {
   console.log('[optimize-models] no ../models folder, skipping');
@@ -24,7 +22,6 @@ fs.mkdirSync(OUT, { recursive: true });
 const stampFile = path.join(OUT, '.version');
 const stamp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, 'utf8') : '';
 
-await MeshoptSimplifier.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 let done = 0;
 for (const file of fs.readdirSync(SRC).filter((f) => f.endsWith('.glb'))) {
@@ -39,7 +36,9 @@ for (const file of fs.readdirSync(SRC).filter((f) => f.endsWith('.glb'))) {
     for (const mesh of doc.getRoot().listMeshes()) {
       for (const prim of mesh.listPrimitives()) compactPrimitive(prim);
     }
-    await doc.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.2, error: 0.004 }));
+    // No mesh simplification: it moved vertices on curved body panels while keeping their old
+    // normals, which made the paint look dented. Only lossless vertex welding remains.
+    await doc.transform(weld());
     await io.write(dst, doc);
     const mb = (n) => (n / 1e6).toFixed(1);
     console.log(`[optimize-models] ${file}: ${mb(fs.statSync(src).size)} MB -> ${mb(fs.statSync(dst).size)} MB (${Date.now() - t0} ms)`);

@@ -1836,3 +1836,697 @@ body,
   color: rgba(255, 255, 255, 0.75);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
+
+/* ==================== MINIMAL / FUTURISTIC HUD ==================== */
+:root {
+  --fx-glass: rgba(8, 10, 14, 0.42);
+  --fx-line: rgba(255, 255, 255, 0.14);
+  --fx-text: rgba(255, 255, 255, 0.92);
+  --fx-dim: rgba(255, 255, 255, 0.5);
+  --fx-accent: #ff5f00;
+  --fx-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+}
+
+/* --- top left */
+.fx-top-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.fx-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.fx-logo {
+  padding: 3px 7px;
+  background: var(--fx-accent);
+  color: #fff;
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  border-radius: 3px;
+}
+
+.fx-brand-name {
+  font-size: 12px;
+  font-weight: 300;
+  letter-spacing: 0.5em;
+  color: var(--fx-text);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.fx-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--fx-dim);
+  font: 600 10px/1 var(--fx-mono);
+  letter-spacing: 0.18em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  cursor: default;
+}
+
+.fx-status.warn,
+.fx-status.bad {
+  cursor: pointer;
+}
+
+.fx-status-dim {
+  opacity: 0.6;
+}
+
+.fx-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fx-dim);
+  flex-shrink: 0;
+}
+
+.fx-status.ok .fx-dot,
+.fx-dot.ok {
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+
+.fx-status.warn .fx-dot,
+.fx-dot.warn {
+  background: #fbbf24;
+  box-shadow: 0 0 8px #fbbf24;
+}
+
+.fx-status.bad .fx-dot {
+  background: #f87171;
+  box-shadow: 0 0 8px #f87171;
+}
+
+/* --- top right toolbar */
+.fx-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--fx-glass);
+  border: 1px solid var(--fx-line);
+  border-radius: 8px;
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.fx-seg {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  color: var(--fx-dim);
+  font: 700 10px/1 var(--fx-mono);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.fx-seg:hover {
+  color: var(--fx-text);
+}
+
+.fx-seg.active {
+  color: #fff;
+  background: rgba(255, 95, 0, 0.85);
+}
+
+.fx-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--fx-line);
+}
+
+/* --- keys (controls) */
+.fx-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-self: flex-end;
+  padding: 10px 12px;
+  background: var(--fx-glass);
+  border: 1px solid var(--fx-line);
+  border-radius: 8px;
+  backdrop-filter: blur(12px);
+}
+
+.fx-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 10px/1 var(--fx-mono);
+  letter-spacing: 0.14em;
+  color: var(--fx-dim);
+  text-transform: uppercase;
+}
+
+.fx-keys kbd,
+.fx-action kbd {
+  min-width: 18px;
+  padding: 2px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  background: none;
+  color: var(--fx-text);
+  font: 700 9px/1.2 var(--fx-mono);
+  text-align: center;
+}
+
+/* --- car card (on foot) */
+.fx-car-card {
+  position: fixed;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'main price'
+    'actions actions';
+  column-gap: 36px;
+  row-gap: 12px;
+  padding: 14px 18px 12px;
+  min-width: 340px;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.55), rgba(8, 10, 14, 0.38));
+  border: 1px solid var(--fx-line);
+  border-top: 1px solid var(--fx-accent);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  pointer-events: auto;
+  animation: fx-rise 0.22s ease-out;
+}
+
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.fx-car-main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fx-car-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 9px/1 var(--fx-mono);
+  letter-spacing: 0.24em;
+  color: var(--fx-dim);
+}
+
+.fx-car-name {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--fx-text);
+}
+
+.fx-car-specs {
+  display: flex;
+  gap: 12px;
+  font: 500 10px/1 var(--fx-mono);
+  letter-spacing: 0.1em;
+  color: var(--fx-dim);
+}
+
+.fx-car-specs span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fx-car-price {
+  grid-area: price;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.fx-price {
+  font: 300 26px/1 var(--fx-mono);
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+
+.fx-price-unit {
+  margin-top: 4px;
+  font: 600 9px/1 var(--fx-mono);
+  letter-spacing: 0.24em;
+  color: var(--fx-dim);
+}
+
+.fx-car-actions {
+  grid-area: actions;
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+}
+
+.fx-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  background: none;
+  border: none;
+  font: 700 10px/1 var(--fx-mono);
+  letter-spacing: 0.22em;
+  color: var(--fx-text);
+  cursor: default;
+}
+
+.fx-action.primary {
+  color: var(--fx-accent);
+  cursor: pointer;
+}
+
+.fx-action.primary kbd {
+  border-color: var(--fx-accent);
+  color: var(--fx-accent);
+}
+
+.fx-hint {
+  font: 600 10px/1 var(--fx-mono) !important;
+  letter-spacing: 0.24em;
+  opacity: 0.6;
+}
+
+/* --- driving strip */
+.fx-drive-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-right: 4px;
+  pointer-events: auto;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+.fx-drive-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fx-text);
+}
+
+.fx-drive-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 500 10px/1 var(--fx-mono);
+  letter-spacing: 0.14em;
+  color: var(--fx-dim);
+}
+
+.fx-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: var(--fx-glass);
+  border: 1px solid var(--fx-line);
+  border-radius: 6px;
+  color: var(--fx-text);
+  cursor: pointer;
+}
+
+/* --- speedometer: frameless */
+.hud-bottom-right .speedometer-card {
+  background: radial-gradient(circle, rgba(8, 10, 14, 0.45) 55%, rgba(8, 10, 14, 0) 72%);
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.hud-bottom-right .speedo-value {
+  font-family: var(--fx-mono);
+  font-weight: 300;
+}
+
+.hud-bottom-right .speedo-unit,
+.hud-bottom-right .gear-badge {
+  font-family: var(--fx-mono);
+  letter-spacing: 0.2em;
+}
+
+/* --- minimap: round, no frame clutter */
+.minimap-shell {
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  backdrop-filter: none !important;
+}
+
+.minimap-frame {
+  border-radius: 50% !important;
+  overflow: hidden;
+  border: 1px solid var(--fx-line) !important;
+  box-shadow: 0 0 0 4px rgba(8, 10, 14, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35) !important;
+}
+
+.minimap-street-bar {
+  justify-content: center;
+  background: none !important;
+  border: none !important;
+  font-family: var(--fx-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+.minimap-street-bar .street-label {
+  font-size: 10px !important;
+  font-weight: 600 !important;
+}
+
+.minimap-street-bar .street-dot {
+  display: none;
+}
+
+/* --- toasts in the same language */
+.hud-toast {
+  border-left: none;
+  border-top: 1px solid var(--fx-accent);
+  background: var(--fx-glass);
+  border-radius: 8px;
+}
+
+.hud-toast-title {
+  font-family: var(--fx-mono);
+  font-size: 9px;
+  letter-spacing: 0.28em;
+}
+
+.hud-toast-text {
+  font-size: 14px;
+}
+
+/* --- booking modal in the minimal HUD language */
+.booking-modal {
+  background: rgba(10, 12, 16, 0.88) !important;
+  border: 1px solid var(--fx-line) !important;
+  border-top: 1px solid var(--fx-accent) !important;
+  border-radius: 12px !important;
+  backdrop-filter: blur(18px);
+}
+
+.booking-modal .booking-header h2 {
+  font-size: 20px;
+  letter-spacing: 0.01em;
+}
+
+.booking-modal .booking-header p {
+  font-family: var(--fx-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fx-dim);
+}
+
+.booking-modal label > span,
+.booking-modal h4 {
+  font-family: var(--fx-mono);
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--fx-dim);
+}
+
+.booking-modal input,
+.booking-modal select {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border: 1px solid var(--fx-line) !important;
+  border-radius: 6px !important;
+}
+
+/* --- GTA typography: Anton for names / numbers, Oswald for labels */
+:root {
+  --fx-mono: 'Oswald', 'Arial Narrow', sans-serif;
+  --fx-display: 'Anton', 'Oswald', Impact, sans-serif;
+}
+
+.fx-logo {
+  font-family: var(--fx-display);
+  font-weight: 400;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+}
+
+.fx-car-card {
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'main price'
+    'actions actions';
+  row-gap: 10px;
+  min-width: 300px;
+  padding: 12px 16px 10px;
+}
+
+.fx-car-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--fx-display);
+  font-weight: 400;
+  font-size: 24px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.fx-price {
+  font-family: var(--fx-display);
+  font-weight: 400;
+  font-size: 30px;
+  letter-spacing: 0.01em;
+  color: #fff;
+}
+
+.fx-price-unit,
+.fx-action,
+.fx-key,
+.fx-status,
+.fx-seg,
+.minimap-street-bar,
+.hud-toast-title,
+.fx-hint {
+  font-family: var(--fx-mono) !important;
+  font-weight: 500 !important;
+}
+
+.fx-action {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+}
+
+.fx-keys kbd,
+.fx-action kbd {
+  font-family: var(--fx-mono);
+  font-weight: 600;
+  font-size: 10px;
+}
+
+.fx-drive-strip {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+
+.fx-drive-name {
+  font-family: var(--fx-display);
+  font-weight: 400;
+  font-size: 18px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hud-bottom-right .speedo-value {
+  font-family: var(--fx-display) !important;
+  font-weight: 400 !important;
+  font-size: 34px;
+}
+
+.minimap-street-bar .street-label {
+  font-size: 12px !important;
+  letter-spacing: 0.14em;
+}
+
+.hud-toast-text {
+  font-family: var(--fx-display);
+  font-weight: 400;
+  font-size: 18px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.booking-modal .booking-header h2,
+.booking-modal .modal-mcp-price,
+.booking-modal [class*='total-amount'],
+.booking-modal [class*='price-day'] {
+  font-family: var(--fx-display);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* --- booking modal: GTA typography */
+.booking-modal,
+.booking-modal input,
+.booking-modal select,
+.booking-modal button {
+  font-family: var(--fx-mono) !important;
+  letter-spacing: 0.03em;
+}
+
+.booking-modal .vehicle-summary-info h3,
+.booking-modal .vehicle-rate-tag strong,
+.booking-modal .vehicle-rate-tag > :first-child,
+.booking-modal .price-total-row > :last-child,
+.booking-modal .price-summary-card h4 + * strong {
+  font-family: var(--fx-display) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.booking-modal .vehicle-specs-row,
+.booking-modal .mcp-acriss-pill {
+  display: none;
+}
+
+/* --- car card: expandable info */
+.fx-car-card {
+  grid-template-areas:
+    'main price'
+    'info info'
+    'actions actions';
+}
+
+.fx-car-info {
+  grid-area: info;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+  animation: fx-fade 0.18s ease-out;
+}
+
+@keyframes fx-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.fx-info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  font-family: var(--fx-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.fx-info-row span {
+  color: var(--fx-dim);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+.fx-info-row b {
+  color: var(--fx-text);
+  font-weight: 500;
+  text-align: right;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-car-actions {
+  gap: 18px;
+}
+
+.fx-car-actions .fx-action.info {
+  margin-right: auto;
+  cursor: pointer;
+  color: var(--fx-dim);
+}
+
+.fx-car-actions .fx-action.info.on,
+.fx-car-actions .fx-action.info:hover {
+  color: var(--fx-text);
+}
+
+/* --- controls: key + explanation */
+.fx-key {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: none;
+  color: var(--fx-text);
+}
+
+.fx-keys kbd {
+  min-width: 46px;
+}
+
+/* --- controls moved to the top right, under the toolbar */
+.hud-top-right .fx-keys {
+  align-self: flex-end;
+  align-items: flex-end;
+  margin-top: 8px;
+  padding: 0;
+  gap: 4px;
+  background: none;
+  border: none;
+  backdrop-filter: none;
+  opacity: 0.85;
+}
+
+.hud-top-right .fx-key {
+  flex-direction: row-reverse;
+  font-size: 10px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+.hud-top-right .fx-keys kbd {
+  min-width: 40px;
+  background: rgba(8, 10, 14, 0.45);
+}

@@ -55,6 +55,12 @@ export class GameEngine {
   private flipTimer = 0;
   private lastImpact = 0;
   private lodTimer = 0;
+  /** Soft fill light inside the cabin (cockpit view only); always in the scene so no shader recompiles */
+  private cabinLight!: THREE.PointLight;
+  private readonly cabinPos = new THREE.Vector3();
+  private readonly cabinUp = new THREE.Vector3();
+  private readonly cabinFwd = new THREE.Vector3();
+  private readonly sharpenedVehicles = new WeakSet<VehicleController>();
   private loadProgress = 0;
   private loadStage = 'Starting engine';
   /** Debug/tests: fixed camera [px, py, pz, tx, ty, tz] overriding the game camera */
@@ -143,6 +149,9 @@ export class GameEngine {
     const spawn = this.gameMap.playerSpawn;
     this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
+    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
+    this.cabinLight.castShadow = false;
+    this.rendererManager.scene.add(this.cabinLight);
     this.tireEffects = new TireEffects();
     this.rendererManager.scene.add(this.tireEffects.group);
 
@@ -502,6 +511,40 @@ export class GameEngine {
   /** Sound, tyre effects, collision feedback and roadside rescue (per frame) */
   private updateDrivingFeedback(dt: number): void {
     const vehicle = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+
+    // Cockpit: the roof shadows the whole cabin, so light it softly from above the driver's head
+    const cockpit = vehicle !== null && this.cameraController.getPerspective() === 'cockpit';
+    this.rendererManager.setDetailBoost(cockpit);
+    if (cockpit && vehicle && !this.sharpenedVehicles.has(vehicle)) {
+      // sharpest texture filtering for the car we sit in (dashboard, seats, steering wheel)
+      this.sharpenedVehicles.add(vehicle);
+      const aniso = this.rendererManager.getMaxAnisotropy();
+      vehicle.visuals.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const) {
+            const tex = (m as THREE.MeshStandardMaterial)[key];
+            if (tex && tex.anisotropy < aniso) {
+              tex.anisotropy = aniso;
+              tex.needsUpdate = true;
+            }
+          }
+        }
+      });
+    }
+    const target = cockpit ? 0.8 : 0;
+    this.cabinLight.intensity += (target - this.cabinLight.intensity) * Math.min(1, 6 * dt);
+    if (vehicle && this.cabinLight.intensity > 0.01) {
+      vehicle.getCockpitEyeWorldPosition(this.cabinPos);
+      const q = vehicle.getQuaternion();
+      this.cabinUp.set(0, 1, 0).applyQuaternion(q);
+      this.cabinFwd.set(0, 0, 1).applyQuaternion(q);
+      // between the driver's eyes and the dashboard, below the roof / rear-view mirror
+      this.cabinLight.position
+        .copy(this.cabinPos)
+        .addScaledVector(this.cabinFwd, 0.2)
+        .addScaledVector(this.cabinUp, 0.08);
+    }
 
     const focus = vehicle ? vehicle.getPosition(this.tempFocusPos) : this.character.getPosition(this.tempFocusPos);
     if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(focus.x, focus.z);
