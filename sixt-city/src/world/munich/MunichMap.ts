@@ -27,6 +27,17 @@ import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munich
 import { buildSixtPopup } from './SixtPopup';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
+import {
+  buildGtaHorizon,
+  buildViceCityProps,
+  buildViceWelcomeArch,
+  collectBoulevardPalms,
+  createCoconutClusterGeometry,
+  createPalmCrownGeometry,
+  createPalmFrondMaterial,
+  createPalmTrunkGeometry,
+  PALM_TIP_LOCAL,
+} from './viceCityProps';
 
 /** Architectural realism fixes for prominent Munich OSM buildings (missing heights, wrong roof colors/shapes) */
 interface BuildingOverride {
@@ -81,15 +92,16 @@ interface RoadHit {
 
 /* ------------------------------------------------------------------ palette */
 
+// Clean sunlit coastal / Los Santos architectural palette (lets the pink-purple sky light the facades naturally!)
 const WALLS = [
-  '#e9dcc0', '#e3d2a8', '#ead9b0', '#d9c9a6', '#f0e6cf', '#e6c98a', '#dcb777', '#efe9dc', '#d8d3c6',
-  '#cfc8b8', '#e2cdb9', '#e8c9b0', '#d9dccb', '#c9c2b0', '#f3ead6', '#e0d6c2', '#dfc39a', '#d2b48c',
+  '#f4efe8', '#eee4d6', '#f6f3ee', '#e7dcc8', '#e3dfd8', '#f2e8dc', '#dde7e6', '#ebe6de', '#dcd7ce',
+  '#f0e6d8', '#e8e2d8', '#f5ede4', '#e5ded4', '#d8e3e6', '#f3e5dc', '#eae3d6', '#e6d8c6', '#e2e6e4',
 ].map((c) => new THREE.Color(c));
-const ROOFS = ['#9a4a36', '#a5543a', '#8c4433', '#ad5c3e', '#934b3a', '#7d4335', '#a15a45'].map(
+const ROOFS = ['#9e5242', '#924b3e', '#84463b', '#a85a46', '#726570', '#69666e', '#985548'].map(
   (c) => new THREE.Color(c)
 );
-const ROOF_FLAT = new THREE.Color('#77756f');
-const COPPER = new THREE.Color('#5f9a84');
+const ROOF_FLAT = new THREE.Color('#6c6b74');
+const COPPER = new THREE.Color('#3ab8a8');
 
 /**
  * Playable area: Ludwigstraße from the Siegestor and the university (Geschwister-Scholl-Platz)
@@ -144,7 +156,9 @@ export class MunichMap implements GameMap {
 
   private readonly landmarks: Array<{ n: string; x: number; z: number }> = [];
   private readonly waterPolys: MunichPoly[] = [];
-  private alps: THREE.Mesh | null = null;
+  private horizon: THREE.Object3D | null = null;
+  private readonly palmWind = { value: 0 };
+  private updateViceProps: ((elapsedTime: number) => void) | null = null;
   private sixtArea: { x: number; z: number; r: number } | null = null;
   private sixtPopup: THREE.Group | null = null;
   private driveOffRoute: Array<{ x: number; z: number }> = [];
@@ -229,7 +243,7 @@ export class MunichMap implements GameMap {
     });
     this.group.add(bespoke.group);
     this.updateLandmarks = bespoke.update;
-    this.landmarkKeepClear = bespoke.keepClearZones;
+    this.landmarkKeepClear.push(...bespoke.keepClearZones);
     // keep the upgrade run's way through the Siegestor square free of street furniture
     for (let i = 0; i + 3 < this.upsellCorridor.length; i += 2) {
       const ax = this.upsellCorridor[i];
@@ -256,10 +270,25 @@ export class MunichMap implements GameMap {
         keepClearZones: this.landmarkKeepClear,
       })
     );
-    report(0.88, 'Planting trees');
+    report(0.88, 'Planting palm trees');
     await yieldToBrowser();
     this.buildTrees();
-    this.buildAlps();
+    const viceProps = buildViceCityProps({
+      roads: this.map.roads,
+      play: PLAY,
+      physics: this.physics,
+      windUniform: this.palmWind,
+      isFree: (x, z, r) => this.isFree(x, z, r),
+      onCarriageway: (x, z) => {
+        const rd = this.roadAt(x, z, 14);
+        return !!rd && rd.road.c <= 3 && rd.dist < rd.road.w / 2 + 0.3;
+      },
+      keepClear: this.sixtArea,
+      keepClearZones: this.landmarkKeepClear,
+    });
+    this.group.add(viceProps.group);
+    this.updateViceProps = viceProps.update;
+    this.buildHorizon();
     this.buildPhysicsBounds();
     report(0.95, 'Drawing the map');
     await yieldToBrowser();
@@ -282,8 +311,8 @@ export class MunichMap implements GameMap {
       });
 
     const paveTex = canvasTexture(512, (ctx, s) => {
-      speckle(ctx, s, '#c8c4bc', 34, 7000, 1.8);
-      ctx.strokeStyle = 'rgba(82,79,73,0.28)';
+      speckle(ctx, s, '#dcd6ce', 30, 7000, 1.8);
+      ctx.strokeStyle = 'rgba(95,88,80,0.24)';
       ctx.lineWidth = 1.5;
       const n = 8;
       const st = s / n;
@@ -296,21 +325,21 @@ export class MunichMap implements GameMap {
       }
     });
     const asphaltTex = canvasTexture(512, (ctx, s) => {
-      speckle(ctx, s, '#3b3d41', 36, 18000, 1.2);
+      speckle(ctx, s, '#303237', 34, 18000, 1.2);
     });
     const grassTex = canvasTexture(256, (ctx, s) => {
-      const rnd = speckle(ctx, s, '#6f9a4a', 110, 8000, 2.8);
+      const rnd = speckle(ctx, s, '#3f9d54', 100, 8000, 2.8);
       for (let i = 0; i < 2200; i++) {
-        ctx.fillStyle = `rgba(${50 + rnd() * 60},${110 + rnd() * 70},${30 + rnd() * 40},0.32)`;
+        ctx.fillStyle = `rgba(${34 + rnd() * 52},${128 + rnd() * 68},${44 + rnd() * 44},0.34)`;
         ctx.fillRect(rnd() * s, rnd() * s, 1.5, 3);
       }
     });
 
-    // 1 – base ground (uniform clean Munich granite slab pavement everywhere)
+    // 1 – base ground (warm sunlit coastal stone promenade)
     const size = 6000;
     const base = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
-      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xe6e3dc, roughness: 0.92, depthWrite: false })
+      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xeee8df, roughness: 0.88, depthWrite: false })
     );
     base.geometry.rotateX(-Math.PI / 2);
     const buv = base.geometry.attributes.uv as THREE.BufferAttribute;
@@ -320,16 +349,16 @@ export class MunichMap implements GameMap {
     base.frustumCulled = false;
     this.group.add(base);
 
-    // 2 – real OSM parks and lawns only (skip tiny <45 m² sidewalk tree-pit squares)
+    // 2 – real OSM parks and lawns (lush tropical emerald + warm golden beach-sand accents)
     const green = new Flat(7);
-    const gcol = [null, new THREE.Color('#ffffff'), new THREE.Color('#cfe0c4'), new THREE.Color('#e8d9b0')];
+    const gcol = [null, new THREE.Color('#ffffff'), new THREE.Color('#b6f0c8'), new THREE.Color('#f7dfa8')];
     for (const g of map.green) {
       if (Math.abs(ringArea(g.o)) < 45) continue;
       green.poly(g.o, g.hs, gcol[g.k ?? 1] ?? gcol[1]!);
     }
     this.group.add(green.mesh(stdMat(grassTex), 2, 0.002));
 
-    // 3 – water (Isar, fountains, ponds)
+    // 3 – water (vibrant turquoise Miami-lagoon sheen)
     const water = new Flat(30);
     const wcol = new THREE.Color('#ffffff');
     for (const w of map.water) {
@@ -337,19 +366,21 @@ export class MunichMap implements GameMap {
       this.waterPolys.push(w);
     }
     const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x3f7f78,
-      roughness: 0.12,
-      metalness: 0.35,
+      color: 0x1fd0dc,
+      emissive: 0x0b586a,
+      emissiveIntensity: 0.42,
+      roughness: 0.08,
+      metalness: 0.42,
       depthWrite: false,
       vertexColors: true,
     });
     this.group.add(water.mesh(waterMat, 3, 0.003));
 
-    // 4 – unified slab pavement on plazas, pedestrian zones & subtle granite curb lip (no random cobble switching!)
+    // 4 – warm sunlit sidewalk slabs & natural stone curb lip
     const pave = new Flat(6);
-    const cPath = new THREE.Color('#dfd7c5');
-    const cSlab = new THREE.Color('#e6e3dc');
-    const cKerb = new THREE.Color('#cbc7bf');
+    const cPath = new THREE.Color('#eadcc8');
+    const cSlab = new THREE.Color('#eee8df');
+    const cKerb = new THREE.Color('#d2cbc2');
     for (const r of map.roads) if (r.c === 4) pave.ribbon(r.p, r.w, cPath, 0, false);
     for (const a of map.areas) pave.poly(a.o, a.hs, cSlab);
     for (const r of map.roads) if (r.c === 3) pave.ribbon(r.p, r.w, cSlab);
@@ -358,9 +389,9 @@ export class MunichMap implements GameMap {
     for (const r of drawn) {
       if (r.c === 1 || r.c === 2) pave.ribbon(r.p, r.w + 0.55, cKerb);
     }
-    this.group.add(pave.mesh(stdMat(paveTex, { roughness: 0.92 }), 4, 0.006));
+    this.group.add(pave.mesh(stdMat(paveTex, { roughness: 0.88 }), 4, 0.006));
 
-    // 5 – clean, simple, uniform dark charcoal asphalt (no messy road markings or service stubs)
+    // 5 – sleek dark charcoal asphalt with subtle sunset sheen
     const asph = new Flat(9);
     const cAsphalt = new THREE.Color('#ffffff');
     for (const cls of [1, 2]) {
@@ -368,7 +399,7 @@ export class MunichMap implements GameMap {
         if (r.c === cls) asph.ribbon(r.p, r.w, cAsphalt);
       }
     }
-    this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.88 }), 5, 0.012));
+    this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.68, metalness: 0.05 }), 5, 0.012));
 
     // Junction graph (used for spacing street lamps cleanly away from intersections)
     this.junctions = findJunctions(map.roads);
@@ -490,13 +521,16 @@ export class MunichMap implements GameMap {
       const isKlenzeZone = onLudwig && !isLmuComplex && ludS < 340;
       const isGaertnerZone = onLudwig && (isLmuComplex || ludS >= 340);
 
-      const KLENZE_WALLS = ['#eee8db', '#e7d9bc', '#e2d1ae', '#f0eadc', '#e6cea1'];
-      const GAERTNER_WALLS = ['#ece5d6', '#e6dbc4', '#e8e0cf', '#dec9a0', '#e9e2d2'];
+      const KLENZE_WALLS = ['#f4efe6', '#eee4d2', '#f6f2eb', '#e8decb', '#ece7de'];
+      const GAERTNER_WALLS = ['#f2ece2', '#ede1ce', '#f4eee6', '#e6dac4', '#eae4da'];
       let wall = parseColor(effC, null);
       if (!wall) {
         if (isKlenzeZone) wall = new THREE.Color(KLENZE_WALLS[Math.floor(rnd * KLENZE_WALLS.length)]);
         else if (isGaertnerZone) wall = new THREE.Color(GAERTNER_WALLS[Math.floor(rnd * GAERTNER_WALLS.length)]);
         else wall = WALLS[Math.floor(rnd * WALLS.length)];
+      } else if (!ov?.c) {
+        // Subtle sunlit coastal lift without washing out into pink
+        wall = wall.clone().lerp(WALLS[Math.floor(rnd * WALLS.length)], 0.22);
       }
       if (b.m === 'brick' && !effC && !onLudwig) wall = new THREE.Color('#a8674d');
       if (b.m === 'glass' && !effC && !onLudwig) wall = new THREE.Color('#9fb0b8');
@@ -789,6 +823,31 @@ export class MunichMap implements GameMap {
     };
     this.sixtArea = { x: c.x + rx * (road.road.w / 4), z: c.z + rz * (road.road.w / 4), r: 26 };
 
+    // Iconic glowing Vice City Welcome Arch spanning Ludwigstraße just north of the SIXT fleet!
+    const archS = Math.min(polylineLength(pts) - 6, Math.max(6, s0 + 36 * north));
+    const archPt = heading(archS);
+    const archSpan = Math.max(15.5, road.road.w + 2.4);
+    this.group.add(
+      buildViceWelcomeArch({
+        x: archPt.x,
+        z: archPt.z,
+        dx: archPt.dx,
+        dz: archPt.dz,
+        roadWidth: road.road.w,
+        physics: this.physics,
+        windUniform: this.palmWind,
+      })
+    );
+    const archRx = -archPt.dz;
+    const archRz = archPt.dx;
+    for (const sx of [-1, 1]) {
+      this.landmarkKeepClear.push({
+        x: archPt.x + archRx * (archSpan * 0.5) * sx,
+        z: archPt.z + archRz * (archSpan * 0.5) * sx,
+        r: 4.0,
+      });
+    }
+
     // Build a guaranteed unobstructed 380m drive-off route straight north up Ludwigstraße
     // from right beside the SIXT pop-up stand toward LMU & Siegestor, centered cleanly in
     // the inner northbound right-hand lane (~3.1m right of the double centerline).
@@ -855,13 +914,25 @@ export class MunichMap implements GameMap {
     return best;
   }
 
-  /* ================================================================ trees */
+  /* ================================================================ tropical palm trees */
 
   private buildTrees(): void {
     const pts: Array<[number, number]> = [];
     const t = this.map.trees;
     for (let i = 0; i < t.length; i += 2) pts.push([t[i], t[i + 1]]);
-    // scatter extra trees in woods and larger parks
+    // Add lush Ocean-Drive-style palm colonnades along Ludwigstraße & major boulevards!
+    const blvdPalms = collectBoulevardPalms(
+      this.map.roads,
+      PLAY,
+      (x, z, r) => this.isFree(x, z, r),
+      (x, z) => {
+        const rd = this.roadAt(x, z, 14);
+        return !!rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.45;
+      }
+    );
+    for (const p of blvdPalms) pts.push(p);
+
+    // Scatter extra palm groves in woods and larger parks
     let seed = 99;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
@@ -871,7 +942,7 @@ export class MunichMap implements GameMap {
       if (g.k === 3) continue;
       const a = Math.abs(ringArea(g.o));
       if (a < 600) continue;
-      const density = g.k === 2 ? 1 / 90 : 1 / 650;
+      const density = g.k === 2 ? 1 / 120 : 1 / 720;
       let x0 = 1e9;
       let x1 = -1e9;
       let z0 = 1e9;
@@ -882,7 +953,7 @@ export class MunichMap implements GameMap {
         z0 = Math.min(z0, g.o[i + 1]);
         z1 = Math.max(z1, g.o[i + 1]);
       }
-      const n = Math.min(260, Math.floor(a * density));
+      const n = Math.min(220, Math.floor(a * density));
       for (let k = 0; k < n; k++) {
         const x = x0 + rnd() * (x1 - x0);
         const z = z0 + rnd() * (z1 - z0);
@@ -896,7 +967,7 @@ export class MunichMap implements GameMap {
     const keep = pts.filter(([x, z]) => {
       if (!inBox(x, z, this.view)) return false;
       const rd = this.roadAt(x, z, 12);
-      if (rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.2) return false;
+      if (rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.35) return false;
       const sa = this.sixtArea;
       if (sa && Math.hypot(x - sa.x, z - sa.z) < sa.r) return false;
       for (const zc of this.landmarkKeepClear) {
@@ -905,42 +976,53 @@ export class MunichMap implements GameMap {
       return true;
     });
 
-    const n = keep.length;
-    const trunkG = new THREE.CylinderGeometry(0.16, 0.26, 1, 6);
-    trunkG.translate(0, 0.5, 0);
-    const crownG = new THREE.IcosahedronGeometry(1, 1);
-    const p = crownG.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const y = p.getY(i);
-      const z = p.getZ(i);
-      const k = 1 + 0.16 * Math.sin(x * 5.1 + y * 3.3) * Math.cos(z * 4.7 + y * 2.1) + 0.08 * Math.sin(y * 9 + x * 7);
-      p.setXYZ(i, x * k, y * k * 0.92 - 0.05 * (1 - y), z * k);
-    }
-    crownG.computeVertexNormals();
+    const trunkG = createPalmTrunkGeometry();
+    const crownG = createPalmCrownGeometry();
+    const cocoG = createCoconutClusterGeometry();
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#8a6850', roughness: 0.9, metalness: 0.0 });
+    const frondMat = createPalmFrondMaterial(this.palmWind);
+    const cocoMat = new THREE.MeshStandardMaterial({ color: '#5b3a24', roughness: 0.82, metalness: 0.02 });
+
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const v = new THREE.Vector3();
+    const tip = new THREE.Vector3();
     const instances: Array<{ matrices: THREE.Matrix4[]; color: THREE.Color }> = [];
+
     keep.forEach(([x, z], i) => {
       const r1 = hash(i * 13 + 5);
       const r2 = hash(i * 29 + 11);
       const r3 = hash(i * 53 + 3);
-      const th = 2.4 + r1 * 2.2;
-      const cr = 2.3 + r2 * 2.0;
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, r3 * 6.28);
-      const trunk = new THREE.Matrix4().compose(v.set(x, 0, z), q, s.set(1 + r2 * 0.6, th + cr * 0.4, 1 + r2 * 0.6));
-      const crown = new THREE.Matrix4().compose(v.set(x, th + cr * 0.75, z), q, s.set(cr, cr * (0.95 + r1 * 0.35), cr));
-      const color = new THREE.Color().setHSL(0.24 + r3 * 0.07 - (r1 > 0.86 ? 0.12 : 0), 0.42 + r2 * 0.2, 0.25 + r1 * 0.1);
-      instances.push({ matrices: [trunk, crown], color });
-      if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 1.5, z, 1.5, 0.3);
+      const yaw = r3 * Math.PI * 2;
+      const scaleXZ = 0.88 + r2 * 0.38;
+      const scaleY = 0.85 + r1 * 0.52;
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+
+      const trunk = new THREE.Matrix4().compose(v.set(x, -0.05, z), q, s.set(scaleXZ, scaleY, scaleXZ));
+      tip.set(PALM_TIP_LOCAL.x * scaleXZ, PALM_TIP_LOCAL.y * scaleY - 0.05, 0).applyQuaternion(q);
+      const crown = new THREE.Matrix4().compose(
+        v.set(x + tip.x, tip.y, z + tip.z),
+        q,
+        s.setScalar(0.92 + r2 * 0.36)
+      );
+      const coco = new THREE.Matrix4().compose(
+        v.set(x + tip.x, tip.y, z + tip.z),
+        q,
+        s.setScalar(0.9 + r2 * 0.3)
+      );
+      // Lush tropical palm frond greens (emerald to sunlit lime-palm)
+      const color = new THREE.Color().setHSL(0.28 + r3 * 0.09, 0.52 + r2 * 0.24, 0.28 + r1 * 0.14);
+      instances.push({ matrices: [trunk, crown, coco], color });
+      if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 2.0, z, 2.0, 0.28 * scaleXZ);
     });
-    // split into 120 m cells so trees out of view / beyond the draw distance are culled
+
+    // Split into 120 m cells so palms out of view / beyond draw distance are culled
     this.group.add(
       buildChunkedInstances(
         [
-          { geometry: trunkG, material: new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 }) },
-          { geometry: crownG, material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }) },
+          { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: true, useInstanceColor: false },
+          { geometry: crownG, material: frondMat, castShadow: true, receiveShadow: false, useInstanceColor: true },
+          { geometry: cocoG, material: cocoMat, castShadow: false, receiveShadow: false, useInstanceColor: false },
         ],
         instances
       )
@@ -949,59 +1031,10 @@ export class MunichMap implements GameMap {
 
   /* ================================================================ horizon */
 
-  /** The Alps on the southern horizon (visible from Munich on clear "Föhn" days); follows the camera */
-  private buildAlps(): void {
-    const R = 360; // inside the shortest draw distance; drawn behind everything anyway
-    const k = R / 7000;
-    const seg = 220;
-    const pos: number[] = [];
-    const col: number[] = [];
-    const cLow = new THREE.Color('#6f86a3');
-    const cHigh = new THREE.Color('#eef2f6');
-    const hAt = (i: number) => {
-      const t = i / seg;
-      const env = Math.sin(Math.PI * t) ** 0.6;
-      return (
-        env *
-        (260 +
-          240 * Math.abs(Math.sin(i * 0.37) * Math.sin(i * 0.11 + 1)) +
-          170 * Math.abs(Math.sin(i * 0.83 + 2)) +
-          90 * Math.sin(i * 1.9) ** 2)
-      );
-    };
-    for (let i = 0; i < seg; i++) {
-      const a0 = (-0.05 + (i / seg) * 1.1) * Math.PI;
-      const a1 = (-0.05 + ((i + 1) / seg) * 1.1) * Math.PI;
-      const x0 = Math.cos(a0) * R;
-      const z0 = Math.sin(a0) * R;
-      const x1 = Math.cos(a1) * R;
-      const z1 = Math.sin(a1) * R;
-      const h0 = hAt(i);
-      const h1 = hAt(i + 1);
-      const y = -20 * k;
-      pos.push(x0, y, z0, x1, y, z1, x1, h1 * k, z1, x0, y, z0, x1, h1 * k, z1, x0, h0 * k, z0);
-      const c0 = cLow.clone().lerp(cHigh, Math.min(1, h0 / 620));
-      const c1 = cLow.clone().lerp(cHigh, Math.min(1, h1 / 620));
-      for (const c of [cLow, cLow, c1, cLow, c1, c0]) col.push(c.r, c.g, c.b);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const m = new THREE.Mesh(
-      g,
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        fog: false,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.55,
-        depthWrite: false,
-      })
-    );
-    m.frustumCulled = false;
-    m.renderOrder = -1;
-    this.alps = m;
-    this.group.add(m);
+  /** Vice City / Los Santos sunset horizon: purple hills, neon skyline & giant SIXTWOOD hillside sign */
+  private buildHorizon(): void {
+    this.horizon = buildGtaHorizon();
+    this.group.add(this.horizon);
   }
 
   /* ================================================================ physics bounds */
@@ -1046,7 +1079,8 @@ export class MunichMap implements GameMap {
     const ctx = canvas.getContext('2d')!;
     const X = (x: number) => (x - V.minX) * k;
     const Z = (z: number) => (z - V.minZ) * k;
-    ctx.fillStyle = '#5d5f58';
+    // Sleek GTA V / Vice City high-contrast dark radar palette
+    ctx.fillStyle = '#1b1d28';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const poly = (o: Ring, hs: Ring[] | undefined, fill: string) => {
       ctx.beginPath();
@@ -1058,9 +1092,9 @@ export class MunichMap implements GameMap {
       ctx.fillStyle = fill;
       ctx.fill('evenodd');
     };
-    for (const g of this.map.green) poly(g.o, g.hs, '#55784a');
-    for (const w of this.map.water) poly(w.o, w.hs, '#3d6f86');
-    for (const a of this.map.areas) poly(a.o, a.hs, '#77786f');
+    for (const g of this.map.green) poly(g.o, g.hs, '#236647');
+    for (const w of this.map.water) poly(w.o, w.hs, '#1dbcd0');
+    for (const a of this.map.areas) poly(a.o, a.hs, '#2d3042');
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const line = (p: Ring, w: number, color: string) => {
@@ -1071,17 +1105,17 @@ export class MunichMap implements GameMap {
       ctx.strokeStyle = color;
       ctx.stroke();
     };
-    for (const r of this.map.roads) if (r.c === 4) line(r.p, 1, '#73746c');
-    for (const r of this.map.roads) if (r.c === 3) line(r.p, Math.max(2, r.w * k), '#85867c');
-    for (const r of this.map.roads) if (r.c <= 2) line(r.p, Math.max(2.2, r.w * k), r.c === 2 ? '#d9d9d2' : '#b3b3aa');
-    for (const b of this.buildings) if (!b.p && b.k !== 'roof') poly(b.o, b.hs, '#3c3d39');
+    for (const r of this.map.roads) if (r.c === 4) line(r.p, 1, '#3b3e52');
+    for (const r of this.map.roads) if (r.c === 3) line(r.p, Math.max(2, r.w * k), '#555b70');
+    for (const r of this.map.roads) if (r.c <= 2) line(r.p, Math.max(2.2, r.w * k), r.c === 2 ? '#d4d9e8' : '#8e96ad');
+    for (const b of this.buildings) if (!b.p && b.k !== 'roof') poly(b.o, b.hs, '#12131c');
     // outside the playable Altstadt: dimmed
-    ctx.fillStyle = 'rgba(20, 22, 26, 0.55)';
+    ctx.fillStyle = 'rgba(14, 10, 24, 0.62)';
     ctx.beginPath();
     ctx.rect(0, 0, canvas.width, canvas.height);
     ctx.rect(X(PLAY.minX), Z(PLAY.maxZ), (PLAY.maxX - PLAY.minX) * k, -(PLAY.maxZ - PLAY.minZ) * k);
     ctx.fill('evenodd');
-    ctx.strokeStyle = 'rgba(255, 95, 0, 0.8)';
+    ctx.strokeStyle = 'rgba(255, 72, 176, 0.85)';
     ctx.lineWidth = 3;
     ctx.strokeRect(X(PLAY.minX), Z(PLAY.minZ), (PLAY.maxX - PLAY.minX) * k, (PLAY.maxZ - PLAY.minZ) * k);
     // SIXT station marker
@@ -1104,7 +1138,7 @@ export class MunichMap implements GameMap {
       viewMeters: 320,
       centerX: 0,
       centerZ: 0,
-      backgroundColor: '#5d5f58',
+      backgroundColor: '#1b1d28',
     };
   }
 
@@ -1528,8 +1562,10 @@ export class MunichMap implements GameMap {
   }
 
   public update(elapsedTime: number, camera: THREE.Camera): void {
-    if (this.alps) this.alps.position.set(camera.position.x, 0, camera.position.z);
+    this.palmWind.value = elapsedTime;
+    if (this.horizon) this.horizon.position.set(camera.position.x, 0, camera.position.z);
     if (this.updateLandmarks) this.updateLandmarks(elapsedTime);
+    if (this.updateViceProps) this.updateViceProps(elapsedTime);
   }
 
   public dispose(): void {

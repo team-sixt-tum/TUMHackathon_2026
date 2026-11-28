@@ -168,20 +168,22 @@ function createMaterials() {
   const roofTerracotta = new THREE.MeshStandardMaterial({ color: '#9b4d37', roughness: 0.85, metalness: 0.02 });
   const gold = new THREE.MeshStandardMaterial({ color: '#e8bc44', roughness: 0.24, metalness: 0.88 });
   const waterSurface = new THREE.MeshStandardMaterial({
-    color: '#2e868c',
-    roughness: 0.09,
-    metalness: 0.26,
+    color: '#20d8e0',
+    emissive: '#0c7c92',
+    emissiveIntensity: 0.55,
+    roughness: 0.08,
+    metalness: 0.28,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
   });
   const waterJet = new THREE.MeshStandardMaterial({
-    color: '#e8f9fc',
-    emissive: '#9bd8e6',
-    emissiveIntensity: 0.22,
-    roughness: 0.16,
+    color: '#dffeff',
+    emissive: '#6ef0ff',
+    emissiveIntensity: 0.52,
+    roughness: 0.14,
     metalness: 0.05,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.78,
     depthWrite: false,
     side: THREE.DoubleSide,
   });

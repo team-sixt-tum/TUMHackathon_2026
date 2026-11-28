@@ -332,7 +332,15 @@ export class RendererManager {
     this.hemiLight.color.set(GTA_LIGHTING.hemiSky);
     this.hemiLight.groundColor.set(GTA_LIGHTING.hemiGround);
     this.hemiLight.intensity = GTA_LIGHTING.hemiIntensity;
-    for (const l of this.sunsetAccentLights) l.visible = false;
+    // Keep world lighting clean golden-hour sunset (disable pink/purple wash lights over buildings & roads)
+    if (this.sunsetAccentLights[0]) {
+      this.sunsetAccentLights[0].color.set('#ffe2c2');
+      this.sunsetAccentLights[0].intensity = 0.22;
+      this.sunsetAccentLights[0].visible = true;
+    }
+    if (this.sunsetAccentLights[1]) {
+      this.sunsetAccentLights[1].visible = false;
+    }
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(GTA_LIGHTING.fog);
 
     this.gradePass.enabled = true;
@@ -386,9 +394,9 @@ export class RendererManager {
     this.bloomPass.enabled = preset.bloomEnabled;
     this.bloomPass.strength = preset.bloomStrength;
     this.bloomPass.radius = preset.bloomRadius;
-    // bright daylight facades would bloom everywhere: only let real highlights glow
-    this.bloomPass.threshold = this.atmosphere === 'daylight' ? Math.max(0.92, preset.bloomThreshold) : preset.bloomThreshold;
-    if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 0.85;
+    // Let Vice City neon signs, glowing windows, streetlights and sunset highlights bloom nicely
+    this.bloomPass.threshold = this.atmosphere === 'daylight' ? Math.max(0.84, preset.bloomThreshold) : preset.bloomThreshold;
+    if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 1.02;
     if (this.scene.fog instanceof THREE.Fog) {
       if (this.atmosphere === 'daylight') {
         // Shorter draw distance on the big city map: everything beyond the far plane is not

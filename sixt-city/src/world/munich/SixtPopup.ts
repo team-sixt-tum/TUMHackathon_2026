@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { SpawnPose } from '../GameMap';
+import { drawBavarianLozenges, drawWeissCityScript, refreshTextureOnFontReady } from './viceCityProps';
 
 interface PopupOptions {
   /** stand position on the pavement */
@@ -16,22 +17,42 @@ interface PopupOptions {
 
 const SIXT_ORANGE = '#ff5f00';
 
-function labelTexture(text: string, sub: string): THREE.CanvasTexture {
+function labelTexture(text: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 192;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = SIXT_ORANGE;
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.font = '900 112px Inter, Arial Black, sans-serif';
-  ctx.fillText(text, c.width / 2, 118);
-  ctx.font = '700 30px Inter, Arial, sans-serif';
-  ctx.fillText(sub, c.width / 2, 166);
+  const draw = () => {
+    ctx.fillStyle = SIXT_ORANGE;
+    ctx.fillRect(0, 0, c.width, c.height);
+    // Dark sleek bottom ribbon with crisp Bavarian blue-white lozenges flanking left & right
+    ctx.fillStyle = '#120b22';
+    ctx.fillRect(0, 118, c.width, 74);
+    drawBavarianLozenges(ctx, 0, 118, 78, 74, 24, 1);
+    drawBavarianLozenges(ctx, c.width - 78, 118, 78, 74, 24, 1);
+    ctx.fillStyle = '#2ef2ff';
+    ctx.fillRect(78, 118, 3, 74);
+    ctx.fillRect(c.width - 81, 118, 3, 74);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = '900 100px Inter, Arial Black, sans-serif';
+    ctx.fillText(text, c.width / 2, 92);
+    // "BLAU" + crisp glowing pink-white neon script "Weiß City"
+    ctx.font = '900 34px Anton, Impact, "Arial Black", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#09060e';
+    ctx.strokeText('BLAU', 130, 155);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('BLAU', 130, 155);
+    drawWeissCityScript(ctx, 'Weiß City', 302, 154, 48, true);
+  };
+  draw();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
+  refreshTextureOnFontReady(`400 52px 'Mr Dafoe', 'Brush Script MT', cursive`, draw, t);
   return t;
 }
 
@@ -69,12 +90,10 @@ export function buildSixtPopup(physics: PhysicsWorld, o: PopupOptions): THREE.Gr
   roof.castShadow = true;
   kiosk.add(roof);
 
-  const signMat = new THREE.MeshStandardMaterial({
-    map: labelTexture('SIXT', 'RENT A CAR · MÜNCHEN'),
-    emissive: new THREE.Color('#ffffff'),
-    emissiveMap: labelTexture('SIXT', 'RENT A CAR · MÜNCHEN'),
-    emissiveIntensity: 0.55,
-    roughness: 0.4,
+  const signTex = labelTexture('SIXT');
+  const signMat = new THREE.MeshBasicMaterial({
+    map: signTex,
+    color: new THREE.Color('#cfd0d6'),
   });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.28), signMat);
   sign.position.set(0, 3.42, 1.0);
@@ -89,10 +108,20 @@ export function buildSixtPopup(physics: PhysicsWorld, o: PopupOptions): THREE.Gr
     kiosk.add(post);
   }
 
-  // window strip with warm light
+  // Subtle neon cyan & hot-pink accent trim rails along roof canopy & counter (no bloom blowout)
+  const neonCyan = new THREE.MeshStandardMaterial({ color: '#2ef2ff', emissive: '#18d8f0', emissiveIntensity: 0.85, roughness: 0.3 });
+  const neonPink = new THREE.MeshStandardMaterial({ color: '#ff48b0', emissive: '#ff2f9f', emissiveIntensity: 0.85, roughness: 0.3 });
+  const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.08, 3.2), neonCyan);
+  roofTrim.position.set(0, 2.52, 0.3);
+  kiosk.add(roofTrim);
+  const counterTrim = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.07, 0.08), neonPink);
+  counterTrim.position.set(0, 0.98, 1.54);
+  kiosk.add(counterTrim);
+
+  // window strip with warm sunset neon light
   const glow = new THREE.Mesh(
     new THREE.PlaneGeometry(3.0, 0.9),
-    new THREE.MeshStandardMaterial({ color: '#ffd9b8', emissive: '#ff9a52', emissiveIntensity: 0.6 })
+    new THREE.MeshStandardMaterial({ color: '#ffd9e8', emissive: '#ff6ea8', emissiveIntensity: 1.05 })
   );
   glow.position.set(0, 1.65, 1.11);
   kiosk.add(glow);

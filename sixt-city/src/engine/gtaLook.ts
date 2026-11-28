@@ -2,27 +2,28 @@ import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
 
 /**
- * "GTA V afternoon" look for the daylight atmosphere:
- * deep blue sky with warm horizon haze, big sun-lit cumulus clouds with silver linings,
- * high cirrus streaks, a hot sun disc that blooms, lens flare and a cinematic colour grade.
+ * "GTA Vice City / GTA VI sunset" look for the open-world atmosphere:
+ * deep twilight violet zenith melting into electric orchid purple, flamingo pink,
+ * and glowing sunset coral-gold on the horizon, backlit neon clouds, twilight stars,
+ * a blazing low sun disc that blooms, lens flare, and a cinematic Vice City colour grade.
  */
 
-/** Low golden-hour sun from the west-south-west, ~15 degrees high (north = -z, east = +x) */
+/** Low golden-hour sun from the west-south-west, ~11.5 degrees high (north = -z, east = +x) */
 export const GTA_SUN_DIRECTION = (() => {
-  const el = THREE.MathUtils.degToRad(15);
-  const az = THREE.MathUtils.degToRad(250);
+  const el = THREE.MathUtils.degToRad(11.5);
+  const az = THREE.MathUtils.degToRad(248);
   return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
 })();
 
-/** Vice-City golden hour: warm orange sun, pink sky bounce, violet shadows */
+/** Warm golden-hour sunset lighting on the city (no purple film), paired with the dramatic pink-purple sky dome */
 export const GTA_LIGHTING = {
-  exposure: 1.06,
-  sunColor: '#ffb070',
-  sunIntensity: 3.7,
-  hemiSky: '#f3a98f',
-  hemiGround: '#5a4677',
-  hemiIntensity: 1.05,
-  fog: '#e3b4a4',
+  exposure: 1.07,
+  sunColor: '#ffae63',
+  sunIntensity: 3.75,
+  hemiSky: '#ffd6ad',
+  hemiGround: '#524b4a',
+  hemiIntensity: 1.02,
+  fog: '#e8b38e',
 };
 
 export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
@@ -45,67 +46,106 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 dir = normalize(vWorldDirection);
     vec3 s = normalize(uSunDir);
     float h = max(dir.y, 0.0);
-    float sunDot = max(dot(dir, s), 0.0);
-    float toward = dot(normalize(dir.xz + vec2(1e-4)), normalize(s.xz)) * 0.5 + 0.5;
+    // Clamp pow() bases strictly > 0 so Metal/WebGL half-float targets never produce NaN in bloom/PMREM
+    float sunDot = clamp(dot(dir, s), 0.0001, 1.0);
+    vec2 dirXZ = length(dir.xz) > 1e-4 ? normalize(dir.xz) : vec2(1.0, 0.0);
+    vec2 sunXZ = normalize(s.xz);
+    float toward = clamp(dot(dirXZ, sunXZ) * 0.5 + 0.5, 0.0001, 1.0);
 
-    // saturated Los-Santos blue overhead, warm dusty haze on the horizon towards the sun
-    // Vice-City sunset: deep blue zenith, lavender, flamingo pink and hot orange at the horizon
-    vec3 zenith = vec3(0.12, 0.20, 0.55);
-    vec3 mid = vec3(0.55, 0.42, 0.80);
-    vec3 horizonCool = vec3(0.98, 0.52, 0.62);
-    vec3 horizonWarm = vec3(1.00, 0.56, 0.26);
-    vec3 horizon = mix(horizonCool, horizonWarm, pow(toward, 3.0));
-    vec3 col = mix(horizon, mid, smoothstep(0.0, 0.30, h));
-    col = mix(col, zenith, smoothstep(0.28, 0.95, h));
-    col = mix(col, horizon * 1.04, exp(-h * 14.0) * 0.55);
+    // Ultra-cinematic GTA VI sunset gradient:
+    // Deep cosmic violet zenith -> electric royal purple -> hot flamingo magenta -> molten sunset orange-gold
+    vec3 zenith      = vec3(0.07, 0.03, 0.24);
+    vec3 deepPurple  = vec3(0.36, 0.08, 0.62);
+    vec3 neonOrchid  = vec3(0.86, 0.18, 0.64);
+    vec3 horizonCool = vec3(1.00, 0.34, 0.68);
+    vec3 horizonWarm = vec3(1.18, 0.44, 0.18);
+    vec3 horizon = mix(horizonCool, horizonWarm, pow(toward, 2.0));
 
-    // sun glow + hot disc (blooms in post)
-    col += vec3(1.0, 0.55, 0.25) * pow(sunDot, 4.0) * 0.45;
-    col += vec3(1.0, 0.75, 0.45) * pow(sunDot, 42.0) * 0.95;
-    col = mix(col, vec3(3.4, 2.5, 1.6), smoothstep(0.99895, 0.99955, sunDot));
+    vec3 col = mix(horizon, neonOrchid, smoothstep(0.0, 0.18, h));
+    col = mix(col, deepPurple, smoothstep(0.14, 0.44, h));
+    col = mix(col, zenith, smoothstep(0.40, 0.88, h));
+
+    // Intense glowing pink-orange atmospheric horizon belt (Belt of Venus + solar afterglow)
+    float horizonGlow = exp(-h * 9.5);
+    col += mix(vec3(0.42, 0.08, 0.36), vec3(0.75, 0.24, 0.06), pow(toward, 2.0)) * horizonGlow * 0.72;
+
+    // Crepuscular sunset sunbeams fanning out across the pink-purple sky from the sun!
+    vec3 sunRight = normalize(cross(vec3(0.0, 1.0, 0.0), s));
+    vec3 sunUp = cross(s, sunRight);
+    vec3 rel = dir - s * dot(dir, s);
+    float rx = dot(rel, sunRight);
+    float ry = dot(rel, sunUp);
+    float rayAng = (rx * rx + ry * ry > 1e-6) ? atan(ry, rx) : 0.0;
+    float rayPattern = 0.5 + 0.5 * sin(rayAng * 10.0 + uTime * 0.08) * cos(rayAng * 6.0 - 0.8);
+    float rayMask = pow(sunDot, 2.0) * smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.28, 0.68, h));
+    col += vec3(1.15, 0.48, 0.62) * rayPattern * rayMask * 0.36;
+
+    // Dramatic multi-ring solar Mie corona + large blazing GTA sunset sun disc
+    col += vec3(1.05, 0.26, 0.58) * pow(sunDot, 3.0) * 0.58;
+    col += vec3(1.15, 0.56, 0.24) * pow(sunDot, 14.0) * 0.88;
+    col += vec3(1.45, 0.84, 0.44) * pow(sunDot, 64.0) * 1.15;
+    float sunDisc = smoothstep(0.9966, 0.9984, sunDot);
+    vec3 sunCore = mix(vec3(2.8, 1.25, 0.85), vec3(3.6, 2.55, 1.75), smoothstep(0.9978, 0.9993, sunDot));
+    col = mix(col, sunCore, sunDisc);
 
     if (dir.y > 0.0) {
-      vec2 uv = dir.xz / (dir.y + 0.12);
+      vec2 uv = dir.xz / (dir.y + 0.13);
       vec2 wind = vec2(uTime * 0.006, uTime * 0.0022);
 
-      // big cumulus
-      float detail = fbm(uv * 1.9 - wind * 1.6);
-      float d = fbm(uv * 0.55 + wind) * 0.72 + detail * 0.28;
-      float cov = smoothstep(0.50, 0.70, d) * smoothstep(0.0, 0.10, dir.y);
-      // self-shadowing: density a little towards the sun
-      float dl = fbm((uv + normalize(s.xz) * 0.09) * 0.55 + wind) * 0.72 + detail * 0.28;
-      float lit = clamp((d - dl) * 5.5 + 0.58, 0.0, 1.0);
-      vec3 shadowCol = vec3(0.45, 0.33, 0.58);
-      vec3 litCol = mix(vec3(1.0, 0.72, 0.68), vec3(1.0, 0.62, 0.36), pow(sunDot, 3.0) * 0.8 + pow(toward, 3.0) * 0.45);
-      vec3 cloud = mix(shadowCol, litCol, lit);
-      // silver lining on edges near the sun
-      float edge = smoothstep(0.48, 0.56, d) * (1.0 - smoothstep(0.58, 0.70, d));
-      cloud += vec3(1.0, 0.82, 0.56) * pow(sunDot, 10.0) * edge * 1.4;
-      col = mix(col, cloud, cov * 0.93);
+      // High sweeping magenta & peach sunset cirrus ribbons stretching across the purple dome
+      float ci1 = fbm(vec2(uv.x * 0.22, uv.y * 2.1) + wind * 0.35);
+      float ci2 = fbm(vec2(uv.x * 0.55 - uv.y * 0.35, uv.y * 1.4) - wind * 0.25);
+      float ciMask = smoothstep(0.52, 0.82, ci1 * 0.65 + ci2 * 0.35) * smoothstep(0.05, 0.45, dir.y);
+      vec3 ciCol = mix(vec3(1.05, 0.46, 0.86), vec3(1.25, 0.72, 0.52), pow(toward, 2.0));
+      col = mix(col, ciCol, ciMask * 0.42);
 
-      // high cirrus streaks
-      float ci = fbm(vec2(uv.x * 0.22, uv.y * 2.4) + wind * 0.4);
-      col = mix(col, vec3(1.0, 0.80, 0.85), smoothstep(0.60, 0.86, ci) * 0.25 * smoothstep(0.08, 0.5, dir.y) * (1.0 - cov));
+      // Sculpted Vice City cumulus banks with deep plum undersides & blazing gold-pink rims
+      float detail = fbm(uv * 2.1 - wind * 1.7);
+      float d = fbm(uv * 0.52 + wind) * 0.70 + detail * 0.30;
+      float cov = smoothstep(0.47, 0.70, d) * smoothstep(0.0, 0.10, dir.y) * (1.0 - smoothstep(0.24, 0.86, dir.y));
+      float dl = fbm((uv + sunXZ * 0.10) * 0.52 + wind) * 0.70 + detail * 0.30;
+      float lit = clamp((d - dl) * 5.8 + 0.52, 0.0, 1.0);
+      vec3 shadowCol = vec3(0.26, 0.08, 0.44);
+      vec3 litPink = vec3(1.08, 0.38, 0.74);
+      vec3 litGold = vec3(1.38, 0.66, 0.32);
+      vec3 litCol = mix(litPink, litGold, clamp(pow(sunDot, 2.0) * 0.9 + pow(toward, 2.4) * 0.45, 0.0, 1.0));
+      vec3 cloud = mix(shadowCol, litCol, lit);
+
+      // Fiery backlit silver-gold lining on cloud edges facing the sun
+      float edge = smoothstep(0.45, 0.56, d) * (1.0 - smoothstep(0.58, 0.70, d));
+      cloud += vec3(1.45, 0.78, 0.56) * pow(sunDot, 5.0) * edge * 1.85;
+      col = mix(col, cloud, cov * 0.92);
+
+      // Crisp twinkling twilight stars & faint cosmic shimmer high in the deep purple zenith
+      if (dir.y > 0.30) {
+        vec2 starGrid = floor(dir.xz / (dir.y + 0.02) * 155.0);
+        float sv = hash(starGrid);
+        if (sv > 0.9942) {
+          float twinkle = 0.55 + 0.45 * sin(uTime * 3.0 + sv * 140.0);
+          vec3 starCol = mix(vec3(1.1, 0.82, 1.05), vec3(0.75, 0.98, 1.2), fract(sv * 73.1));
+          col += starCol * smoothstep(0.30, 0.72, dir.y) * twinkle * 1.05 * (1.0 - cov);
+        }
+      }
     } else {
-      col = mix(horizon * 0.9, vec3(0.30, 0.22, 0.36), smoothstep(0.0, -0.25, dir.y));
+      col = mix(horizon * 0.88, vec3(0.20, 0.08, 0.32), smoothstep(0.0, 0.25, -dir.y));
     }
 
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(4.2)), 1.0);
   }
 `;
 
 /**
- * Colour grade applied after tone mapping (sRGB): contrast + saturation punch, teal shadows,
- * warm highlights and a soft vignette.
+ * Colour grade applied after tone mapping (sRGB): crisp GTA contrast + warm golden sunset highlights,
+ * clean neutral shadows (no purple cast/film), and a soft cinematic vignette.
  */
 export const GtaGradeShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uContrast: { value: 1.12 },
-    uSaturation: { value: 1.34 },
-    uLift: { value: new THREE.Vector3(0.02, -0.01, 0.045) },
-    uGain: { value: new THREE.Vector3(1.07, 0.98, 0.9) },
-    uVignette: { value: 0.36 },
+    uContrast: { value: 1.11 },
+    uSaturation: { value: 1.24 },
+    uLift: { value: new THREE.Vector3(0.004, 0.002, 0.006) },
+    uGain: { value: new THREE.Vector3(1.06, 1.0, 0.92) },
+    uVignette: { value: 0.28 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -183,11 +223,11 @@ export function createSunFlare(): Lensflare {
   });
 
   const flare = new Lensflare();
-  flare.addElement(new LensflareElement(glow, 620, 0, new THREE.Color(1.0, 0.92, 0.8)));
-  flare.addElement(new LensflareElement(hex, 70, 0.55, new THREE.Color(1.0, 0.75, 0.45)));
-  flare.addElement(new LensflareElement(hex, 110, 0.68, new THREE.Color(0.55, 0.8, 1.0)));
-  flare.addElement(new LensflareElement(ring, 220, 0.85, new THREE.Color(1.0, 0.85, 0.6)));
-  flare.addElement(new LensflareElement(hex, 55, 1.0, new THREE.Color(0.7, 1.0, 0.7)));
+  flare.addElement(new LensflareElement(glow, 660, 0, new THREE.Color(1.0, 0.78, 0.82)));
+  flare.addElement(new LensflareElement(hex, 78, 0.52, new THREE.Color(1.0, 0.48, 0.76)));
+  flare.addElement(new LensflareElement(hex, 118, 0.68, new THREE.Color(0.38, 0.88, 1.0)));
+  flare.addElement(new LensflareElement(ring, 240, 0.85, new THREE.Color(1.0, 0.68, 0.78)));
+  flare.addElement(new LensflareElement(hex, 60, 1.0, new THREE.Color(0.78, 0.52, 1.0)));
   flare.frustumCulled = false;
   return flare;
 }
