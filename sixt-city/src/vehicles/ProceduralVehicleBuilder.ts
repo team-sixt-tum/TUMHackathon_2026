@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VehicleConfig } from '../types/game';
+import { createGtaSixtLicensePlate } from './LicensePlateBuilder';
 
 export interface BuiltVehicleVisuals {
   root: THREE.Group;
@@ -91,11 +92,6 @@ export function buildProceduralVehicle(config: VehicleConfig): BuiltVehicleVisua
     roughness: 0.25,
   });
 
-  const plateMat = new THREE.MeshStandardMaterial({
-    color: '#ff5f00',
-    roughness: 0.45,
-  });
-
   // Shared underbody / splitter
   const lowerBodyY = style === 'boxySuv' ? 0.08 : style === 'sleekSuv' ? 0.06 : 0.02;
   const bodyH = style === 'boxySuv' ? 0.62 : style === 'sleekSuv' ? 0.56 : 0.48;
@@ -150,9 +146,16 @@ export function buildProceduralVehicle(config: VehicleConfig): BuiltVehicleVisua
     chassisMesh.add(pipe);
   }
 
-  // SIXT orange Miami license plates (front & rear)
-  const plateRear = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.03), plateMat);
-  plateRear.position.set(0, lowerBodyY - 0.06, -l * 0.495);
+  // GTA  SIXT license plates (front & rear)
+  const plateFront = createGtaSixtLicensePlate();
+  plateFront.name = 'FrontLicensePlate_GTA_SIXT';
+  plateFront.position.set(0, lowerBodyY - 0.1, l * 0.51);
+  chassisMesh.add(plateFront);
+
+  const plateRear = createGtaSixtLicensePlate();
+  plateRear.name = 'RearLicensePlate_GTA_SIXT';
+  plateRear.position.set(0, lowerBodyY - 0.06, -l * 0.498);
+  plateRear.rotation.y = Math.PI;
   chassisMesh.add(plateRear);
 
   // LED Headlights & Taillights

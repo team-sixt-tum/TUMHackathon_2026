@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VehicleConfig } from '../types/game';
+import { attachLicensePlatesToGltfVehicle } from './LicensePlateBuilder';
 import { buildProceduralVehicle, BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
 
 const gltfLoader = new GLTFLoader();
@@ -180,6 +181,9 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
   chassisMesh.add(scaleGroup);
   root.add(chassisMesh);
   root.updateMatrixWorld(true);
+
+  // Attach front & rear "GTA  SIXT" license plates flush to each car's bumper / tailgate recess
+  attachLicensePlatesToGltfVehicle(modelScene, chassisMesh, config, restingWheelBottomY);
 
   // 1. Named real steering wheel node (handles GLTFLoader sanitized names!)
   let steeringWheelNode: THREE.Object3D | undefined;
