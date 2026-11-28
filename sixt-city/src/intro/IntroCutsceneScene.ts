@@ -49,6 +49,10 @@ const SIGN_SHOT = 3;
  * city is in view (the far plane ends long before) and the set needs no room inside one.
  */
 const SET_ORIGIN = new THREE.Vector3(0, 0, 5200);
+/** Where the car stands across the set: in a parking bay of the lay-by, not on the hard shoulder */
+const PARK_X = -2.4;
+/** metres the car is raised on top of "lowest point at ground level" */
+const CAR_LIFT = 0.3;
 /** Heading of the parked car / the set (0 = looking down +Z) */
 const SET_YAW = 0;
 
@@ -142,10 +146,19 @@ export class IntroCutsceneScene {
     if (this.car) {
       const p = this.car.getPosition(new THREE.Vector3());
       this.carHome = { x: p.x, y: p.y, z: p.z, yaw: this.car.getYaw() };
-      this.car.teleportTo(SET_ORIGIN.x, p.y, SET_ORIGIN.z, SET_YAW);
+      this.car.teleportTo(SET_ORIGIN.x + PARK_X, p.y, SET_ORIGIN.z, SET_YAW);
       // the game is paused: nothing else carries the new pose over to the visuals
       this.car.updateVisuals(1);
       this.car.visuals.root.updateMatrixWorld(true);
+      // the city bay and this set do not share a ground height: put the tyres on the set's ground
+      const lowest = new THREE.Box3().setFromObject(this.car.visuals.root).min.y;
+      if (Number.isFinite(lowest)) {
+        // the lowest thing in the model sits below the tyres, so the tyres alone need this much
+        // more to stand on the ground (found by eye: without it the car looks sunk in)
+        this.car.teleportTo(SET_ORIGIN.x + PARK_X, p.y - lowest + CAR_LIFT, SET_ORIGIN.z, SET_YAW);
+        this.car.updateVisuals(1);
+        this.car.visuals.root.updateMatrixWorld(true);
+      }
     }
 
     this.trafficReady = this.buildTraffic(opts.vehicles).catch((err) => {
