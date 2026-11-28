@@ -923,6 +923,7 @@ function buildLmuFountain(
   collider = true
 ): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'LmuBrunnen';
   g.position.set(x, baseY, z);
   g.scale.setScalar(scale);
 
@@ -1314,6 +1315,7 @@ export function buildCompactPlazaFountain(
   phase: number
 ): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'PlatzBrunnen';
   g.position.set(x, 0, z);
   const pts = [
     new THREE.Vector2(radius - 0.35, 0),

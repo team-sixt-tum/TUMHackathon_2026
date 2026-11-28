@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { inBox } from './crop';
-import { buildChunkedInstances } from './chunkedInstances';
+import { buildChunkedInstances, withStickerLabel } from './chunkedInstances';
 import { Flat, Geo, Ring } from './geometry';
 import { Box, MunichRoad } from './types';
 
@@ -869,14 +869,14 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
       return { matrices: [m, m, m] };
     });
     g.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: poleG, material: poleMat, castShadow: false },
           { geometry: armG, material: poleMat, castShadow: false },
           { geometry: headG, material: glassMat, castShadow: false },
         ],
         instances
-      )
+      ), 'Laterne')
     );
   }
   if (candelabra.length) {
@@ -906,7 +906,7 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
       return { matrices: [m, m, m, m, m, m, m] };
     });
     g.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: baseG, material: ironMat, castShadow: false },
           { geometry: shaftG, material: ironMat, castShadow: false },
@@ -917,7 +917,7 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
           { geometry: capR, material: ironMat, castShadow: false },
         ],
         instances
-      )
+      ), 'Laterne')
     );
   }
 

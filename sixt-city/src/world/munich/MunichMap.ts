@@ -23,7 +23,7 @@ import {
   triangulate,
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
-import { buildChunkedInstances } from './chunkedInstances';
+import { buildChunkedInstances, withStickerLabel } from './chunkedInstances';
 import { buildEdgeBuildings, EdgeApron, EdgePlaza } from './edgeBuildings';
 import { buildEdgePlazaProps } from './edgePlazas';
 import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
@@ -211,6 +211,7 @@ export class MunichMap implements GameMap {
     await yieldToBrowser();
     this.placeSixtStation();
     this.upsellRun = this.buildUpsellRunPath();
+    if (this.upsellRun) this.upsellRun.roadClearance = (x, z) => this.drivableClearance(x, z);
     const bespoke = this.cfg.buildLandmarks({
       physics: this.physics,
       waterPolys: this.waterPolys,
@@ -900,28 +901,44 @@ export class MunichMap implements GameMap {
 
     // Iconic glowing BLAU Weiß City Welcome Arches framing BOTH ends (north & south) of the SIXT parking lot!
     const totalLen = polylineLength(pts);
-    const archSpan = Math.max(15.5, road.road.w + 2.4);
-    for (const dir of [1, -1]) {
-      const targetS = s0 + 34 * dir * north;
-      let ax: number;
-      let az: number;
-      let adx: number;
-      let adz: number;
-      if (targetS >= 3 && targetS <= totalLen - 3) {
-        const pt = heading(targetS);
-        ax = pt.x;
-        az = pt.z;
-        adx = pt.dx;
-        adz = pt.dz;
-      } else {
-        const clampedS = Math.min(totalLen, Math.max(0, targetS));
-        const pt = heading(clampedS);
-        const extra = (targetS - clampedS) * north;
-        ax = pt.x + pt.dx * extra;
-        az = pt.z + pt.dz * extra;
-        adx = pt.dx;
-        adz = pt.dz;
+    const archAt = (targetS: number) => {
+      if (targetS >= 3 && targetS <= totalLen - 3) return heading(targetS);
+      const clampedS = Math.min(totalLen, Math.max(0, targetS));
+      const pt = heading(clampedS);
+      const extra = (targetS - clampedS) * north;
+      return { x: pt.x + pt.dx * extra, z: pt.z + pt.dz * extra, dx: pt.dx, dz: pt.dz };
+    };
+    // the pylons (1.7 m x 1.9 m base) must stand on the pavement: clear of the street itself and of
+    // every cross street (junction mouths, crossings), otherwise cars drive straight into them
+    const PYLON_CLEAR = 1.4;
+    const pylonsClear = (p: { x: number; z: number; dx: number; dz: number }, span: number) => {
+      for (const sx of [-1, 1]) {
+        const px = p.x - p.dz * (span * 0.5) * sx;
+        const pz = p.z + p.dx * (span * 0.5) * sx;
+        if (this.drivableClearance(px, pz) < PYLON_CLEAR) return false;
       }
+      return true;
+    };
+    const baseSpan = Math.max(15.5, road.road.w + 2.4);
+    for (const dir of [1, -1]) {
+      // search outward from 34 m for a spot where both pylons are off the asphalt
+      let pt = archAt(s0 + 34 * dir * north);
+      let archSpan = baseSpan;
+      search: for (const w of [0, 1.5, 3]) {
+        for (let k = 0; k <= 20; k++) {
+          const off = 34 + (k % 2 === 0 ? k : -(k + 1));
+          const cand = archAt(s0 + off * dir * north);
+          if (pylonsClear(cand, baseSpan + w)) {
+            pt = cand;
+            archSpan = baseSpan + w;
+            break search;
+          }
+        }
+      }
+      const ax = pt.x;
+      const az = pt.z;
+      const adx = pt.dx;
+      const adz = pt.dz;
       this.group.add(
         buildViceWelcomeArch({
           x: ax,
@@ -929,6 +946,7 @@ export class MunichMap implements GameMap {
           dx: adx,
           dz: adz,
           roadWidth: road.road.w,
+          span: archSpan,
           physics: this.physics,
           windUniform: this.palmWind,
           banner: cfg.archBanner,
@@ -1137,13 +1155,13 @@ export class MunichMap implements GameMap {
       });
 
       this.group.add(
-        buildChunkedInstances(
+        withStickerLabel(buildChunkedInstances(
           [
             { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
             { geometry: crownG, material: frondMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
           ],
           palmInstances
-        )
+        ), 'Palme')
       );
     }
 
@@ -1181,13 +1199,13 @@ export class MunichMap implements GameMap {
       });
 
       this.group.add(
-        buildChunkedInstances(
+        withStickerLabel(buildChunkedInstances(
           [
             { geometry: treeTrunkG, material: treeTrunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
             { geometry: treeCrownG, material: treeCrownMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
           ],
           treeInstances
-        )
+        ), 'Baum')
       );
     }
   }
@@ -1350,6 +1368,29 @@ export class MunichMap implements GameMap {
       }
     }
     return true;
+  }
+
+  /** Distance from (x, z) to the nearest edge of any car road (class 0-2); negative = on the asphalt. */
+  private drivableClearance(x: number, z: number): number {
+    const cell = this.RCELL;
+    const gx = Math.floor(x / cell);
+    const gz = Math.floor(z / cell);
+    const S = this.roadSegs;
+    let best = Infinity;
+    for (let ix = gx - 1; ix <= gx + 1; ix++) {
+      for (let iz = gz - 1; iz <= gz + 1; iz++) {
+        const list = this.roadGrid.get(ix * 100003 + iz);
+        if (!list) continue;
+        for (const id of list) {
+          const i = id * 5;
+          const road = this.map.roads[S[i + 4]];
+          if (road.c > 2) continue;
+          const d = distToSegment(x, z, S[i], S[i + 1], S[i + 2], S[i + 3]) - road.w / 2;
+          if (d < best) best = d;
+        }
+      }
+    }
+    return best;
   }
 
   /** Nearest drivable road within maxDist */

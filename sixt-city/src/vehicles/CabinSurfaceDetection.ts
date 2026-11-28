@@ -52,6 +52,16 @@ interface Region {
   /** preferred centre x */
   idealX: number;
   mirrorLike: boolean;
+  /** lowest accepted fill ratio (area / bounding rectangle); default 0.45 */
+  minFill?: number;
+  /** viewer: candidates hidden behind other triangles of the region (seen from here) are skipped */
+  eye?: THREE.Vector3;
+  /** instrument cluster: may sit recessed in a hood / span curved dials (see bestPlane) */
+  cluster?: boolean;
+  /** score bonus for higher candidates: x exp(k * (y - eye y)) (the main screen tops the console) */
+  preferHigh?: number;
+  /** lowest accepted normal y of a candidate (screens never face down at the floor) */
+  minNy?: number;
 }
 
 interface Tri {
@@ -272,6 +282,36 @@ function growCoplanar(chosen: Tri[], all: Tri[], N: THREE.Vector3): Tri[] {
   return [...set];
 }
 
+/** true when a triangle of `tris` lies on the segment eye -> p (Möller–Trumbore) */
+function occluded(tris: Tri[], eye: THREE.Vector3, p: THREE.Vector3): boolean {
+  const dx = p.x - eye.x;
+  const dy = p.y - eye.y;
+  const dz = p.z - eye.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return false;
+  const ux = dx / len;
+  const uy = dy / len;
+  const uz = dz / len;
+  const tMax = len - 0.015;
+  for (const t of tris) {
+    const e1x = t.bx - t.ax, e1y = t.by - t.ay, e1z = t.bz - t.az;
+    const e2x = t.cx - t.ax, e2y = t.cy - t.ay, e2z = t.cz - t.az;
+    const px = uy * e2z - uz * e2y, py = uz * e2x - ux * e2z, pz = ux * e2y - uy * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(det) < 1e-12) continue;
+    const inv = 1 / det;
+    const sx = eye.x - t.ax, sy = eye.y - t.ay, sz = eye.z - t.az;
+    const u = (sx * px + sy * py + sz * pz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+    const v = (ux * qx + uy * qy + uz * qz) * inv;
+    if (v < 0 || u + v > 1) continue;
+    const d = (e2x * qx + e2y * qy + e2z * qz) * inv;
+    if (d > 0.02 && d < tMax) return true;
+  }
+  return false;
+}
+
 /** Groups triangles into (nearly) co-planar patches and returns the best one fitting the region */
 function bestPlane(tris: Tri[], reg: Region, nStep: number, dStep: number): CabinSurface | null {
   if (tris.length === 0) return null;
@@ -295,7 +335,7 @@ function bestPlane(tris: Tri[], reg: Region, nStep: number, dStep: number): Cabi
 
   // all triangles of a part named like the thing we look for (curved mirror glass spans many planes)
   const namedTris = tris.filter((t) => t.named);
-  const candidates: Array<[Tri[], number]> = [...buckets.values()].map((l) => [l, 0.45] as [Tri[], number]);
+  const candidates: Array<[Tri[], number]> = [...buckets.values()].map((l) => [l, reg.minFill ?? 0.45] as [Tri[], number]);
   if (namedTris.length > 0) candidates.unshift([namedTris, 0.3]);
 
   for (const [list, minFill] of candidates) {
@@ -313,6 +353,7 @@ function bestPlane(tris: Tri[], reg: Region, nStep: number, dStep: number): Cabi
     }
     if (area < 0.002) continue;
     N.normalize();
+    if (reg.minNy !== undefined && N.y < reg.minNy) continue;
     // viewer's right when looking along -N, keep "up" close to world up
     R.crossVectors(worldUp, N).normalize();
     U.crossVectors(N, R).normalize();
@@ -332,8 +373,11 @@ function bestPlane(tris: Tri[], reg: Region, nStep: number, dStep: number): Cabi
     const xFit = 1 / (1 + Math.abs(C.x - reg.idealX) * 12);
     let score = Math.min(area, reg.idealW * reg.idealH * 1.4) * sizeFit * xFit * Math.min(1, fill);
     if (named) score *= 4;
+    if (reg.preferHigh && reg.eye) score *= Math.exp(reg.preferHigh * (C.y - reg.eye.y));
     if (reg.mirrorLike && shiny / area > 0.5) score *= 2;
     if (score > bestScore) {
+      // a surface hidden behind another one (e.g. structure behind the factory display) is useless
+      if (reg.eye && occluded(tris, reg.eye, C)) continue;
       bestScore = score;
       bestList = list;
       best = {
@@ -366,6 +410,67 @@ function bestPlane(tris: Tri[], reg: Region, nStep: number, dStep: number): Cabi
           height: h,
           ...fillGaps(grown, tris, R2, U2, N2, m.x0, m.x1, m.y0, m.y1, m.depth),
         };
+      }
+    }
+  }
+  // clusters: the chosen plane can be the frame/lip in front of recessed dials (VW analogue
+  // clusters): when a visible, parallel face lies a few cm deeper behind it, use that face
+  if (best && bestList && reg.cluster && reg.eye) {
+    const { right: R2, up: U2, normal: N2 } = best;
+    const m0 = measure(bestList, R2, U2, N2);
+    const bestD = best.center.dot(N2);
+    let bestArea = 0;
+    for (const t of bestList) bestArea += t.area;
+    const deeper: Tri[] = [];
+    let deepArea = 0;
+    const P = new THREE.Vector3();
+    for (const t of tris) {
+      if (t.area < 2e-6 || t.nx * N2.x + t.ny * N2.y + t.nz * N2.z < 0.93) continue;
+      P.set((t.ax + t.bx + t.cx) / 3, (t.ay + t.by + t.cy) / 3, (t.az + t.bz + t.cz) / 3);
+      const d = P.dot(N2);
+      if (d > bestD - 0.02 || d < bestD - 0.12) continue;
+      const x = P.dot(R2);
+      if (x < m0.x0 - 0.02 || x > m0.x1 + 0.02) continue;
+      if (occluded(tris, reg.eye, P)) continue;
+      deeper.push(t);
+      deepArea += t.area;
+    }
+    if (deepArea >= bestArea * 0.4) {
+      const m = measure(deeper, R2, U2, N2);
+      const h = THREE.MathUtils.clamp(m.y1 - m.y0, reg.h[0], reg.h[1]);
+      const C2 = R2.clone().multiplyScalar((m0.x0 + m0.x1) * 0.5).addScaledVector(U2, (m.y0 + m.y1) * 0.5);
+      C2.addScaledVector(N2, m.depth - C2.dot(N2));
+      // a hooded dial cluster sits centred behind the steering column (the driver's eye line)
+      if (Math.abs(R2.x) > 0.3) C2.addScaledVector(R2, (reg.idealX - C2.x) / R2.x);
+      best = { ...best, center: C2, height: h };
+      bestList = deeper;
+    }
+  }
+  // clusters: curved dial faces split into thin plane buckets; take the full height of the
+  // (roughly) co-planar, visible face below / above the chosen band (width stays as detected)
+  if (best && bestList && reg.cluster) {
+    const { right: R2, up: U2, normal: N2 } = best;
+    const m0 = measure(bestList, R2, U2, N2);
+    const planeD = best.center.dot(N2);
+    const extra: Tri[] = [];
+    const P = new THREE.Vector3();
+    for (const t of tris) {
+      if (t.nx * N2.x + t.ny * N2.y + t.nz * N2.z < 0.9) continue;
+      P.set((t.ax + t.bx + t.cx) / 3, (t.ay + t.by + t.cy) / 3, (t.az + t.bz + t.cz) / 3);
+      if (Math.abs(P.dot(N2) - planeD) > 0.03) continue;
+      const x = P.dot(R2);
+      if (x < m0.x0 || x > m0.x1) continue;
+      if (reg.eye && occluded(tris, reg.eye, P)) continue;
+      extra.push(t);
+    }
+    if (extra.length > 0) {
+      const m = measure([...bestList, ...extra], R2, U2, N2);
+      const h = Math.min(m.y1 - m.y0, reg.h[1]);
+      if (h > best.height + 0.01) {
+        const yc = (m.y0 + m.y1) * 0.5;
+        const C2 = R2.clone().multiplyScalar((m0.x0 + m0.x1) * 0.5).addScaledVector(U2, yc);
+        C2.addScaledVector(N2, planeD - C2.dot(N2));
+        best = { ...best, center: C2, height: h };
       }
     }
   }
@@ -405,6 +510,10 @@ export function detectCabinSurfaces(
   const cluster: Region = {
     x: [ex - 0.2, ex + 0.2], y: [ey - 0.3, ey - 0.02], z: [ez + 0.38, ez + 0.9],
     minFacing: 0.55, w: [0.12, 0.42], h: [0.05, 0.2], idealW: 0.3, idealH: 0.11, idealX: ex, mirrorLike: false,
+    // analogue dials (rings, needles, holes) cover far less of their rectangle than a screen
+    minFill: 0.25,
+    eye: new THREE.Vector3(ex, ey, ez),
+    cluster: true,
   };
   const regions = [inner, side(1), side(-1), cluster];
   const tris = collectTris(root, toLocal, regions, exclude, [MIRROR_NAME_RE, MIRROR_NAME_RE, MIRROR_NAME_RE, CLUSTER_NAME_RE]);
@@ -423,4 +532,27 @@ export function detectCabinSurfaces(
     find(3) ?? fallbackSurface(new THREE.Vector3(ex, ey - 0.13, ez + 0.62), facing(0, 0.25, -1), 0.28, 0.11);
 
   return { interiorMirror, leftMirror, rightMirror, cluster: clusterSurf };
+}
+
+/**
+ * The factory infotainment screen in the centre of the dashboard (chassis-local space), or null.
+ * A screen is a solid, flat, driver-facing rectangle; visible from the driver's eye.
+ */
+export function detectInfotainmentScreen(
+  config: VehicleConfig,
+  root: THREE.Object3D,
+  toLocal: THREE.Matrix4,
+  exclude: (o: THREE.Object3D) => boolean = () => false
+): CabinSurface | null {
+  const [ex, ey, ez] = config.cockpitEyeOffset;
+  const reg: Region = {
+    x: [-0.2, 0.18], y: [ey - 0.42, ey + 0.02], z: [ez + 0.3, ez + 0.95],
+    minFacing: 0.6, w: [0.15, 0.42], h: [0.08, 0.26], idealW: 0.27, idealH: 0.15, idealX: 0, mirrorLike: false,
+    minFill: 0.4,
+    eye: new THREE.Vector3(ex, ey, ez),
+    preferHigh: 10,
+    minNy: -0.15,
+  };
+  const [tris] = collectTris(root, toLocal, [reg], exclude, [/screen|display|navi|monitor|lcd|oled/i]);
+  return bestPlane(tris, reg, 0.12, 0.008) ?? bestPlane(tris, reg, 0.3, 0.02);
 }

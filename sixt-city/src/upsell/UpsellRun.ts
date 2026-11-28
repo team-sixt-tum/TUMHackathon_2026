@@ -24,6 +24,8 @@ export interface UpsellRunPath {
   finishGateName?: string;
   /** side loops off the run (start and end on the run), -1 = left of the drive direction */
   branches?: Array<{ pts: number[]; side: -1 | 1 }>;
+  /** distance from a point to the nearest car-road edge (negative = on the asphalt); keeps arch pylons off the road */
+  roadClearance?: (x: number, z: number) => number;
 }
 
 interface Branch {
@@ -757,14 +759,37 @@ export class UpsellRun {
     override?: { x: number; z: number; width?: number; dx?: number; dz?: number }
   ): void {
     const p = this.sampler.at(s);
-    const ax = override?.x ?? p.x;
-    const az = override?.z ?? p.z;
-    const adx = override?.dx ?? p.dx;
-    const adz = override?.dz ?? p.dz;
-    const yaw = Math.atan2(adx, adz);
+    let ax = override?.x ?? p.x;
+    let az = override?.z ?? p.z;
+    let adx = override?.dx ?? p.dx;
+    let adz = override?.dz ?? p.dz;
 
     const roadW = override?.width ?? this.path.widths?.[p.seg] ?? this.path.width;
-    const span = Math.max(15.2, roadW + 2.2);
+    // both pylons (1.6 m footprint) must stand on the pavement, clear of every road edge including
+    // junction mouths, so cars never drive into them: widen the arch a little and, if that is not
+    // enough (gate right on a junction), slide it a few metres along the run
+    const baseSpan = Math.max(15.2, roadW + 2.2);
+    let span = baseSpan;
+    const clearance = this.path.roadClearance;
+    if (clearance) {
+      const pylonsClear = (x: number, z: number, dx: number, dz: number, w: number) =>
+        [-1, 1].every((sx) => clearance(x + dz * (w / 2) * sx, z - dx * (w / 2) * sx) >= 1.3);
+      const shifts = override ? [0] : [0, 2, -2, 4, -4, 6, -6, 8, -8, 10, -10, 12, -12, 14, -14, 16, -16, 18, -18, 20, -20];
+      search: for (const ds of shifts) {
+        const q = ds === 0 ? { x: ax, z: az, dx: adx, dz: adz } : this.sampler.at(Math.min(this.sampler.length, Math.max(0, s + ds)));
+        for (let w = baseSpan; w <= baseSpan + 4; w += 0.5) {
+          if (pylonsClear(q.x, q.z, q.dx, q.dz, w)) {
+            ax = q.x;
+            az = q.z;
+            adx = q.dx;
+            adz = q.dz;
+            span = w;
+            break search;
+          }
+        }
+      }
+    }
+    const yaw = Math.atan2(adx, adz);
     const halfSpan = span * 0.5;
     const height = 8.4;
 

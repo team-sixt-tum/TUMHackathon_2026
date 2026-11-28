@@ -317,6 +317,7 @@ export class PoliceSystem {
       this.scene.add(visuals.root);
       const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction, {
         bypassWaitSeconds: 4.5,
+        staticObstacles: this.physics.obstacleGrid,
       });
       const pose = driver.getPose();
       const { group: crew, officers: crewOfficers } = this.buildCrew(done);
