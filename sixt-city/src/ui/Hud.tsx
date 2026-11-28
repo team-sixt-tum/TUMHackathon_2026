@@ -46,8 +46,6 @@ interface HudProps {
   onDebugRepair?: () => void;
   /** crossed the upgrade-run finish: fade the driving HUD out before the booking opens */
   finishing?: boolean;
-  /** true while the in-game AI voice advisor call is active */
-  advisorActive?: boolean;
 }
 
 function formatShortDateRange(pickupDate: string, returnDate: string): string {
@@ -71,7 +69,6 @@ export const Hud: React.FC<HudProps> = ({
   onDebugExplode,
   onDebugRepair,
   finishing = false,
-  advisorActive = false,
 }) => {
   const [controlsOpen, setControlsOpen] = useState(true);
   const [showCarInfo, setShowCarInfo] = useState(false);
@@ -285,7 +282,6 @@ export const Hud: React.FC<HudProps> = ({
                   ['Q', 'Upgrade abwerfen'],
                   ['B', 'Buchen'],
                   ['T', 'Cara anrufen'],
-                  ['P', advisorActive ? 'Anruf beenden' : 'SIXT Beraterin'],
                   ['R', 'Radio-Rad'],
                   ['N', 'Nächster Song'],
                   ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],
@@ -299,7 +295,6 @@ export const Hud: React.FC<HudProps> = ({
                   ['I', 'Auto-Infos'],
                   ['B', 'Buchen'],
                   ['T', 'Cara anrufen'],
-                  ['P', advisorActive ? 'Anruf beenden' : 'SIXT Beraterin'],
                   ['R', 'Radio ' + (hud.radioOn ? 'an' : 'aus')],
                   ['N', 'Nächster Song'],
                   ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],

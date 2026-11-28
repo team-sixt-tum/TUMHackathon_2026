@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { fitCharacterToHeight, loadSharedGltf } from '../engine/gltfLoader';
 
-const MODELS = ['/models/police/officer-m.glb', '/models/police/officer-f.glb'];
+export const OFFICER_MODELS = ['/models/police/officer-m.glb', '/models/police/officer-f.glb'] as const;
+const MODELS = OFFICER_MODELS;
 const CLIPS = '/models/character/mixamo_anims.glb';
+const OFFICER_HEIGHT = 1.8;
 /** metres per second the Mixamo walk clip covers at timeScale 1 */
 export const WALK_CLIP_SPEED = 1.35;
 
@@ -58,29 +61,24 @@ export class OfficerFactory {
   }
 
   public async load(): Promise<void> {
-    const loader = new GLTFLoader();
-    let anims: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
-    try {
-      anims = await loader.loadAsync(CLIPS);
-    } catch {
-      return;
-    }
-    for (const url of MODELS) {
-      try {
-        const gltf = await loader.loadAsync(url);
-        this.templates.push(this.prepare(gltf.scene, anims));
-      } catch (err) {
-        console.info(`[police] ${url} missing`, err);
+    const [animsResult, ...modelResults] = await Promise.allSettled([
+      loadSharedGltf(CLIPS),
+      ...MODELS.map((url) => loadSharedGltf(url)),
+    ]);
+    if (animsResult.status !== 'fulfilled') return;
+    const anims = animsResult.value;
+    modelResults.forEach((res, idx) => {
+      if (res.status === 'fulfilled') {
+        this.templates.push(this.prepare(SkeletonUtils.clone(res.value.scene) as THREE.Group, anims));
+      } else {
+        console.info(`[police] ${MODELS[idx]} missing`, res.reason);
       }
-    }
+    });
   }
 
-  private prepare(scene: THREE.Group, anims: Awaited<ReturnType<GLTFLoader['loadAsync']>>): Template {
+  private prepare(scene: THREE.Group, anims: GLTF): Template {
     // 1.80 m tall, feet on the ground, facing +Z
-    const box = new THREE.Box3().setFromObject(scene);
-    const s = 1.8 / Math.max(0.1, box.max.y - box.min.y);
-    scene.scale.multiplyScalar(s);
-    scene.position.y -= box.min.y * s;
+    fitCharacterToHeight(scene, OFFICER_HEIGHT);
     let skinned: THREE.SkinnedMesh | null = null;
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {

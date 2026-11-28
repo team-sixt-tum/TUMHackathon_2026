@@ -13,8 +13,6 @@ import { Hud } from './ui/Hud';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { RadioWheel } from './ui/RadioWheel';
-import { AdvisorCallMode, VoiceAdvisorOverlay } from './ui/VoiceAdvisorOverlay';
-import { AdvisorHandoffPayload } from './advisor/advisorBookingController';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -66,45 +64,9 @@ export const App: React.FC = () => {
   const [mcpFleet, setMcpFleet] = useState<McpFleetState>(() => sixtMcpStore.getState());
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
   const [introActive, setIntroActive] = useState(false);
-  const [advisorMode, setAdvisorMode] = useState<AdvisorCallMode | null>(null);
-  const [advisorClosing, setAdvisorClosing] = useState(false);
-  const advisorCloseTimerRef = useRef<number | null>(null);
-  const advisorAutoCalledRef = useRef(false);
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
   const [bookingInitialStep, setBookingInitialStep] = useState<BookingStep>(0);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
-
-  const openAdvisor = useCallback((nextMode: AdvisorCallMode) => {
-    if (advisorCloseTimerRef.current !== null) {
-      window.clearTimeout(advisorCloseTimerRef.current);
-      advisorCloseTimerRef.current = null;
-    }
-    setAdvisorClosing(false);
-    setAdvisorMode(nextMode);
-  }, []);
-
-  const closeAdvisorAnimated = useCallback(() => {
-    setAdvisorMode((cur) => {
-      if (!cur) return null;
-      setAdvisorClosing(true);
-      if (advisorCloseTimerRef.current !== null) {
-        window.clearTimeout(advisorCloseTimerRef.current);
-      }
-      advisorCloseTimerRef.current = window.setTimeout(() => {
-        advisorCloseTimerRef.current = null;
-        setAdvisorClosing(false);
-        setAdvisorMode(null);
-      }, 380);
-      return cur;
-    });
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (advisorCloseTimerRef.current !== null) window.clearTimeout(advisorCloseTimerRef.current);
-    },
-    []
-  );
 
   // Load live Sixt Munich MCP offers in background right on startup
   useEffect(() => {
@@ -149,20 +111,11 @@ export const App: React.FC = () => {
   const handleOpenBooking = useCallback((vehicle: VehicleConfig, initialStep: BookingStep = 0) => {
     // police cars can be driven off the kerb, but SIXT does not rent them out
     if (vehicle.isPolice) return;
-    setAdvisorMode(null);
     setBookingInitialStep(initialStep);
     setBookingVehicle(vehicle);
     engineRef.current?.setPausedForMenu(true);
     engineRef.current?.startBookingShowroom(vehicle.id);
   }, []);
-
-  const handleAdvisorReadyForDriver = useCallback(
-    (payload: AdvisorHandoffPayload) => {
-      // Jump straight to the Driver step (step 2) with all voice-selected options already saved in the MCP draft
-      handleOpenBooking(payload.vehicle, 2);
-    },
-    [handleOpenBooking]
-  );
 
   const handleCloseBooking = useCallback(() => {
     setBookingVehicle(null);
@@ -175,7 +128,6 @@ export const App: React.FC = () => {
   }, []);
 
   const handleBookingConfirmed = useCallback((payload: BookingSuccessPayload) => {
-    setAdvisorMode(null);
     setBookingVehicle(null);
     setBookingSuccess(payload);
     engineRef.current?.setPausedForMenu(true, true);
@@ -213,40 +165,12 @@ export const App: React.FC = () => {
     engineRef.current?.requestPointerLock();
   }, []);
 
-  // Clara automatically rings the player's iPhone once after ~30 seconds in Munich
-  useEffect(() => {
-    if (!hasEnteredWorld || bookingVehicle || bookingSuccess || advisorMode !== null) return;
-    if (advisorAutoCalledRef.current) return;
-    const timer = window.setTimeout(() => {
-      if (advisorAutoCalledRef.current) return;
-      advisorAutoCalledRef.current = true;
-      openAdvisor('incoming');
-    }, 30_000);
-    return () => window.clearTimeout(timer);
-  }, [hasEnteredWorld, bookingVehicle, bookingSuccess, advisorMode, openAdvisor]);
-
-  // Keyboard shortcuts: 'B' opens booking showroom, 'P' answers / calls / hangs up Clara, 'Esc' declines incoming call
+  // Keyboard shortcuts: 'B' opens booking showroom, 'Esc' closes it
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
-      if (e.code === 'KeyP' && hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
-        e.preventDefault();
-        if (e.repeat) return;
-        advisorAutoCalledRef.current = true;
-        if (advisorMode === 'active' && !advisorClosing) {
-          closeAdvisorAnimated();
-        } else {
-          openAdvisor('active');
-        }
-        return;
-      }
-      if (e.code === 'Escape' && advisorMode === 'incoming' && !advisorClosing) {
-        e.preventDefault();
-        closeAdvisorAnimated();
-        return;
-      }
       if (e.code === 'KeyB' && hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
         if (hud.mode === 'vehicle' && hud.activeVehicle) {
           e.preventDefault();
@@ -267,10 +191,6 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     hasEnteredWorld,
-    advisorMode,
-    advisorClosing,
-    openAdvisor,
-    closeAdvisorAnimated,
     bookingVehicle,
     bookingSuccess,
     hud.mode,
@@ -359,7 +279,6 @@ export const App: React.FC = () => {
         <Hud
           hud={hud}
           mcpFleet={mcpFleet}
-          advisorActive={advisorMode === 'active'}
           onOpenBooking={handleOpenBooking}
           onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
           finishing={finishing !== null}
@@ -369,21 +288,6 @@ export const App: React.FC = () => {
           onDebugCrash={handleDebugCrash}
           onDebugExplode={handleDebugExplode}
           onDebugRepair={handleDebugRepair}
-        />
-      )}
-
-      {advisorMode && hasEnteredWorld && !bookingVehicle && !bookingSuccess && (
-        <VoiceAdvisorOverlay
-          mode={advisorMode}
-          closing={advisorClosing}
-          engine={engineRef.current}
-          hud={hud}
-          onAccept={() => {
-            advisorAutoCalledRef.current = true;
-            openAdvisor('active');
-          }}
-          onClose={closeAdvisorAnimated}
-          onBookingReadyForDriver={handleAdvisorReadyForDriver}
         />
       )}
 
@@ -399,7 +303,7 @@ export const App: React.FC = () => {
         <CaraCall
           engine={engineRef.current}
           hud={hud}
-          enabled={!bookingVehicle && !bookingSuccess && !finishing && advisorMode === null}
+          enabled={!bookingVehicle && !bookingSuccess && !finishing}
           onOpenBooking={handleOpenBooking}
         />
       )}

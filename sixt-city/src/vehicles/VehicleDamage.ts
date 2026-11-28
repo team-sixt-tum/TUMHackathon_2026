@@ -585,6 +585,11 @@ export class VehicleDamage {
       if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh || !obj.visible) return;
       if (isExcluded(obj)) return;
 
+      if (obj.userData.sharedGeometry && obj.geometry) {
+        obj.geometry = (obj.geometry as THREE.BufferGeometry).clone();
+        obj.userData.sharedGeometry = false;
+      }
+
       const geo = obj.geometry as THREE.BufferGeometry;
       const rawPos = geo?.attributes.position;
       if (!rawPos || rawPos.count < 3) return;

@@ -26,6 +26,7 @@ export class PhysicsWorld {
   public readonly rapier = RAPIER;
   public world!: RAPIER.World;
   public readonly fixedTimestep = 1 / 60;
+  private disposed = false;
   private readonly dynamicProps: DynamicPropRecord[] = [];
   private readonly tempVec = new THREE.Vector3();
   private readonly tempQuat = new THREE.Quaternion();
@@ -35,6 +36,7 @@ export class PhysicsWorld {
       rapierInitPromise = RAPIER.init();
     }
     await rapierInitPromise;
+    if (this.disposed) return;
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = this.fixedTimestep;
   }
@@ -217,9 +219,11 @@ export class PhysicsWorld {
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.dynamicProps.length = 0;
     if (this.world) {
       this.world.free();
+      this.world = undefined as unknown as RAPIER.World;
     }
   }
 }

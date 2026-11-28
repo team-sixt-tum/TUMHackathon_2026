@@ -23,6 +23,8 @@ import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
 import { RendererManager } from './RendererManager';
+import { clearGltfCache } from './gltfLoader';
+import { clearSharedVehicleTemplates } from '../vehicles/VehicleAssetLoader';
 
 /** Keys the radio wheel takes over from steering while it is open */
 const RADIO_WHEEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -94,6 +96,8 @@ export class GameEngine {
   private disposed = false;
 
   private rafId: number | null = null;
+  private readonly pendingTimeouts = new Set<number>();
+  private loopErrorCount = 0;
   private lastFrameTime = 0;
   private elapsedTime = 0;
   private accumulator = 0;
@@ -119,7 +123,11 @@ export class GameEngine {
   }
 
   public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
-    this.rendererManager = new RendererManager(this.container, initialQuality);
+    // Kick off independent network & WASM work immediately in parallel
+    const mapDataPromise = MunichMap.prefetchData();
+    CharacterController.prefetchAssets();
+
+    this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
@@ -127,57 +135,100 @@ export class GameEngine {
 
     this.input = new InputManager(this.rendererManager.renderer.domElement);
 
-    // Smart loading: the showroom cars download in parallel while the city is being built
-    this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
+    // Weighted progress across ALL real loading phases (capped at 99% until final render finishes):
+    //   0.03 engine init
+    // + 0.20 Munich map build
+    // + 0.52 SIXT fleet models (all 15)
+    // + 0.09 police patrols & officers
+    // + 0.06 player character & animation retargeting
+    // + 0.08 physics warmup, GPU prewarm & intro staging
+    // = 0.98 max while loading -> transitions directly to ready (BOOK MY CAR) at 100%.
     let worldFraction = 0;
-    let carFraction = 0;
-    const progress = (stage?: string) => {
-      this.setLoadProgress(worldFraction * 0.7 + carFraction * 0.3, stage);
+    let fleetFraction = 0;
+    let policeFraction = 0;
+    let characterFraction = 0;
+    let finalizeFraction = 0;
+
+    const updateProgress = (stage?: string) => {
+      const total =
+        0.03 +
+        worldFraction * 0.2 +
+        fleetFraction * 0.52 +
+        policeFraction * 0.09 +
+        characterFraction * 0.06 +
+        finalizeFraction * 0.08;
+      this.setLoadProgress(total, stage);
     };
-    this.vehicleManager.prefetchHeroes((loaded, total) => {
-      carFraction = loaded / total;
-      progress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
-    });
-    // stream the rest of the fleet only on the start screen, on foot, or standing still in a car
-    this.vehicleManager.setStreamGate(() => {
-      if (this.pausedForMenu) return true;
-      const v = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
-      return !v || v.getSpeedMs() < 0.5;
+    updateProgress('Loading Munich map data');
+
+    // Start building player character & animation retargeting right away (in parallel with map & fleet)
+    this.character = new CharacterController(this.rendererManager.scene, this.physics);
+    void this.character.modelReady.then(() => {
+      characterFraction = 1;
+      updateProgress();
     });
 
-    this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
-      worldFraction = p;
-      progress(stage);
-    });
+    // Smart parallel loading: bounded concurrency (2) avoids peak RAM/VRAM spikes on Apple Silicon
+    this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
+    this.vehicleManager.prefetchFleet((loaded, total) => {
+      fleetFraction = loaded / Math.max(1, total);
+      updateProgress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
+    }, 2);
+
+    this.gameMap = await MunichMap.load(
+      this.physics,
+      VEHICLE_REGISTRY.length,
+      (p, stage) => {
+        worldFraction = p;
+        updateProgress(stage);
+      },
+      mapDataPromise
+    );
     if (this.disposed) return;
     this.rendererManager.scene.add(this.gameMap.group);
-    progress('Preparing the SIXT fleet');
     setActiveMinimapSource(this.gameMap.minimap);
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
+    updateProgress('Preparing the SIXT fleet');
 
-    await this.vehicleManager.spawnFleet(() => {
-      this.publishHudSnapshot(true);
-      const n = this.vehicleManager.getLoadedFleetCount();
-      const total = this.vehicleManager.getTotalFleetCount();
-      if (!this.ready) this.setLoadProgress(0.7 + 0.29 * (n / total), `Preparing the SIXT fleet ${n}/${total}`);
-    }, this.gameMap.vehicleSpawns);
-    // every car is in place on the first frame (the loading slides cover the wait)
-    await this.vehicleManager.whenFleetLoaded();
+    // Start police initialization concurrently with attaching & finishing the SIXT fleet
+    let policePromise: Promise<void> = Promise.resolve();
     if (this.gameMap.getTrafficRoads) {
+      PoliceSystem.prefetchAssets();
       this.police = new PoliceSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
-      await this.police.init(this.gameMap, this.gameMap.playerSpawn, (n, total) =>
-        this.setLoadProgress(0.99, `Police on patrol ${n}/${total}`)
-      );
-      if (this.disposed) return;
-      this.rendererManager.prewarm(this.police.getRoots());
+      policePromise = this.police
+        .init(this.gameMap, this.gameMap.playerSpawn, (n, total) => {
+          policeFraction = n / Math.max(1, total);
+          updateProgress(fleetFraction >= 1 ? `Police on patrol ${n}/${total}` : undefined);
+        })
+        .then(() => {
+          policeFraction = 1;
+          updateProgress();
+        });
+    } else {
+      policeFraction = 1;
     }
+
+    const fleetPromise = this.vehicleManager
+      .spawnFleet(() => {
+        this.publishHudSnapshot(true);
+      }, this.gameMap.vehicleSpawns)
+      .then(() => this.vehicleManager.whenFleetLoaded());
+
+    await Promise.all([
+      fleetPromise,
+      policePromise,
+      Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]),
+    ]);
+    if (this.disposed) return;
+
+    finalizeFraction = 0.25;
+    updateProgress('Setting up the streets');
+
     this.damageEffects = new DamageEffects();
     this.rendererManager.scene.add(this.damageEffects.group);
     void this.telemetryService.initSession(this.mapId, this.vehicleManager.getFleetConditionSnapshots());
-    this.setLoadProgress(0.995, 'Preparing car details');
-    // upload every car in every level of detail now, so switching later never stalls a frame
-    const carRoots = this.vehicleManager.vehicles.map((v) => v.visuals.root);
-    this.vehicleManager.forEachLodLevel(() => this.rendererManager.prewarm(carRoots));
+
+    let upsellPrewarmRoot: THREE.Object3D | null = null;
     if (this.gameMap.upsellRun) {
       this.upsell = new UpsellController(
         this.rendererManager.scene,
@@ -190,17 +241,13 @@ export class GameEngine {
           if (active) this.repairVehicleInstance(active, false);
         }
       );
-      this.rendererManager.prewarm([this.upsell.beginPrewarm()]);
-      this.upsell.endPrewarm();
+      upsellPrewarmRoot = this.upsell.beginPrewarm();
       // trunk inventory + booking deal flow show what is really collected on this run
       enableRoadPickups(this.gameMap.upsellRun.name);
     } else {
       disableRoadPickups();
     }
 
-    if (this.disposed) return;
-
-    this.character = new CharacterController(this.rendererManager.scene, this.physics);
     this.cameraController = new CameraController(this.rendererManager.camera, this.physics);
     const spawn = this.gameMap.playerSpawn;
     this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
@@ -228,12 +275,31 @@ export class GameEngine {
     }
     this.vehicleManager.updateVisuals(1);
 
+    finalizeFraction = 0.6;
+    updateProgress('Compiling shaders & staging scene');
+    await new Promise((r) => setTimeout(r, 0));
+    if (this.disposed) return;
+
     // Stage the opening cutscene while the loading screen still covers the canvas: the seated
     // character, the phone and their shaders are all in place before PLAY can be pressed.
-    this.setLoadProgress(1, 'Setting the scene');
-    await Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]);
-    if (this.disposed) return;
     this.stageIntroCutscene();
+
+    // Batched GPU prewarm for fleet, police, and upsell assets (avoids macOS Metal GPU timeouts)
+    const prewarmRoots: THREE.Object3D[] = [
+      ...this.vehicleManager.vehicles.map((v) => v.visuals.root),
+      ...(this.police ? this.police.getRoots() : []),
+      ...(upsellPrewarmRoot ? [upsellPrewarmRoot] : []),
+    ];
+    await this.rendererManager.prewarmAsync(prewarmRoots, () => this.disposed, 3);
+    if (this.disposed) return;
+    this.upsell?.endPrewarm();
+
+    // Release raw GLTF / template caches once all startup instances are cloned into the scene
+    clearGltfCache();
+    clearSharedVehicleTemplates();
+
+    finalizeFraction = 1;
+    updateProgress('Finalizing scene');
     this.rendererManager.render(this.elapsedTime);
 
     this.ready = true;
@@ -376,6 +442,11 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
+    if (this.rendererManager.isContextLost()) {
+      this.lastFrameTime = now;
+      return;
+    }
+
     const frameDt = Math.min(0.05, Math.max(0.0001, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
     this.elapsedTime += frameDt;
@@ -387,6 +458,25 @@ export class GameEngine {
       this.fpsFrames = 0;
       this.fpsWindowStart = now;
     }
+
+    try {
+      this.tickFrame(now, frameDt);
+      this.loopErrorCount = 0;
+    } catch (err) {
+      this.loopErrorCount++;
+      if (this.loopErrorCount <= 3) {
+        console.error('[GameEngine] Frame error:', err);
+      }
+      // Avoid tight crash loops if Rapier WASM or WebGL enters an unrecoverable state
+      if (this.loopErrorCount >= 10 && this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+        console.error('[GameEngine] Loop halted after repeated errors');
+      }
+    }
+  };
+
+  private tickFrame(now: number, frameDt: number): void {
 
     if (!this.pausedForMenu) {
       this.handleGlobalInputs();
@@ -482,7 +572,7 @@ export class GameEngine {
       this.lastHudPublishTime = now;
       this.publishHudSnapshot(false);
     }
-  };
+  }
 
   private handleGlobalInputs(): void {
     if (this.input.consumePress('KeyE')) {
@@ -619,9 +709,10 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
-  /** Debug/tests: jump straight into a specific fleet car */
+  /** Updates loading progress (strictly capped below 100% until ready === true) */
   private setLoadProgress(progress: number, stage?: string): void {
-    this.loadProgress = Math.max(this.loadProgress, Math.min(1, progress));
+    const cap = this.ready ? 1 : 0.99;
+    this.loadProgress = Math.max(this.loadProgress, Math.min(cap, progress));
     if (stage) this.loadStage = stage;
     if (!this.ready) this.onHudUpdate({ ...this.buildLoadingSnapshot() });
   }
@@ -992,11 +1083,11 @@ export class GameEngine {
     }
   }
 
-  /** Sharpest texture filtering for a car seen up close (cockpit, booking showroom) */
+  /** Crisp texture filtering for a car seen up close (capped at 4x to avoid GPU upload/bandwidth spikes) */
   private sharpenVehicle(vehicle: VehicleController): void {
     if (this.sharpenedVehicles.has(vehicle)) return;
     this.sharpenedVehicles.add(vehicle);
-    const aniso = this.rendererManager.getMaxAnisotropy();
+    const aniso = Math.min(4, this.rendererManager.getMaxAnisotropy());
     vehicle.visuals.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -1202,9 +1293,11 @@ export class GameEngine {
           this.damageEffects.spawnImpactBurst(chainRes.worldHitPoint, chainRes.severity, chainRes.glassShattered);
           if (chainRes.triggeredExplosion) {
             // Slight stagger for epic GTA chain explosions!
-            window.setTimeout(() => {
+            const tid = window.setTimeout(() => {
+              this.pendingTimeouts.delete(tid);
               if (!this.disposed) this.handleVehicleExplosion(other);
             }, 260 + Math.random() * 240);
+            this.pendingTimeouts.add(tid);
           }
         }
       }
@@ -1396,6 +1489,8 @@ export class GameEngine {
 
   public dispose(): void {
     this.disposed = true;
+    for (const tid of this.pendingTimeouts) window.clearTimeout(tid);
+    this.pendingTimeouts.clear();
     this.introCutscene?.dispose();
     this.introCutscene = null;
     this.bookingShowroom?.dispose();

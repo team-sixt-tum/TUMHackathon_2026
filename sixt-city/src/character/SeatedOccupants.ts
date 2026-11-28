@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { fitCharacterToHeight, loadSharedGltf } from '../engine/gltfLoader';
 
 export type SeatRole = 'driver' | 'passenger';
 
@@ -34,7 +34,12 @@ function cullByUv(mesh: THREE.Mesh, keep: (x: number, y: number) => boolean): vo
     const y = ((uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3) * 512;
     if (keep(x, y)) kept.push(a, b, c);
   }
-  geo.setIndex(kept);
+  // the geometry is shared with the uniformed officers (same cached GLB): cut a private copy
+  // that reuses the vertex buffers and only owns the shorter index
+  const cut = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) cut.setAttribute(name, geo.attributes[name]);
+  cut.setIndex(kept);
+  mesh.geometry = cut;
 }
 
 /**
@@ -97,15 +102,11 @@ class SeatedOccupantLibrary {
   }
 
   private loadPassenger(): Promise<void> {
-    this.passengerLoad ??= new GLTFLoader()
-      .loadAsync(PASSENGER_MODEL)
+    this.passengerLoad ??= loadSharedGltf(PASSENGER_MODEL)
       .then((gltf) => {
-        const scene = gltf.scene;
+        const scene = SkeletonUtils.clone(gltf.scene) as THREE.Group;
         dressAsCivilian(scene);
-        const box = new THREE.Box3().setFromObject(scene);
-        const s = PASSENGER_HEIGHT / Math.max(0.1, box.max.y - box.min.y);
-        scene.scale.multiplyScalar(s);
-        scene.position.y -= box.min.y * s;
+        fitCharacterToHeight(scene, PASSENGER_HEIGHT);
         const template = new THREE.Group();
         template.name = 'AdditionalDriverCharacter';
         template.add(scene);

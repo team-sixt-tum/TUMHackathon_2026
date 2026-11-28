@@ -99,6 +99,7 @@ function buildInstructions(stations: McpStation[], today: string): string {
 
 const SCRIPT = {
   hello: 'Sup bro, what do you want?',
+  still_there: 'You there? Where do you want it?',
   where: 'Where?',
   when: 'When?',
   days: 'For how long?',
@@ -107,6 +108,12 @@ const SCRIPT = {
   return_closed: 'Drop-off closed. Change it.',
   unavailable: 'No cars. Change something.',
 };
+
+const TRIP_CHECK_TIMEOUT_MS = 8000;
+/** silence (no tap, key or speech, Rico not talking) before he asks again */
+const IDLE_REMINDER_MS = 14000;
+/** after this many unanswered reminders and one more silence, the game starts with defaults */
+const IDLE_REMINDERS = 3;
 
 const PROBLEM_LABEL: Record<McpTripProblem, string> = {
   pickup_closed: 'PICKUP STATION CLOSED',
@@ -167,12 +174,17 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       return null;
     }
     setChecking(true);
-    const result = await checkMcpTrip({
-      pickupId: t.locationId,
-      returnId: t.returnId ?? t.locationId,
-      pickupDate: t.pickupDate,
-      returnDate: addDays(t.pickupDate, t.days),
-    });
+    // SIXT not answering must not lock the GO button on "checking" forever: after a few seconds
+    // the trip counts as fine (the same as any other failed check)
+    const result = await Promise.race([
+      checkMcpTrip({
+        pickupId: t.locationId,
+        returnId: t.returnId ?? t.locationId,
+        pickupDate: t.pickupDate,
+        returnDate: addDays(t.pickupDate, t.days),
+      }),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), TRIP_CHECK_TIMEOUT_MS)),
+    ]);
     if (seq === checkSeq.current) {
       problemRef.current = result;
       setProblem(result);
@@ -321,6 +333,24 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       onSpeakingChange: (speaking) => {
         speakingRef.current = speaking;
         if (!speaking && pendingFinishRef.current) finish(true);
+      },
+      onDisconnected: () => {
+        // the live call is gone: carry on as the scripted text call so the phone keeps answering
+        console.warn('[intro] live voice dropped, continuing with the scripted call');
+        voiceRef.current = null;
+        setVoiceState('offline');
+        setHasMic(false);
+        setTalking(false);
+        engine?.setIntroPlayerTalking(false);
+        if (finishedRef.current) return;
+        const missing = missingOf(tripRef.current)[0];
+        clearCallerText();
+        pushCallerText(
+          problemRef.current
+            ? SCRIPT[problemRef.current]
+            : missing === 'where' ? SCRIPT.where : missing === 'when' ? SCRIPT.when : missing === 'how_long' ? SCRIPT.days : SCRIPT.done,
+          true
+        );
       },
       onToolCall: async (name, args) => {
         if (name === 'find_station') {
@@ -482,6 +512,60 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
     },
     [clearCallerText, pushCallerText, verify]
   );
+
+  // ---- nobody answers: Rico asks again three times, then the game starts with defaults
+  const voiceStateRef = useRef(voiceState);
+  voiceStateRef.current = voiceState;
+  useEffect(() => {
+    let lastActivity = performance.now();
+    let reminders = 0;
+    const active = () => {
+      lastActivity = performance.now();
+      reminders = 0;
+    };
+    window.addEventListener('pointerdown', active);
+    window.addEventListener('keydown', active);
+    const timer = window.setInterval(() => {
+      if (finishedRef.current || pendingFinishRef.current) return;
+      const now = performance.now();
+      // the silence only counts once the call is up and Rico has stopped talking
+      if (voiceStateRef.current === 'connecting' || speakingRef.current) {
+        lastActivity = now;
+        return;
+      }
+      if (now - lastActivity < IDLE_REMINDER_MS) return;
+      lastActivity = now;
+      if (reminders >= IDLE_REMINDERS) {
+        // whatever was picked so far is kept, the rest falls back to the defaults
+        finish(true);
+        return;
+      }
+      reminders++;
+      const missing = missingOf(tripRef.current)[0];
+      const voice = voiceRef.current;
+      clearCallerText();
+      if (voice) {
+        voice.sendUserText(
+          `[The player has not said or tapped anything for a while. Ask again in a few words${missing ? ` (still missing: ${missing})` : ''}. Reminder ${reminders} of ${IDLE_REMINDERS}. Do not call any tool.]`
+        );
+      } else {
+        pushCallerText(
+          problemRef.current
+            ? SCRIPT[problemRef.current]
+            : missing === 'where'
+              ? reminders === 1 && !tripRef.current.pickupDate && !tripRef.current.days ? SCRIPT.still_there : SCRIPT.where
+              : missing === 'when' ? SCRIPT.when : missing === 'how_long' ? SCRIPT.days : SCRIPT.done,
+          true
+        );
+      }
+    }, 500);
+    return () => {
+      window.removeEventListener('pointerdown', active);
+      window.removeEventListener('keydown', active);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finish, clearCallerText, pushCallerText]);
 
   // ---- typing a place: the MCP search picks the station, best match wins
   const searchPlace = useCallback(

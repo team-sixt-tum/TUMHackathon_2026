@@ -27,6 +27,8 @@ export interface RealtimeVoiceHandlers {
   onSpeakingChange: (speaking: boolean) => void;
   /** fires when server VAD detects the player starting / stopping speech */
   onUserSpeakingChange?: (speaking: boolean) => void;
+  /** the live call dropped after it was up (session limit, network): nothing sent from now on arrives */
+  onDisconnected?: () => void;
 }
 
 interface ServerEvent {
@@ -38,6 +40,9 @@ interface ServerEvent {
     output?: Array<{ type?: string; name?: string; call_id?: string; arguments?: string }>;
   };
 }
+
+/** token request, SDP exchange and data channel each get this long before the call counts as failed */
+const CONNECT_TIMEOUT_MS = 12000;
 
 export class RealtimeVoice {
   private pc: RTCPeerConnection | null = null;
@@ -86,6 +91,11 @@ export class RealtimeVoice {
   /** fires when the player has granted microphone access */
   public onMicReady: (() => void) | null = null;
 
+  /** an answer is being made or spoken, or the player talks: a bad moment to cut in */
+  public get busy(): boolean {
+    return this.responding || this.assistantSpeaking || this.userTalking;
+  }
+
   public get hasMic(): boolean {
     return this.micTrack !== null;
   }
@@ -113,7 +123,7 @@ export class RealtimeVoice {
     voiceDucking.acquire(this.duckId, 'call');
     try {
       const sessionUrl = opts.sessionUrl ?? '/api/intro/realtime-session';
-      const tokenRes = await fetch(sessionUrl, { method: 'POST' });
+      const tokenRes = await fetch(sessionUrl, { method: 'POST', signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS) });
       const tokenText = await tokenRes.text();
       let token: { clientSecret?: string; model?: string; error?: string };
       try {
@@ -173,7 +183,7 @@ export class RealtimeVoice {
       const opened = new Promise<void>((resolve, reject) => {
         channel.onopen = () => resolve();
         channel.onerror = () => reject(new Error('Realtime data channel failed'));
-        window.setTimeout(() => reject(new Error('Realtime connection timed out')), 12000);
+        window.setTimeout(() => reject(new Error('Realtime connection timed out')), CONNECT_TIMEOUT_MS);
       });
 
       const offer = await pc.createOffer();
@@ -182,6 +192,7 @@ export class RealtimeVoice {
         method: 'POST',
         headers: { Authorization: `Bearer ${token.clientSecret}`, 'Content-Type': 'application/sdp' },
         body: offer.sdp,
+        signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
       });
       if (!sdpRes.ok) throw new Error(`Realtime call rejected (HTTP ${sdpRes.status})`);
       await pc.setRemoteDescription({ type: 'answer', sdp: await sdpRes.text() });
@@ -190,6 +201,13 @@ export class RealtimeVoice {
         voiceDucking.release(this.duckId);
         return;
       }
+
+      // a call that dies later (OpenAI ends idle / long sessions, the network drops) must be
+      // noticed: otherwise every tap and every word goes into a dead channel and nobody answers
+      channel.onclose = () => this.dropped();
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.dropped();
+      };
 
       this.send({
         type: 'session.update',
@@ -200,6 +218,13 @@ export class RealtimeVoice {
       voiceDucking.release(this.duckId);
       throw err;
     }
+  }
+
+  private dropped(): void {
+    if (this.closed) return;
+    this.close();
+    this.handlers.onSpeakingChange(false);
+    this.handlers.onDisconnected?.();
   }
 
   private send(event: Record<string, unknown>): void {

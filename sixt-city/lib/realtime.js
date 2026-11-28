@@ -16,8 +16,6 @@ export const REALTIME_SESSIONS = {
   intro: { voice: 'ash', speed: 1.0 },
   /** Cara, the SIXT concierge who calls while you drive */
   cara: { voice: 'marin', speed: 1.08 },
-  /** Clara, the SIXT AI booking advisor */
-  advisor: { voice: 'marin', speed: 1.0 },
 };
 
 function readOpenAiKey() {

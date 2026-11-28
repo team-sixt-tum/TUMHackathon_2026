@@ -1,12 +1,10 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import { fetchAndParseGltf, loadSharedGltf } from '../engine/gltfLoader';
 import { VehicleConfig } from '../types/game';
 import { attachLicensePlatesToGltfVehicle } from './LicensePlateBuilder';
 import { buildProceduralVehicle, BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
-
-const gltfLoader = new GLTFLoader();
 
 /**
  * Loads an external GLB/glTF vehicle model from `config.modelPath`, automatically
@@ -20,16 +18,8 @@ const gltfLoader = new GLTFLoader();
 export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVehicleVisuals> {
   if (config.modelPath) {
     try {
-      const headRes = await fetch(config.modelPath, { method: 'HEAD' });
-      const contentType = headRes.headers.get('content-type') ?? '';
-      const looksValid =
-        headRes.ok &&
-        !contentType.includes('text/html') &&
-        !contentType.includes('application/xhtml');
-
-      if (looksValid) {
-        const gltf = await gltfLoader.loadAsync(config.modelPath);
-        await yieldToBrowser();
+      const gltf = await fetchAndParseGltf(config.modelPath);
+      if (gltf) {
         return await wrapExternalGltf(gltf.scene, config);
       }
     } catch (err) {
@@ -40,28 +30,87 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
   return buildProceduralVehicle(config);
 }
 
-const sharedGltf = new Map<string, ReturnType<typeof gltfLoader.loadAsync>>();
+const sharedBuiltTemplate = new Map<string, Promise<BuiltVehicleVisuals>>();
+
+/**
+ * Clones a fully processed BuiltVehicleVisuals template in ~1 ms: geometries and shadow proxy
+ * are shared (marked `sharedGeometry = true` so VehicleDamage clones lazily on first crash),
+ * while materials are cloned per instance so burns/scratches stay independent per car.
+ */
+function cloneBuiltVehicleVisuals(template: BuiltVehicleVisuals): BuiltVehicleVisuals {
+  const root = template.root.clone(true);
+  const nodeMap = new Map<THREE.Object3D, THREE.Object3D>();
+  const matMap = new Map<THREE.Material, THREE.Material>();
+
+  const cloneMat = (m: THREE.Material): THREE.Material => {
+    let copy = matMap.get(m);
+    if (!copy) {
+      copy = m.clone();
+      matMap.set(m, copy);
+    }
+    return copy;
+  };
+
+  const pair = (src: THREE.Object3D, dst: THREE.Object3D): void => {
+    nodeMap.set(src, dst);
+    if (dst instanceof THREE.Mesh && src !== template.shadowProxy) {
+      dst.userData = { ...src.userData, sharedGeometry: true };
+      dst.material = Array.isArray(dst.material) ? dst.material.map(cloneMat) : cloneMat(dst.material);
+    }
+    const len = Math.min(src.children.length, dst.children.length);
+    for (let i = 0; i < len; i++) {
+      pair(src.children[i], dst.children[i]);
+    }
+  };
+  pair(template.root, root);
+
+  const mapNode = <T extends THREE.Object3D>(n: T): T => (nodeMap.get(n) as T | undefined) ?? n;
+
+  return {
+    root,
+    chassisMesh: mapNode(template.chassisMesh),
+    wheelNodes: template.wheelNodes.map(mapNode) as [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D],
+    brakeLightMat: cloneMat(template.brakeLightMat) as THREE.MeshStandardMaterial,
+    reverseLightMat: cloneMat(template.reverseLightMat) as THREE.MeshStandardMaterial,
+    steeringWheelNode: template.steeringWheelNode ? mapNode(template.steeringWheelNode) : undefined,
+    isExternalModel: template.isExternalModel,
+    interiorParts: template.interiorParts?.map(mapNode),
+    lodMeshes: template.lodMeshes?.map(mapNode),
+    shadowProxy: template.shadowProxy ? mapNode(template.shadowProxy) : undefined,
+  };
+}
 
 /**
  * Like loadVehicleVisuals, but for many copies of the same model (police patrol cars):
- * the GLB is downloaded and parsed once, every copy gets its own scene and materials.
+ * the GLB is downloaded, parsed, extracted, merged, and post-processed ONCE into a template,
+ * then every patrol car gets a fast clone with its own materials.
  */
-export async function loadVehicleVisualsShared(config: VehicleConfig): Promise<BuiltVehicleVisuals> {
+export async function loadVehicleVisualsShared(
+  config: VehicleConfig,
+  postProcess?: (visuals: BuiltVehicleVisuals) => void
+): Promise<BuiltVehicleVisuals> {
   if (!config.modelPath) return buildProceduralVehicle(config);
-  let pending = sharedGltf.get(config.modelPath);
+  const key = `${config.id}|${config.modelPath}`;
+  let pending = sharedBuiltTemplate.get(key);
   if (!pending) {
-    pending = gltfLoader.loadAsync(config.modelPath);
-    sharedGltf.set(config.modelPath, pending);
+    pending = loadSharedGltf(config.modelPath)
+      .then((gltf) => wrapExternalGltf(gltf.scene.clone(true), config))
+      .then((built) => {
+        postProcess?.(built);
+        return built;
+      });
+    pending.catch(() => {
+      sharedBuiltTemplate.delete(key);
+    });
+    sharedBuiltTemplate.set(key, pending);
   }
-  const gltf = await pending;
-  const scene = gltf.scene.clone(true);
-  scene.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
-    }
-  });
-  await yieldToBrowser();
-  return wrapExternalGltf(scene, config);
+  const template = await pending;
+  return cloneBuiltVehicleVisuals(template);
+}
+
+/** Releases cached vehicle template promises once patrol spawning is complete */
+export function clearSharedVehicleTemplates(): void {
+  sharedBuiltTemplate.clear();
 }
 
 function findNodeFlexible(root: THREE.Object3D, rawName: string): THREE.Object3D | undefined {
@@ -235,10 +284,8 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     );
   }
 
-  await yieldToBrowser();
   // Road wheels: auto-detect tyre/rim/disc geometry around each wheel and re-pivot it on the hub
   const autoWheels = extractRoadWheels(modelScene, chassisMesh, config, restingWheelBottomY);
-  await yieldToBrowser();
 
   // Bind optional named wheel meshes only if their local pivot is localized near the wheel hub
   const names = config.wheelMeshNames;
@@ -264,7 +311,6 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     return placeholder;
   });
 
-  await yieldToBrowser();
   // Performance: collapse the hundreds of static body/interior meshes into one mesh per material
   // tag cabin parts first so interior and exterior pieces are merged separately
   await tagInteriorMeshes(modelScene, chassisMesh, [...wheelNodes]);
@@ -293,7 +339,7 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     steeringWheelNode,
     isExternalModel: true,
     interiorParts,
-    ...(await buildLodAndShadow(root)),
+    ...(await buildShadowProxy(root)),
   };
 }
 
@@ -752,7 +798,6 @@ function extractRoadWheels(
   const meshes: MeshIslands[] = [];
   const meshBox = new THREE.Box3();
   const toChassis = new THREE.Matrix4();
-  const p = new THREE.Vector3();
   modelScene.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh || !obj.visible) return;
     const geo = obj.geometry as THREE.BufferGeometry;
@@ -787,12 +832,31 @@ function extractRoadWheels(
       const b2 = find(b);
       if (b2 !== c) parent[b2] = c;
     }
-    // vertices at the same position belong together (non-indexed / split-normal exports
-    // otherwise make every triangle its own island)
-    const byPos = new Map<string, number>();
+    // Transform vertices into chassis space once and bucket at 1 mm resolution via exact integer hash
+    // (vertices at the same position belong together: split-normal exports otherwise isolate triangles)
+    const e = toChassis.elements;
+    const e0 = e[0], e1 = e[1], e2 = e[2];
+    const e4 = e[4], e5 = e[5], e6 = e[6];
+    const e8 = e[8], e9 = e[9], e10 = e[10];
+    const e12 = e[12], e13 = e[13], e14 = e[14];
+    const vx = new Float32Array(n);
+    const vy = new Float32Array(n);
+    const vz = new Float32Array(n);
+    const byPos = new Map<number, number>();
     for (let i = 0; i < n; i++) {
-      p.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis); // metres, 1 mm buckets
-      const k = `${Math.round(p.x * 1e3)},${Math.round(p.y * 1e3)},${Math.round(p.z * 1e3)}`;
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const x = e0 * px + e4 * py + e8 * pz + e12;
+      const y = e1 * px + e5 * py + e9 * pz + e13;
+      const z = e2 * px + e6 * py + e10 * pz + e14;
+      vx[i] = x;
+      vy[i] = y;
+      vz[i] = z;
+      const qx = Math.round(x * 1000) + 16384;
+      const qy = Math.round(y * 1000) + 16384;
+      const qz = Math.round(z * 1000) + 16384;
+      const k = (qx * 32768 + qy) * 32768 + qz;
       const j = byPos.get(k);
       if (j === undefined) byPos.set(k, i);
       else {
@@ -804,20 +868,22 @@ function extractRoadWheels(
     const rootOf = new Int32Array(n);
     const islands = new Map<number, IslandStats>();
     for (let i = 0; i < n; i++) {
-      p.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis);
+      const x = vx[i];
+      const y = vy[i];
+      const z = vz[i];
       // split islands by car side: some models join the left and right tyre in one piece
-      const r = find(i) * 2 + (p.x < 0 ? 0 : 1);
+      const r = find(i) * 2 + (x < 0 ? 0 : 1);
       rootOf[i] = r;
       const s = islands.get(r);
       if (!s) {
-        islands.set(r, { minX: p.x, minY: p.y, minZ: p.z, maxX: p.x, maxY: p.y, maxZ: p.z, wheel: -1 });
+        islands.set(r, { minX: x, minY: y, minZ: z, maxX: x, maxY: y, maxZ: z, wheel: -1 });
       } else {
-        if (p.x < s.minX) s.minX = p.x;
-        if (p.y < s.minY) s.minY = p.y;
-        if (p.z < s.minZ) s.minZ = p.z;
-        if (p.x > s.maxX) s.maxX = p.x;
-        if (p.y > s.maxY) s.maxY = p.y;
-        if (p.z > s.maxZ) s.maxZ = p.z;
+        if (x < s.minX) s.minX = x;
+        if (y < s.minY) s.minY = y;
+        if (z < s.minZ) s.minZ = z;
+        if (x > s.maxX) s.maxX = x;
+        if (y > s.maxY) s.maxY = y;
+        if (z > s.maxZ) s.maxZ = z;
       }
     }
     meshes.push({ mesh: obj, rootOf, islands });
@@ -950,11 +1016,32 @@ function extractRoadWheels(
 }
 
 
+/** Unpacks any interleaved or quantized attribute into a plain Float32 BufferAttribute for merging */
+function ensureFloat32Attr(
+  attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute
+): THREE.BufferAttribute {
+  const isInterleaved = (attr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute;
+  if (!isInterleaved && (attr as THREE.BufferAttribute).array instanceof Float32Array) {
+    return (attr as THREE.BufferAttribute).clone();
+  }
+  const n = attr.count;
+  const size = attr.itemSize;
+  const out = new Float32Array(n * size);
+  for (let i = 0; i < n; i++) {
+    const o = i * size;
+    out[o] = attr.getX(i);
+    if (size > 1) out[o + 1] = attr.getY(i);
+    if (size > 2) out[o + 2] = attr.getZ(i);
+    if (size > 3) out[o + 3] = attr.getW(i);
+  }
+  return new THREE.BufferAttribute(out, size);
+}
+
 /**
  * Merges every static mesh of a GLB car (everything that is not a wheel or the steering wheel)
  * into one mesh per material, baked into chassis space. Typical cars drop from several hundred
- * draw calls to a few dozen. Meshes that cannot be merged safely (skinned, morphs, quantised
- * or multi-material geometry) are left untouched.
+ * draw calls to a few dozen. Unpacks quantized/interleaved attributes so meshopt-compressed
+ * GLBs merge just as cleanly as uncompressed ones.
  */
 function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group, keep: THREE.Object3D[]): void {
   chassisSpace.updateMatrixWorld(true);
@@ -972,14 +1059,9 @@ function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group
     if (!geo.attributes.position || geo.groups.length > 1) return;
     if (geo.morphAttributes && Object.keys(geo.morphAttributes).length > 0) return;
     const attrs = Object.keys(geo.attributes).sort();
-    // only float attributes can be transformed / merged safely
-    const arr = (a: string) => {
-      const at = geo.attributes[a] as THREE.BufferAttribute & { data?: { array: unknown } };
-      return (at.array ?? at.data?.array) as unknown;
-    };
-    if (attrs.some((a) => !(arr(a) instanceof Float32Array))) return;
+    const attrSig = attrs.map((a) => `${a}:${geo.attributes[a].itemSize}`).join(',');
     const interior = !!obj.userData.interior;
-    const k = `${obj.material.uuid}|${attrs.join(',')}|${interior ? 'in' : 'out'}`;
+    const k = `${obj.material.uuid}|${attrSig}|${interior ? 'in' : 'out'}`;
     let g = groups.get(k);
     if (!g) groups.set(k, (g = { material: obj.material, meshes: [], interior }));
     g.meshes.push(obj);
@@ -991,34 +1073,39 @@ function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group
     const parts: THREE.BufferGeometry[] = [];
     for (const mesh of meshes) {
       m.multiplyMatrices(invChassis, mesh.matrixWorld);
-      const g = mesh.geometry.clone();
-      // de-interleave so attributes can be concatenated
-      for (const name of Object.keys(g.attributes)) {
-        const a = g.attributes[name];
-        if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
-          g.setAttribute(name, (a as THREE.InterleavedBufferAttribute).clone() as unknown as THREE.BufferAttribute);
-        }
+      const src = mesh.geometry as THREE.BufferGeometry;
+      const g = new THREE.BufferGeometry();
+      for (const name of Object.keys(src.attributes)) {
+        g.setAttribute(name, ensureFloat32Attr(src.attributes[name]));
       }
-      if (!g.index) {
-        const idx = new Uint32Array(g.attributes.position.count);
-        for (let i = 0; i < idx.length; i++) idx[i] = i;
+      if (src.index) {
+        const srcIdx = src.index;
+        if (m.determinant() < 0) {
+          const flipped = new Uint32Array(srcIdx.count);
+          for (let i = 0; i < srcIdx.count; i += 3) {
+            flipped[i] = srcIdx.getX(i);
+            flipped[i + 1] = srcIdx.getX(i + 2);
+            flipped[i + 2] = srcIdx.getX(i + 1);
+          }
+          g.setIndex(new THREE.BufferAttribute(flipped, 1));
+        } else {
+          g.setIndex(new THREE.BufferAttribute(Uint32Array.from(srcIdx.array as ArrayLike<number>), 1));
+        }
+      } else {
+        const count = g.attributes.position.count;
+        const idx = new Uint32Array(count);
+        if (m.determinant() < 0) {
+          for (let i = 0; i + 2 < count; i += 3) {
+            idx[i] = i;
+            idx[i + 1] = i + 2;
+            idx[i + 2] = i + 1;
+          }
+        } else {
+          for (let i = 0; i < count; i++) idx[i] = i;
+        }
         g.setIndex(new THREE.BufferAttribute(idx, 1));
       }
       g.applyMatrix4(m);
-      if (m.determinant() < 0) {
-        // mirrored instance: flip winding so front faces stay front faces
-        const ix = g.index!;
-        const flipped = new Uint32Array(ix.count);
-        for (let i = 0; i < ix.count; i += 3) {
-          flipped[i] = ix.getX(i);
-          flipped[i + 1] = ix.getX(i + 2);
-          flipped[i + 2] = ix.getX(i + 1);
-        }
-        g.setIndex(new THREE.BufferAttribute(flipped, 1));
-      } else if (!(g.index!.array instanceof Uint32Array)) {
-        g.setIndex(new THREE.BufferAttribute(Uint32Array.from(g.index!.array as ArrayLike<number>), 1));
-      }
-      g.morphAttributes = {};
       parts.push(g);
     }
     const merged = mergeGeometries(parts, false);
@@ -1034,8 +1121,18 @@ function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group
     // transparent glass is sorted per object; keep it after the opaque body
     mesh.renderOrder = material.transparent ? 2 : 0;
     chassisSpace.add(mesh);
-    // (geometries are not disposed: GLTF may share them with meshes that stay)
-    for (const old of meshes) old.parent?.remove(old);
+    const removedGeos = new Set<THREE.BufferGeometry>();
+    for (const old of meshes) {
+      old.parent?.remove(old);
+      if (old.geometry) removedGeos.add(old.geometry as THREE.BufferGeometry);
+    }
+    // Dispose orphaned pre-merge geometries that are no longer referenced by any remaining mesh
+    if (removedGeos.size > 0) {
+      chassisSpace.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.geometry) removedGeos.delete(o.geometry as THREE.BufferGeometry);
+      });
+      for (const g of removedGeos) g.dispose();
+    }
   }
 }
 
@@ -1057,15 +1154,14 @@ function makeGeometriesUnique(modelScene: THREE.Object3D): void {
 /**
  * Splits every mesh of a GLB car into an outer shell and hidden insides (userData.interior):
  * for 5 directions (top, left, right, front, back) a coarse depth map of the outermost surface is
- * built; a triangle belongs to the shell if any of its corners lies on (or near) that surface.
- * Everything only reachable behind it (cabin, engine bay, underbody, inner door skins) is tagged
- * interior and rendered only close up. Errors are conservative: unknown cells keep geometry visible.
+ * built, 3x3 max-dilated once, and a triangle belongs to the shell if any corner lies on or near
+ * that surface. Everything only reachable behind it (cabin, engine bay, underbody) is tagged
+ * interior so crashes don't dent the cabin and shadow proxies skip hidden interior triangles.
  */
 async function tagInteriorMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group, exclude: THREE.Object3D[]): Promise<void> {
-  // time slicing: never block a frame for more than ~6 ms (cars also stream in while driving)
   let sliceStart = performance.now();
   const maybeYield = async () => {
-    if (performance.now() - sliceStart > 6) {
+    if (performance.now() - sliceStart > 28) {
       await yieldToBrowser();
       sliceStart = performance.now();
     }
@@ -1083,9 +1179,9 @@ async function tagInteriorMeshes(modelScene: THREE.Object3D, chassisSpace: THREE
     transparent: boolean;
   }
   const entries: Entry[] = [];
-  const hull = new THREE.Box3();
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   const m = new THREE.Matrix4();
-  const v = new THREE.Vector3();
   modelScene.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh || !o.visible || isExcluded(o)) return;
     if (Array.isArray(o.material)) return;
@@ -1093,86 +1189,128 @@ async function tagInteriorMeshes(modelScene: THREE.Object3D, chassisSpace: THREE
     const pos = geo.attributes.position;
     if (!pos || pos.count === 0 || geo.groups.length > 1) return;
     m.multiplyMatrices(inv, o.matrixWorld);
-    const pts = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m);
-      pts[i * 3] = v.x;
-      pts[i * 3 + 1] = v.y;
-      pts[i * 3 + 2] = v.z;
-      hull.expandByPoint(v);
+    const e = m.elements;
+    const e0 = e[0], e1 = e[1], e2 = e[2];
+    const e4 = e[4], e5 = e[5], e6 = e[6];
+    const e8 = e[8], e9 = e[9], e10 = e[10];
+    const e12 = e[12], e13 = e[13], e14 = e[14];
+    const count = pos.count;
+    const pts = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const x = e0 * px + e4 * py + e8 * pz + e12;
+      const y = e1 * px + e5 * py + e9 * pz + e13;
+      const z = e2 * px + e6 * py + e10 * pz + e14;
+      const b = i * 3;
+      pts[b] = x;
+      pts[b + 1] = y;
+      pts[b + 2] = z;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
     }
     const mat = o.material as THREE.Material;
     entries.push({ mesh: o, pts, transparent: mat.transparent || (mat as THREE.MeshPhysicalMaterial).transmission > 0 });
   });
-  await maybeYield();
-  if (hull.isEmpty() || entries.length === 0) return;
+  if (entries.length === 0 || !Number.isFinite(minX)) return;
 
-  // depth maps: [axisU, axisV, depthAxis, sign] -> outermost depth per (u, v) cell
   const CELL = 0.04;
+  const invCell = 1 / CELL;
   const EPS = 0.06;
-  const views: Array<[number, number, number, 1 | -1]> = [
-    [0, 2, 1, 1], // top: max y
-    [1, 2, 0, 1], // right side: max x
-    [1, 2, 0, -1], // left side: min x
-    [0, 1, 2, 1], // front: max z
-    [0, 1, 2, -1], // back: min z
-  ];
-  const lo = [hull.min.x, hull.min.y, hull.min.z];
-  const hi = [hull.max.x, hull.max.y, hull.max.z];
-  const maps = views.map(([u, w]) => {
-    const nu = Math.max(1, Math.ceil((hi[u] - lo[u]) / CELL) + 1);
-    const nv = Math.max(1, Math.ceil((hi[w] - lo[w]) / CELL) + 1);
-    return { nu, nv, depth: new Float32Array(nu * nv).fill(-Infinity) };
-  });
-  const cellOf = (view: number, p: Float32Array, i: number) => {
-    const [u, w] = views[view];
-    const mp = maps[view];
-    const cu = Math.min(mp.nu - 1, Math.floor((p[i * 3 + u] - lo[u]) / CELL));
-    const cv = Math.min(mp.nv - 1, Math.floor((p[i * 3 + w] - lo[w]) / CELL));
-    return cv * mp.nu + cu;
-  };
-  for (const e of entries) {
-    await maybeYield();
-    const n = e.pts.length / 3;
-    for (let i = 0; i < n; i++) {
-      for (let k = 0; k < views.length; k++) {
-        const d = e.pts[i * 3 + views[k][2]] * views[k][3];
-        const c = cellOf(k, e.pts, i);
-        if (d > maps[k].depth[c]) maps[k].depth[c] = d;
-      }
+  const nx = Math.max(1, Math.ceil((maxX - minX) * invCell) + 1);
+  const ny = Math.max(1, Math.ceil((maxY - minY) * invCell) + 1);
+  const nz = Math.max(1, Math.ceil((maxZ - minZ) * invCell) + 1);
+
+  // 5 depth maps: top (x,z -> +y), right (y,z -> +x), left (y,z -> -x), front (x,y -> +z), back (x,y -> -z)
+  const dTop = new Float32Array(nx * nz).fill(-Infinity);
+  const dRight = new Float32Array(ny * nz).fill(-Infinity);
+  const dLeft = new Float32Array(ny * nz).fill(-Infinity);
+  const dFront = new Float32Array(nx * ny).fill(-Infinity);
+  const dBack = new Float32Array(nx * ny).fill(-Infinity);
+
+  for (const entry of entries) {
+    const pts = entry.pts;
+    const len = pts.length;
+    for (let b = 0; b < len; b += 3) {
+      const x = pts[b];
+      const y = pts[b + 1];
+      const z = pts[b + 2];
+      const ix = Math.min(nx - 1, Math.max(0, ((x - minX) * invCell) | 0));
+      const iy = Math.min(ny - 1, Math.max(0, ((y - minY) * invCell) | 0));
+      const iz = Math.min(nz - 1, Math.max(0, ((z - minZ) * invCell) | 0));
+      const cXZ = iz * nx + ix;
+      if (y > dTop[cXZ]) dTop[cXZ] = y;
+      const cYZ = iz * ny + iy;
+      if (x > dRight[cYZ]) dRight[cYZ] = x;
+      if (-x > dLeft[cYZ]) dLeft[cYZ] = -x;
+      const cXY = iy * nx + ix;
+      if (z > dFront[cXY]) dFront[cXY] = z;
+      if (-z > dBack[cXY]) dBack[cXY] = -z;
     }
   }
-  // a vertex is on the shell if it is within EPS of the outermost depth around its cell
-  const onShell = (p: Float32Array, i: number): boolean => {
-    for (let k = 0; k < views.length; k++) {
-      const mp = maps[k];
-      const [u, w, dAxis, sign] = views[k];
-      const cu = Math.min(mp.nu - 1, Math.floor((p[i * 3 + u] - lo[u]) / CELL));
-      const cv = Math.min(mp.nv - 1, Math.floor((p[i * 3 + w] - lo[w]) / CELL));
-      let top = -Infinity;
-      for (let dv = -1; dv <= 1; dv++) {
-        for (let du = -1; du <= 1; du++) {
-          const a = cu + du;
-          const b = cv + dv;
-          if (a < 0 || b < 0 || a >= mp.nu || b >= mp.nv) continue;
-          const val = mp.depth[b * mp.nu + a];
-          if (val > top) top = val;
+
+  // Pre-dilate each tiny 2D grid with a 3x3 max filter ONCE (~5k cells) instead of 9x lookups per vertex
+  const dilate3x3 = (src: Float32Array, nu: number, nv: number): Float32Array => {
+    const dst = new Float32Array(nu * nv);
+    for (let v = 0; v < nv; v++) {
+      const v0 = v > 0 ? v - 1 : 0;
+      const v1 = v + 1 < nv ? v + 1 : nv - 1;
+      for (let u = 0; u < nu; u++) {
+        const u0 = u > 0 ? u - 1 : 0;
+        const u1 = u + 1 < nu ? u + 1 : nu - 1;
+        let best = -Infinity;
+        for (let b = v0; b <= v1; b++) {
+          const row = b * nu;
+          for (let a = u0; a <= u1; a++) {
+            const val = src[row + a];
+            if (val > best) best = val;
+          }
         }
+        dst[v * nu + u] = best - EPS;
       }
-      if (p[i * 3 + dAxis] * sign >= top - EPS) return true;
     }
-    return false;
+    return dst;
   };
 
-  for (const e of entries) {
-    await maybeYield();
-    if (e.transparent) continue; // glass is always part of the shell
-    const geo = e.mesh.geometry as THREE.BufferGeometry;
-    const n = e.pts.length / 3;
+  const tTop = dilate3x3(dTop, nx, nz);
+  const tRight = dilate3x3(dRight, ny, nz);
+  const tLeft = dilate3x3(dLeft, ny, nz);
+  const tFront = dilate3x3(dFront, nx, ny);
+  const tBack = dilate3x3(dBack, nx, ny);
+
+  await maybeYield();
+
+  for (const entry of entries) {
+    if (entry.transparent) continue; // glass is always part of the shell
+    const geo = entry.mesh.geometry as THREE.BufferGeometry;
+    const pts = entry.pts;
+    const n = pts.length / 3;
     const shell = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      shell[i] = onShell(e.pts, i) ? 1 : 0;
-      if ((i & 4095) === 0) await maybeYield();
+      const b = i * 3;
+      const x = pts[b];
+      const y = pts[b + 1];
+      const z = pts[b + 2];
+      const ix = Math.min(nx - 1, Math.max(0, ((x - minX) * invCell) | 0));
+      const iy = Math.min(ny - 1, Math.max(0, ((y - minY) * invCell) | 0));
+      const iz = Math.min(nz - 1, Math.max(0, ((z - minZ) * invCell) | 0));
+      const cXZ = iz * nx + ix;
+      const cYZ = iz * ny + iy;
+      const cXY = iy * nx + ix;
+      if (
+        y >= tTop[cXZ] ||
+        x >= tRight[cYZ] ||
+        -x >= tLeft[cYZ] ||
+        z >= tFront[cXY] ||
+        -z >= tBack[cXY]
+      ) {
+        shell[i] = 1;
+      }
     }
     const idx = geo.index ? geo.index.array : null;
     const triCount = idx ? idx.length / 3 : n / 3;
@@ -1187,7 +1325,7 @@ async function tagInteriorMeshes(modelScene: THREE.Object3D, chassisSpace: THREE
     if (inner.length === 0) continue;
     const Ctor = n > 65535 ? Uint32Array : Uint16Array;
     if (outer.length === 0) {
-      e.mesh.userData.interior = true;
+      entry.mesh.userData.interior = true;
       continue;
     }
     // inside part: shares the vertex attributes, own index
@@ -1196,86 +1334,20 @@ async function tagInteriorMeshes(modelScene: THREE.Object3D, chassisSpace: THREE
     part.setIndex(new THREE.BufferAttribute(new Ctor(inner), 1));
     part.computeBoundingSphere();
     part.computeBoundingBox();
-    const im = new THREE.Mesh(part, e.mesh.material);
-    im.name = `${e.mesh.name}_inside`;
-    im.castShadow = e.mesh.castShadow;
-    im.receiveShadow = e.mesh.receiveShadow;
-    im.position.copy(e.mesh.position);
-    im.quaternion.copy(e.mesh.quaternion);
-    im.scale.copy(e.mesh.scale);
+    const im = new THREE.Mesh(part, entry.mesh.material);
+    im.name = `${entry.mesh.name}_inside`;
+    im.castShadow = entry.mesh.castShadow;
+    im.receiveShadow = entry.mesh.receiveShadow;
+    im.position.copy(entry.mesh.position);
+    im.quaternion.copy(entry.mesh.quaternion);
+    im.scale.copy(entry.mesh.scale);
     im.userData.interior = true;
-    e.mesh.parent?.add(im);
+    entry.mesh.parent?.add(im);
     geo.setIndex(new THREE.BufferAttribute(new Ctor(outer), 1));
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
+    await maybeYield();
   }
-}
-
-/** Target share of triangles per level of detail (0 = full detail) and allowed shape error */
-const LOD_LEVELS: Array<{ ratio: number; error: number }> = [
-  { ratio: 0.4, error: 0.006 },
-  { ratio: 0.15, error: 0.02 },
-];
-
-/**
- * Precomputes simplified index buffers for every outer mesh of a car (body, glass, wheels).
- * At runtime only the index buffer is swapped (VehicleController.setLod), so there are no extra
- * meshes or draw calls. Vertices are never moved, the simplifier only drops triangles.
- */
-async function buildLodLevels(root: THREE.Object3D): Promise<THREE.Mesh[]> {
-  // returns the visible outer meshes; simplified index buffers are stored in userData.lodIndex
-  await MeshoptSimplifier.ready;
-  const out: THREE.Mesh[] = [];
-  const meshes: THREE.Mesh[] = [];
-  root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert();
-  const box = new THREE.Box3();
-  const size = new THREE.Vector3();
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || o.userData.interior || o instanceof THREE.SkinnedMesh) return;
-    if (!o.visible) return; // already hidden by the wheel / steering extraction
-    meshes.push(o);
-    // size in metres (car space) -> small details are hidden at distance (VehicleManager.updateLod)
-    box.setFromObject(o).applyMatrix4(inv).getSize(size);
-    o.userData.lodSize = Math.max(size.x, size.y, size.z);
-    let inWheel = false;
-    for (let p: THREE.Object3D | null = o.parent; p; p = p.parent) if (/^WheelPivot_/.test(p.name)) inWheel = true;
-    const mat = o.material as THREE.Material;
-    o.userData.lodKeep = inWheel || mat.transparent; // wheels and glass always stay
-  });
-  let sliceStart = performance.now();
-  for (const mesh of meshes) {
-    const geo = mesh.geometry as THREE.BufferGeometry;
-    const pos = geo.attributes.position;
-    if (!pos || !geo.index) {
-      out.push(mesh);
-      continue;
-    }
-    const triCount = geo.index.count / 3;
-    out.push(mesh);
-    if (triCount < 600) continue; // tiny parts: not worth simplifying
-    const positions = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      positions[i * 3] = pos.getX(i);
-      positions[i * 3 + 1] = pos.getY(i);
-      positions[i * 3 + 2] = pos.getZ(i);
-    }
-    const full = geo.index;
-    const indices = Uint32Array.from(full.array as ArrayLike<number>);
-    const levels: THREE.BufferAttribute[] = [full as THREE.BufferAttribute];
-    for (const { ratio, error } of LOD_LEVELS) {
-      const target = Math.max(36, Math.floor((indices.length * ratio) / 3) * 3);
-      const [lod] = MeshoptSimplifier.simplify(indices, positions, 3, target, error);
-      levels.push(new THREE.BufferAttribute(lod.length >= 3 ? lod : indices, 1));
-    }
-    mesh.userData.lodIndex = levels;
-    mesh.userData.lodLevel = 0;
-    if (performance.now() - sliceStart > 6) {
-      await yieldToBrowser();
-      sliceStart = performance.now();
-    }
-  }
-  return out;
 }
 
 /**
@@ -1312,39 +1384,89 @@ export const SHADOW_ONLY_LAYER = 1;
 const SHADOW_PROXY_MATERIAL = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 
 /**
- * LOD index buffers for the outer meshes + one merged, simplified shadow caster for the whole car,
- * so the shadow pass costs 1 draw call per car instead of 30-100.
+ * Builds one merged, simplified shadow-caster mesh for the whole car so the shadow pass costs
+ * 1 draw call per car instead of 30-100. Simplifies only large opaque outer meshes once
+ * (skipping glass, interior, and unused visual LOD levels).
  */
-async function buildLodAndShadow(root: THREE.Object3D): Promise<{ lodMeshes: THREE.Mesh[]; shadowProxy?: THREE.Mesh }> {
-  const lodMeshes = await buildLodLevels(root);
+async function buildShadowProxy(root: THREE.Object3D): Promise<{ shadowProxy?: THREE.Mesh }> {
+  await MeshoptSimplifier.ready;
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
-  const pos: number[] = [];
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
   const m = new THREE.Matrix4();
-  const v = new THREE.Vector3();
+  const posOut: number[] = [];
+
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.userData.interior || o instanceof THREE.SkinnedMesh || !o.visible) return;
+    if ((o.material as THREE.Material).transparent) return; // glass casts no solid shadow
+    let inWheel = false;
+    for (let p: THREE.Object3D | null = o.parent; p; p = p.parent) {
+      if (/^WheelPivot_/.test(p.name)) {
+        inWheel = true;
+        break;
+      }
+    }
+    if (!inWheel) {
+      box.setFromObject(o).applyMatrix4(inv).getSize(size);
+      if (Math.max(size.x, size.y, size.z) < 0.15) return; // skip tiny badges / bolts
+    }
+    meshes.push(o);
+  });
+
   let sliceStart = performance.now();
-  for (const mesh of lodMeshes) {
-    if (performance.now() - sliceStart > 6) {
+  for (const mesh of meshes) {
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    const p = geo.attributes.position;
+    if (!p || p.count === 0) continue;
+
+    m.multiplyMatrices(inv, mesh.matrixWorld);
+    const e = m.elements;
+    const e0 = e[0], e1 = e[1], e2 = e[2];
+    const e4 = e[4], e5 = e[5], e6 = e[6];
+    const e8 = e[8], e9 = e[9], e10 = e[10];
+    const e12 = e[12], e13 = e[13], e14 = e[14];
+
+    const idx = geo.index;
+    const triCount = (idx ? idx.count : p.count) / 3;
+    let chosenIdx: ArrayLike<number> | null = idx ? idx.array : null;
+
+    if (idx && triCount >= 1200) {
+      const positions = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        positions[i * 3] = p.getX(i);
+        positions[i * 3 + 1] = p.getY(i);
+        positions[i * 3 + 2] = p.getZ(i);
+      }
+      const rawIdx = idx.array instanceof Uint32Array ? idx.array : Uint32Array.from(idx.array as ArrayLike<number>);
+      const target = Math.max(90, Math.floor((rawIdx.length * 0.14) / 3) * 3);
+      const [lod] = MeshoptSimplifier.simplify(rawIdx, positions, 3, target, 0.025);
+      chosenIdx = lod.length >= 3 ? lod : rawIdx;
+    }
+
+    const count = chosenIdx ? chosenIdx.length : p.count;
+    for (let i = 0; i < count; i++) {
+      const vi = chosenIdx ? chosenIdx[i] : i;
+      const px = p.getX(vi);
+      const py = p.getY(vi);
+      const pz = p.getZ(vi);
+      posOut.push(
+        e0 * px + e4 * py + e8 * pz + e12,
+        e1 * px + e5 * py + e9 * pz + e13,
+        e2 * px + e6 * py + e10 * pz + e14
+      );
+    }
+
+    if (performance.now() - sliceStart > 28) {
       await yieldToBrowser();
       sliceStart = performance.now();
     }
-    if ((mesh.userData.lodSize ?? 1) < 0.15 && !mesh.userData.lodKeep) continue;
-    if ((mesh.material as THREE.Material).transparent) continue; // glass casts no real shadow
-    const geo = mesh.geometry as THREE.BufferGeometry;
-    const p = geo.attributes.position;
-    if (!p) continue;
-    const levels = mesh.userData.lodIndex as THREE.BufferAttribute[] | undefined;
-    const index = levels ? levels[2] : geo.index;
-    m.multiplyMatrices(inv, mesh.matrixWorld);
-    const count = index ? index.count : p.count;
-    for (let i = 0; i < count; i++) {
-      v.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(m);
-      pos.push(v.x, v.y, v.z);
-    }
   }
-  if (pos.length === 0) return { lodMeshes };
+
+  if (posOut.length === 0) return {};
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(posOut, 3));
   g.computeBoundingSphere();
   const shadowProxy = new THREE.Mesh(g, SHADOW_PROXY_MATERIAL);
   shadowProxy.name = 'ShadowProxy';
@@ -1352,5 +1474,5 @@ async function buildLodAndShadow(root: THREE.Object3D): Promise<{ lodMeshes: THR
   shadowProxy.castShadow = true;
   shadowProxy.receiveShadow = false;
   root.add(shadowProxy);
-  return { lodMeshes, shadowProxy };
+  return { shadowProxy };
 }

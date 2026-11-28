@@ -74,16 +74,36 @@ export class VehicleManager {
     }
   }
 
-  /** Start downloading/parsing the showroom cars right away (e.g. while the city is being built) */
-  public prefetchHeroes(onLoaded?: (loaded: number, total: number) => void): void {
+  /** Start downloading & preparing the entire fleet in parallel with bounded concurrency (heroes first) */
+  public prefetchFleet(
+    onLoaded?: (loaded: number, total: number) => void,
+    concurrency = 4
+  ): void {
     this.onHeroLoaded = onLoaded ?? null;
-    const heroes = VEHICLE_REGISTRY.slice(0, INITIAL_HERO_COUNT);
+    const total = VEHICLE_REGISTRY.length;
     let loaded = 0;
-    for (const cfg of heroes) {
-      void this.visualsFor(cfg).then(() => {
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      while (!this.disposed) {
+        const idx = cursor++;
+        if (idx >= total) return;
+        const cfg = VEHICLE_REGISTRY[idx];
+        try {
+          await this.visualsFor(cfg);
+        } catch (err) {
+          console.warn(`[VehicleManager] Failed to preload ${cfg.id}:`, err);
+        }
         loaded++;
-        this.onHeroLoaded?.(loaded, heroes.length);
-      });
+        if (!this.disposed) {
+          this.onHeroLoaded?.(loaded, total);
+        }
+      }
+    };
+
+    const workers = Math.min(concurrency, total);
+    for (let i = 0; i < workers; i++) {
+      void worker();
     }
   }
 
@@ -120,15 +140,23 @@ export class VehicleManager {
     if (i < 0) return false;
     this.vehicles.splice(i, 1);
     this.lodState.delete(controller);
+    // Unbake and forget parked-batch state BEFORE the caller detaches/frees the Rapier RigidBody,
+    // otherwise updateVisuals() would call isSleeping() on a freed WASM handle and crash!
+    const batch = this.parked.get(controller);
+    if (batch) {
+      batch.dispose();
+      this.parked.delete(controller);
+    }
+    this.calm.delete(controller);
     return true;
   }
 
   public async spawnFleet(onFleetCountChanged?: () => void, spawns?: SpawnPose[]): Promise<void> {
     this.spawns = spawns ?? null;
     const heroBatch = VEHICLE_REGISTRY.slice(0, INITIAL_HERO_COUNT);
-    const backgroundBatch = VEHICLE_REGISTRY.slice(INITIAL_HERO_COUNT);
+    const remainingBatch = VEHICLE_REGISTRY.slice(INITIAL_HERO_COUNT);
 
-    // Load the 6 showroom hero cars in parallel so the player can enter SIXT City quickly
+    // Attach the 6 showroom hero cars as soon as they finish
     const heroVisuals = await Promise.all(heroBatch.map((cfg) => this.visualsFor(cfg)));
     if (this.disposed) return;
 
@@ -137,39 +165,29 @@ export class VehicleManager {
     }
     onFleetCountChanged?.();
 
-    // Stream remaining 11 SIXT fleet cars smoothly in the background without blocking gameplay
-    if (backgroundBatch.length > 0) {
-      this.fleetComplete = this.streamBackgroundFleet(backgroundBatch, onFleetCountChanged);
+    // Attach remaining fleet cars in parallel as each finishes (already prefetched in parallel)
+    if (remainingBatch.length > 0) {
+      this.fleetComplete = this.attachRemainingFleet(remainingBatch, onFleetCountChanged);
     }
   }
 
-  private async streamBackgroundFleet(
+  private async attachRemainingFleet(
     configs: VehicleConfig[],
     onFleetCountChanged?: () => void
   ): Promise<void> {
-    for (const cfg of configs) {
-      if (this.disposed) return;
-      // smart streaming: never parse a big GLB while the player is driving fast (no hitches)
-      while (!this.disposed && this.streamGate && !this.streamGate()) {
-        await new Promise((resolve) => setTimeout(resolve, 400));
-      }
-      await new Promise<void>((resolve) => {
-        const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
-        if (ric) ric(() => resolve(), { timeout: 600 });
-        else setTimeout(resolve, 30);
-      });
-      if (this.disposed) return;
-      try {
-        const visuals = await this.visualsFor(cfg);
+    await Promise.all(
+      configs.map(async (cfg) => {
         if (this.disposed) return;
-        this.attachVehicle(cfg, visuals);
-        onFleetCountChanged?.();
-      } catch (err) {
-        console.warn(`[VehicleManager] Failed to stream ${cfg.id}:`, err);
-      }
-      // Brief yield to keep rendering frames silky-smooth while streaming large GLBs
-      await new Promise((resolve) => setTimeout(resolve, 60));
-    }
+        try {
+          const visuals = await this.visualsFor(cfg);
+          if (this.disposed) return;
+          this.attachVehicle(cfg, visuals);
+          onFleetCountChanged?.();
+        } catch (err) {
+          console.warn(`[VehicleManager] Failed to spawn ${cfg.id}:`, err);
+        }
+      })
+    );
   }
 
   private attachVehicle(cfg: VehicleConfig, visuals: Awaited<ReturnType<typeof loadVehicleVisuals>>): void {
@@ -187,7 +205,6 @@ export class VehicleManager {
     this.syncVehicleUpgrades(controller);
   }
 
-  private readonly lodMeshes = new Map<VehicleController, THREE.Mesh[]>();
   /** parked cars baked into one mesh per material (see ParkedCarBatch) */
   private readonly parked = new Map<VehicleController, ParkedCarBatch>();
   /** seconds each car has been parked, asleep and unchanged */
@@ -196,53 +213,42 @@ export class VehicleManager {
   private lastLodTime = 0;
   private readonly lodState = new Map<VehicleController, { visible: boolean; shadow: boolean; interior: boolean; level: number; near: boolean }>();
 
-  /** Switch one car's outer meshes to a level of detail (0 full, 1 mid, 2 far) */
-  private applyLevel(v: VehicleController, level: number): void {
-    for (const mesh of v.visuals.lodMeshes ?? []) {
-      const levels = mesh.userData.lodIndex as THREE.BufferAttribute[] | undefined;
-      if (levels && mesh.userData.lodLevel !== level) {
-        mesh.geometry.setIndex(levels[Math.min(level, levels.length - 1)]);
-        mesh.userData.lodLevel = level;
-      }
-      // only the tiniest details (bolts, badge letters) drop out far away
-      if (!mesh.userData.lodKeep) mesh.visible = level < 2 || (mesh.userData.lodSize ?? 1) >= 0.12;
-    }
-  }
-
-  /** Loading: put every car into each level once so all index buffers get uploaded */
-  public forEachLodLevel(fn: () => void): void {
-    for (const level of [2, 1, 0]) {
-      for (const v of this.vehicles) this.applyLevel(v, level);
-      fn();
-    }
-    this.lodState.clear();
-  }
-
   /**
-   * No quality switching: every car always renders its full model with cabin. Cost is only saved
-   * where nothing can be seen: the renderer skips every part outside the camera view (each merged
-   * part has its own bounds), and shadows come from a one-mesh proxy (no visual difference).
-   * Only the shadow caster is limited to nearby cars (called ~10x per second).
+   * Distance & interior culling + shadow-proxy LOD (called ~10x per second):
+   * - Cars beyond 260m are hidden (well inside Munich's fog haze)
+   * - High-poly cabin interiors are hidden beyond 28m (imperceptible through tinted glass)
+   * - Shadow-caster proxies are enabled only for the driven car and cars within 40m
    */
   public updateLod(viewer: THREE.Vector3): void {
     for (const v of this.vehicles) {
       v.getPosition(this.tempPos);
       const d = Math.hypot(this.tempPos.x - viewer.x, this.tempPos.z - viewer.z);
       const driven = v === this.activeVehicle;
+      const visible = driven || d < 260;
+      const interior = driven || d < 28;
       const shadow = driven || d < 40;
       const prev = this.lodState.get(v);
-      if (prev && prev.shadow === shadow) continue;
+      if (prev && prev.visible === visible && prev.shadow === shadow && prev.interior === interior) continue;
       const first = !prev;
-      this.lodState.set(v, { visible: true, shadow, interior: true, level: 0, near: false });
+      const interiorChanged = !prev || prev.interior !== interior;
+      this.lodState.set(v, { visible, shadow, interior, level: 0, near: interior });
       if (first) {
-        v.visuals.root.visible = true;
-        this.applyLevel(v, 0);
-        for (const part of v.visuals.interiorParts ?? []) part.visible = true;
         v.visuals.root.traverse((o) => {
           if (o instanceof THREE.Mesh && o !== v.visuals.shadowProxy) o.castShadow = false;
         });
       }
-      if (v.visuals.shadowProxy) v.visuals.shadowProxy.castShadow = shadow;
+      if (interiorChanged) {
+        // Drop any baked parked batch before toggling interior visibility so original meshes stay in sync
+        const batch = this.parked.get(v);
+        if (batch) {
+          batch.dispose();
+          this.parked.delete(v);
+          this.calm.set(v, 0);
+        }
+        for (const part of v.visuals.interiorParts ?? []) part.visible = interior;
+      }
+      v.visuals.root.visible = visible;
+      if (v.visuals.shadowProxy) v.visuals.shadowProxy.castShadow = shadow && visible;
     }
     this.updateParked();
   }
@@ -258,8 +264,13 @@ export class VehicleManager {
     let built = false;
     for (const v of this.vehicles) {
       const batch = this.parked.get(v);
-      const sig = damageSignature(v);
-      const still = this.parkedEnabled && v !== this.activeVehicle && v.chassisBody.isSleeping() && this.lodState.has(v);
+      const lod = this.lodState.get(v);
+      const sig = `${damageSignature(v)}|${lod?.interior ? 1 : 0}`;
+      const still =
+        this.parkedEnabled &&
+        v !== this.activeVehicle &&
+        v.chassisBody.isSleeping() &&
+        Boolean(lod?.visible);
       if (batch && (!still || batch.signature !== sig)) {
         batch.dispose();
         this.parked.delete(v);
@@ -412,7 +423,9 @@ export class VehicleManager {
   public updateVisuals(alpha: number): void {
     // a baked car that wakes up (hit, pushed, entered) or gets a dent shows its live meshes this frame
     for (const [v, b] of this.parked) {
-      if (v === this.activeVehicle || !v.chassisBody.isSleeping() || b.signature !== damageSignature(v)) {
+      const lod = this.lodState.get(v);
+      const sig = `${damageSignature(v)}|${lod?.interior ? 1 : 0}`;
+      if (v === this.activeVehicle || !v.chassisBody.isSleeping() || b.signature !== sig) {
         b.dispose();
         this.parked.delete(v);
         this.calm.set(v, 0);

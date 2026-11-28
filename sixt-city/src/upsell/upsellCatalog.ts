@@ -86,27 +86,32 @@ const PACKAGES: Record<number, { title: string; id: string; price: string }> = {
 const VOUCHERS = [5, 10];
 
 /**
- * The upgrade run: rows along the road, [left lane, right lane]. Every option can be collected:
- * a row holds one item, and single items stay in one lane for a few rows so you can take them
- * all. Two items share a row only when they exclude each other (one protection package; All
- * Inclusive already contains the interior cover).
+ * The upgrade run: rows along the road, [left half, right half]. Every option can be collected.
+ * Single items are scattered by UpsellRun (across the carriageway and along the road); two items
+ * share a row only when they exclude each other (one protection package; All Inclusive already
+ * contains the interior cover). Options with a quantity (seats, ski rack, extra driver) show up
+ * more than once.
  */
 export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   ['addon:CS', null],
-  ['addon:NG', null],
+  [null, 'addon:NG'],
+  ['addon:BS', null],
   ['pkg:1', 'pkg:2'],
   [null, 'addon:AD'],
-  [null, 'voucher:5'],
+  ['voucher:5', null],
+  [null, 'addon:SR'],
   [null, 'addon:BS'],
   ['addon:SC', null],
+  [null, 'addon:C2'],
   ['addon:BO', null],
   ['addon:SR', null],
   [null, 'addon:VB'],
+  ['addon:CS', null],
   [null, 'addon:UF'],
   ['pkg:3', 'addon:BQ'],
   ['addon:FF', null],
+  [null, 'addon:BO'],
   ['addon:AD', null],
-  [null, 'addon:CS'],
   [null, 'addon:M1'],
 ];
 
@@ -123,8 +128,8 @@ export interface BranchItem {
 }
 
 export const RUN_BRANCHES: Record<'left' | 'right', BranchItem[]> = {
-  left: [{ key: 'voucher:10', at: 0.52, secret: true }],
-  right: [{ key: 'addon:BC' }],
+  left: [{ key: 'voucher:10', at: 0.52, secret: true }, { key: 'addon:BS', at: 0.24 }, { key: 'addon:CS', at: 0.8 }],
+  right: [{ key: 'addon:BC' }, { key: 'addon:SR', at: 0.55 }],
 };
 
 function voucherDef(value: number): UpsellItemDef {

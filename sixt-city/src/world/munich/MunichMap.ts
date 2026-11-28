@@ -134,6 +134,9 @@ export class MunichMap implements GameMap {
   private readonly segs: number[] = [];
   private readonly segGrid = new Map<number, number[]>();
   private readonly CELL = 16;
+  // building footprint spatial grid for O(1) point-in-building checks in isFree()
+  private readonly bldgGrid = new Map<number, Ring[]>();
+  private readonly BCELL = 64;
   // drivable road segments [x1, z1, x2, z2, roadIndex, ...] + spatial grid
   private readonly roadSegs: number[] = [];
   private readonly roadGrid = new Map<number, number[]>();
@@ -150,7 +153,14 @@ export class MunichMap implements GameMap {
   /** upgrade run polyline across the Siegestor square (kept free of lamps / benches) */
   private upsellCorridor: number[] = [];
 
-  /** Loads public/data/munich.json and builds the city */
+  /** Starts downloading munich.json immediately (can be called before Rapier WASM finishes) */
+  public static prefetchData(): Promise<MunichData> {
+    return fetch('/data/munich.json').then((res) => {
+      if (!res.ok) throw new Error(`Munich map data missing (${res.status})`);
+      return res.json() as Promise<MunichData>;
+    });
+  }
+
   /**
    * Loads public/data/munich.json and builds the city in small time slices so the page stays
    * responsive (and the car models keep downloading) while it loads.
@@ -158,13 +168,12 @@ export class MunichMap implements GameMap {
   public static async load(
     physics: PhysicsWorld,
     vehicleCount: number,
-    onProgress?: (progress: number, stage: string) => void
+    onProgress?: (progress: number, stage: string) => void,
+    prefetchedData?: Promise<MunichData>
   ): Promise<MunichMap> {
     const report = onProgress ?? (() => undefined);
     report(0.02, 'Loading Munich map data');
-    const res = await fetch('/data/munich.json');
-    if (!res.ok) throw new Error(`Munich map data missing (${res.status})`);
-    const data = (await res.json()) as MunichData;
+    const data = await (prefetchedData ?? MunichMap.prefetchData());
     report(0.15, 'Preparing the Altstadt');
     await yieldToBrowser();
     const map = new MunichMap(data, physics, vehicleCount);
@@ -426,12 +435,30 @@ export class MunichMap implements GameMap {
 
       if (!b.p && !isCanopy && !b.mh && playable) {
         const ring = outline;
+        let bMinX = Infinity, bMaxX = -Infinity, bMinZ = Infinity, bMaxZ = -Infinity;
         for (let i = 0, n = ring.length; i < n; i += 2) {
           const j = (i + 2) % n;
+          const x1 = ring[i], z1 = ring[i + 1];
+          if (x1 < bMinX) bMinX = x1;
+          if (x1 > bMaxX) bMaxX = x1;
+          if (z1 < bMinZ) bMinZ = z1;
+          if (z1 > bMaxZ) bMaxZ = z1;
           const id = this.segs.length / 4;
-          this.segs.push(ring[i], ring[i + 1], ring[j], ring[j + 1]);
-          gridInsert(this.segGrid, this.CELL, ring[i], ring[i + 1], ring[j], ring[j + 1], id, 0.5);
-          addWall(ring[i], ring[i + 1], ring[j], ring[j + 1], -1, Math.min(effH, COLLISION_WALL_HEIGHT));
+          this.segs.push(x1, z1, ring[j], ring[j + 1]);
+          gridInsert(this.segGrid, this.CELL, x1, z1, ring[j], ring[j + 1], id, 0.5);
+          addWall(x1, z1, ring[j], ring[j + 1], -1, Math.min(effH, COLLISION_WALL_HEIGHT));
+        }
+        const gx0 = Math.floor(bMinX / this.BCELL);
+        const gx1 = Math.floor(bMaxX / this.BCELL);
+        const gz0 = Math.floor(bMinZ / this.BCELL);
+        const gz1 = Math.floor(bMaxZ / this.BCELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const bk = gx * 100003 + gz;
+            let list = this.bldgGrid.get(bk);
+            if (!list) this.bldgGrid.set(bk, (list = []));
+            list.push(ring);
+          }
         }
       }
       const [cx, cz] = ringCentroid(ring);
@@ -1009,8 +1036,10 @@ export class MunichMap implements GameMap {
   /* ================================================================ minimap */
 
   private buildMinimap(): MinimapSource {
-    const V = this.view;
-    const k = 1.4; // px per metre
+    // Cover PLAY + 180m margin (enough to fill the 320m minimap even at the boundary) at 0.85 px/m
+    // instead of the full backdrop at 1.4 px/m: cuts offscreen canvas GPU memory from ~68 MB to ~12 MB.
+    const V = expandBox(PLAY, 180);
+    const k = 0.85; // px per metre
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil((V.maxX - V.minX) * k);
     canvas.height = Math.ceil((V.maxZ - V.minZ) * k);
@@ -1095,11 +1124,11 @@ export class MunichMap implements GameMap {
         }
       }
     }
-    for (const b of this.buildings) {
-      if (b.p || b.k === 'roof') continue;
-      const o = b.o;
-      if (Math.abs(o[0] - x) > 300 || Math.abs(o[1] - z) > 300) continue;
-      if (inPoly(x, z, o)) return false;
+    const bList = this.bldgGrid.get(Math.floor(x / this.BCELL) * 100003 + Math.floor(z / this.BCELL));
+    if (bList) {
+      for (let i = 0; i < bList.length; i++) {
+        if (inPoly(x, z, bList[i])) return false;
+      }
     }
     return true;
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadSharedGltf, prefetchSharedGltf } from '../engine/gltfLoader';
 import {
   COLLISION_GROUP_PLAYER,
   COLLISION_GROUP_PROP,
@@ -16,7 +16,7 @@ import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { BuiltVehicleVisuals } from '../vehicles/ProceduralVehicleBuilder';
 import { FootPatrol } from './FootPatrol';
-import { Officer, OfficerFactory } from './officers';
+import { OFFICER_MODELS, Officer, OfficerFactory } from './officers';
 import { Obstacle, PatrolDriver } from './PatrolDriver';
 import { applyPoliceLook } from './policeLivery';
 import {
@@ -234,6 +234,13 @@ export class PoliceSystem {
     return [...this.patrols.map((p) => p.visuals.root), ...this.footPatrols.flatMap((f) => f.roots)];
   }
 
+  /** Kick off network downloads for all police assets so they are ready when init() runs */
+  public static prefetchAssets(): void {
+    prefetchSharedGltf(POLICE_CAR_MODEL);
+    prefetchSharedGltf(POLICE_OFFICER_STANDING_MODEL);
+    for (const url of OFFICER_MODELS) prefetchSharedGltf(url);
+  }
+
   public async init(map: GameMap, playerSpawn: SpawnPose, onProgress?: (done: number, total: number) => void): Promise<void> {
     if (!map.getTrafficRoads) return;
     const { count, seed } = policeSettings();
@@ -244,13 +251,21 @@ export class PoliceSystem {
     this.net = new TrafficNetwork(map.getTrafficRoads(PATROL_EDGE_MARGIN));
     if (this.net.lanes.length === 0) return;
 
-    await this.loadOfficer();
-    await this.officers.load();
     const starts = this.pickStarts(cars, playerSpawn);
+    // Load standing officer, rigged officers, and the single prepared police-car template in parallel
+    const [, , firstCarVisuals] = await Promise.all([
+      this.loadOfficer(),
+      this.officers.load(),
+      starts.length > 0 ? loadVehicleVisualsShared(POLICE_CAR_CONFIG, applyPoliceLook) : Promise.resolve(null),
+    ]);
+
     let done = 0;
-    for (const s of starts) {
-      const visuals = await loadVehicleVisualsShared(POLICE_CAR_CONFIG);
-      applyPoliceLook(visuals);
+    for (let idx = 0; idx < starts.length; idx++) {
+      const s = starts[idx];
+      const visuals =
+        idx === 0 && firstCarVisuals
+          ? firstCarVisuals
+          : await loadVehicleVisualsShared(POLICE_CAR_CONFIG, applyPoliceLook);
       this.scene.add(visuals.root);
       const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction);
       const pose = driver.getPose();
@@ -326,14 +341,27 @@ export class PoliceSystem {
     }
   }
 
-  /** per rendered frame: walking officers and the crews' breathing / seated pose */
+  /** per rendered frame: walking officers, distant police culling, and crews' seated pose */
   public update(dt: number): void {
     const player = this.playerPos();
-    for (const f of this.footPatrols) f.update(dt, player);
+    for (const f of this.footPatrols) {
+      const r0 = f.roots[0];
+      const dist = player ? Math.hypot(r0.position.x - player.x, r0.position.z - player.z) : 0;
+      const visible = dist < 210;
+      for (const r of f.roots) r.visible = visible;
+      if (dist < 190) f.update(dt, player);
+    }
     for (const p of this.patrols) {
-      if (!p.crew.visible || p.crewOfficers.length === 0) continue;
-      // only animate crews close enough to be seen through the windows
-      if (player && Math.hypot(p.curr.x - player.x, p.curr.z - player.z) > 60) continue;
+      if (!p.controller && !p.stolen && player) {
+        const dist = Math.hypot(p.curr.x - player.x, p.curr.z - player.z);
+        p.visuals.root.visible = dist < 260;
+        p.crew.visible = dist < 55;
+        if (dist > 55 || p.crewOfficers.length === 0) continue;
+      } else if (!p.crew.visible || p.crewOfficers.length === 0) {
+        continue;
+      } else if (player && Math.hypot(p.curr.x - player.x, p.curr.z - player.z) > 55) {
+        continue;
+      }
       for (const o of p.crewOfficers) {
         o.mixer.update(dt);
         OfficerFactory.applySeated(o);
@@ -369,8 +397,8 @@ export class PoliceSystem {
 
   private async loadOfficer(): Promise<void> {
     try {
-      const gltf = await new GLTFLoader().loadAsync(POLICE_OFFICER_STANDING_MODEL);
-      const model = gltf.scene;
+      const gltf = await loadSharedGltf(POLICE_OFFICER_STANDING_MODEL);
+      const model = gltf.scene.clone(true);
       const box = new THREE.Box3().setFromObject(model);
       // stand on the ground, 1.82 m tall
       const s = 1.82 / Math.max(0.1, box.max.y - box.min.y);
@@ -646,13 +674,29 @@ export class PoliceSystem {
 
   public dispose(): void {
     for (const p of this.patrols) {
-      if (p.body) this.physics.world.removeRigidBody(p.body);
-      if (p.controller && !p.stolen) this.vehicles.removeVehicle(p.controller);
+      if (p.body) {
+        this.physics.world.removeRigidBody(p.body);
+        p.body = null;
+      }
+      if (p.controller && !p.stolen) {
+        this.vehicles.removeVehicle(p.controller);
+        p.controller.detachPhysics();
+        p.controller = null;
+      }
+      for (const o of p.crewOfficers) {
+        o.mixer.stopAllAction();
+        o.root.traverse((obj) => {
+          if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose();
+        });
+      }
       this.scene.remove(p.visuals.root);
       for (const o of p.standing) this.scene.remove(o);
     }
     this.patrols.length = 0;
-    for (const f of this.footPatrols) for (const r of f.roots) this.scene.remove(r);
+    for (const f of this.footPatrols) {
+      f.dispose();
+      for (const r of f.roots) this.scene.remove(r);
+    }
     this.footPatrols.length = 0;
   }
 }

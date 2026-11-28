@@ -135,6 +135,7 @@ export class RendererManager {
   public readonly skyMesh: THREE.Mesh;
 
   private composer: EffectComposer;
+  private composerTarget: THREE.WebGLRenderTarget;
   private bloomPass: UnrealBloomPass;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private skyUniforms: { uSunDir: { value: THREE.Vector3 }; uTime: { value: number } };
@@ -146,6 +147,7 @@ export class RendererManager {
   private detailBoost = false;
   /** booking showroom: full resolution, no adaptive downscaling */
   private showroom = false;
+  private contextLost = false;
   private frameTimeAcc = 0;
   private frameCount = 0;
   private readonly sunDirection = SUN_DIRECTION.clone();
@@ -154,14 +156,25 @@ export class RendererManager {
   private gradePass!: ShaderPass;
   private sunFlare: THREE.Object3D | null = null;
   private readonly container: HTMLElement;
+  private readonly onContextLostBound: (e: Event) => void;
+  private readonly onContextRestoredBound: () => void;
 
-  constructor(container: HTMLElement, initialQuality: GraphicsQuality = 'high') {
+  constructor(
+    container: HTMLElement,
+    initialQuality: GraphicsQuality = 'high',
+    initialAtmosphere: Atmosphere = 'sunset'
+  ) {
     this.container = container;
     this.quality = initialQuality;
+    this.atmosphere = initialAtmosphere;
     const preset = GRAPHICS_PRESETS[initialQuality];
+    const isDaylight = initialAtmosphere === 'daylight';
+    if (isDaylight) this.sunDirection.copy(GTA_SUN_DIRECTION);
 
+    // EffectComposer renders into an offscreen HalfFloat render target (non-MSAA), so allocating
+    // a default MSAA backbuffer wastes tens of MB of unified GPU memory on Apple Silicon.
     this.renderer = new THREE.WebGLRenderer({
-      antialias: preset.antialias,
+      antialias: false,
       powerPreference: 'high-performance',
       stencil: false,
     });
@@ -171,31 +184,51 @@ export class RendererManager {
       container.clientHeight || window.innerHeight
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = isDaylight ? GTA_LIGHTING.exposure : 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
     // plain PCF: much cheaper than PCFSoft, still soft enough with a 2k map
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
+    this.onContextLostBound = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      console.warn('[RendererManager] WebGL context lost — pausing render loop until restored');
+    };
+    this.onContextRestoredBound = () => {
+      this.contextLost = false;
+      console.info('[RendererManager] WebGL context restored — rebuilding environment & render targets');
+      if (this.envRenderTarget) {
+        this.envRenderTarget.dispose();
+        this.envRenderTarget = null;
+      }
+      this.bakeEnvironmentMap();
+      this.resize();
+    };
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
+
     this.scene = new THREE.Scene();
-    // Warm Miami sunset rose-peach atmospheric haze
-    this.scene.fog = new THREE.Fog('#df8378', preset.fogNear, preset.fogFar);
+    const drawDistance = { low: 420, medium: 520, high: 620 }[initialQuality];
+    this.scene.fog = isDaylight
+      ? new THREE.Fog(GTA_LIGHTING.fog, drawDistance * 0.22, drawDistance - 30)
+      : new THREE.Fog('#df8378', preset.fogNear, preset.fogFar);
 
     const aspect =
       (container.clientWidth || window.innerWidth) /
       Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.25, 950);
+    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.25, isDaylight ? drawDistance : 950);
 
-    // Iconic Vice City sunset sky dome
+    // Sky dome (matches initial atmosphere directly so we never bake PMREM twice)
     this.skyUniforms = {
-      uSunDir: { value: SUN_DIRECTION.clone() },
+      uSunDir: { value: this.sunDirection.clone() },
       uTime: { value: 0 },
     };
     const skyGeo = new THREE.SphereGeometry(560, 36, 26);
     const skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX_SHADER,
-      fragmentShader: SKY_FRAGMENT_SHADER,
+      fragmentShader: isDaylight ? GTA_SKY_FRAGMENT_SHADER : SKY_FRAGMENT_SHADER,
       uniforms: this.skyUniforms,
       side: THREE.BackSide,
       depthWrite: false,
@@ -203,19 +236,23 @@ export class RendererManager {
     });
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     this.skyMesh.frustumCulled = false;
+    if (isDaylight) this.skyMesh.scale.setScalar((drawDistance * 0.9) / 560);
     this.scene.add(this.skyMesh);
 
-    // Bake sunset sky dome into PMREM environment reflections
+    // Bake sky dome into PMREM environment reflections once
     this.bakeEnvironmentMap();
 
-    // Lush coral-pink sky bounce & cool twilight-violet shadow fill (classic GTA sunset contrast)
-    const hemiLight = new THREE.HemisphereLight('#ff9680', '#382c54', 1.05);
+    const hemiLight = isDaylight
+      ? new THREE.HemisphereLight(GTA_LIGHTING.hemiSky, GTA_LIGHTING.hemiGround, GTA_LIGHTING.hemiIntensity)
+      : new THREE.HemisphereLight('#ff9680', '#382c54', 1.05);
     this.hemiLight = hemiLight;
     this.scene.add(hemiLight);
 
-    // Primary blazing golden-hour directional sunlight casting long shadows across Ocean Drive & beach
-    this.sunLight = new THREE.DirectionalLight('#ffba7a', 3.15);
-    this.sunLight.position.copy(SUN_DIRECTION).multiplyScalar(210);
+    this.sunLight = new THREE.DirectionalLight(
+      isDaylight ? GTA_LIGHTING.sunColor : '#ffba7a',
+      isDaylight ? GTA_LIGHTING.sunIntensity : 3.15
+    );
+    this.sunLight.position.copy(this.sunDirection).multiplyScalar(210);
     this.sunLight.castShadow = preset.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
     this.sunLight.shadow.camera.near = 20;
@@ -232,38 +269,45 @@ export class RendererManager {
     // shadow-only proxies (cars) live on layer 1, which only the shadow camera renders
     this.sunLight.shadow.camera.layers.enable(1);
 
-    // Cool turquoise-pink ocean bounce rim light from the east
     const oceanRim = new THREE.DirectionalLight('#86c8e8', 0.58);
     oceanRim.position.set(140, 34, -20);
+    oceanRim.visible = !isDaylight;
     this.scene.add(oceanRim);
 
-    // Subtle sunset-magenta atmospheric rim from the north
     const duskFill = new THREE.DirectionalLight('#f27ca6', 0.35);
     duskFill.position.set(-20, 42, -140);
+    duskFill.visible = !isDaylight;
     this.scene.add(duskFill);
     this.sunsetAccentLights = [oceanRim, duskFill];
 
-    // Post-processing pipeline (dreamy sunset bloom + ACES Filmic)
+    if (isDaylight) {
+      this.sunFlare = createSunFlare();
+      this.scene.add(this.sunFlare);
+    }
+
+    // Post-processing pipeline (bloom + ACES Filmic + daylight grade)
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     // half-float target for the post chain (MSAA here costs ~40 % frame time, so lines are made
     // wide enough instead, see streetDetails / SixtPopup)
-    const composerTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
-    this.composer = new EffectComposer(this.renderer, composerTarget);
+    this.composerTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
+    this.composer = new EffectComposer(this.renderer, this.composerTarget);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // Half-resolution bloom cuts blur VRAM & Metal fill-rate by 75% with identical soft glow
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      preset.bloomStrength,
+      new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+      isDaylight ? preset.bloomStrength * 0.85 : preset.bloomStrength,
       preset.bloomRadius,
-      preset.bloomThreshold
+      isDaylight ? Math.max(0.92, preset.bloomThreshold) : preset.bloomThreshold
     );
     this.bloomPass.enabled = preset.bloomEnabled;
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     // cinematic colour grade (daylight / GTA look only)
     this.gradePass = new ShaderPass(GtaGradeShader);
-    this.gradePass.enabled = false;
+    this.gradePass.enabled = isDaylight;
     this.composer.addPass(this.gradePass);
+    this.resize();
   }
 
   /**
@@ -292,8 +336,10 @@ export class RendererManager {
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(GTA_LIGHTING.fog);
 
     this.gradePass.enabled = true;
-    this.sunFlare = createSunFlare();
-    this.scene.add(this.sunFlare);
+    if (!this.sunFlare) {
+      this.sunFlare = createSunFlare();
+      this.scene.add(this.sunFlare);
+    }
 
     if (this.envRenderTarget) this.envRenderTarget.dispose();
     this.bakeEnvironmentMap();
@@ -363,19 +409,20 @@ export class RendererManager {
 
   /** Call once per frame with the frame time; lowers / raises the render resolution as needed */
   public adaptResolution(frameDt: number): void {
+    if (this.contextLost) return;
     this.frameTimeAcc += frameDt;
     this.frameCount++;
-    // judge over 2 s windows: every change rebuilds the render targets (a visible hitch itself)
-    if (this.frameTimeAcc < 2.0) return;
+    // judge over 4 s windows: every change reallocates Metal render targets, so avoid frequent thrashing
+    if (this.frameTimeAcc < 4.0) return;
     const avg = this.frameTimeAcc / this.frameCount;
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     if (this.showroom) return;
     const floor = this.detailBoost ? 0.85 : 0.6;
     let next = this.renderScale;
-    // wide dead band (50..75 fps) so the resolution does not oscillate
-    if (avg > 1 / 50) next = Math.max(floor, this.renderScale - (avg > 1 / 35 ? 0.15 : 0.1));
-    else if (avg < 1 / 75) next = Math.min(1, this.renderScale + 0.1);
+    // wide dead band (45..70 fps) so the resolution does not oscillate
+    if (avg > 1 / 45) next = Math.max(floor, this.renderScale - (avg > 1 / 32 ? 0.15 : 0.1));
+    else if (avg < 1 / 70) next = Math.min(1, this.renderScale + 0.1);
     if (Math.abs(next - this.renderScale) > 0.001) {
       this.renderScale = next;
       this.applyPixelRatio();
@@ -390,7 +437,7 @@ export class RendererManager {
     this.applyPixelRatio();
   }
 
-  /** Booking showroom: render the car at full resolution (up to 2x device pixels) */
+  /** Booking showroom: render the car at crisp resolution (capped to protect Retina GPU memory) */
   public setShowroomQuality(on: boolean): void {
     if (on === this.showroom) return;
     this.showroom = on;
@@ -404,10 +451,18 @@ export class RendererManager {
     return this.renderer.capabilities.getMaxAnisotropy();
   }
 
+  public isContextLost(): boolean {
+    return this.contextLost;
+  }
+
   private applyPixelRatio(): void {
     const preset = GRAPHICS_PRESETS[this.quality];
-    // cockpit: up to the full device pixel ratio (max 2) instead of the preset cap
-    const cap = this.detailBoost || this.showroom ? Math.max(preset.maxPixelRatio, 2) : preset.maxPixelRatio;
+    // Cap Retina pixel ratio (1.5x cockpit, 1.75x showroom) to avoid 4x fragment/VRAM spikes on M1
+    const cap = this.showroom
+      ? Math.max(preset.maxPixelRatio, 1.75)
+      : this.detailBoost
+        ? Math.max(preset.maxPixelRatio, 1.5)
+        : preset.maxPixelRatio;
     const ratio = Math.min(window.devicePixelRatio, cap) * this.renderScale;
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
@@ -415,23 +470,36 @@ export class RendererManager {
   }
 
   /**
-   * Uploads the given objects (geometry, textures, shaders) to the GPU by rendering them once with
-   * culling disabled, so switching them on later (e.g. full car models) does not stall a frame.
+   * Uploads the given objects (geometry, textures, shaders) to the GPU in small batches so we
+   * never submit millions of triangles in a single Metal command buffer (which can trigger
+   * macOS GPU watchdog timeouts or unified memory spikes on Apple Silicon).
    */
-  public prewarm(objects: THREE.Object3D[]): void {
-    const changed: Array<{ o: THREE.Object3D; culled: boolean; visible: boolean }> = [];
-    for (const root of objects) {
-      root.traverse((o) => {
-        changed.push({ o, culled: o.frustumCulled, visible: o.visible });
-        o.frustumCulled = false;
-        o.visible = true;
-      });
-    }
+  public async prewarmAsync(
+    objects: THREE.Object3D[],
+    isAborted: () => boolean = () => false,
+    batchSize = 3
+  ): Promise<void> {
+    if (this.contextLost || isAborted()) return;
+    // Compile all active materials once before drawing
     this.renderer.compile(this.scene, this.camera);
-    this.renderer.render(this.scene, this.camera);
-    for (const c of changed) {
-      c.o.frustumCulled = c.culled;
-      c.o.visible = c.visible;
+    for (let i = 0; i < objects.length; i += batchSize) {
+      if (this.contextLost || isAborted()) return;
+      const slice = objects.slice(i, i + batchSize);
+      const changed: Array<{ o: THREE.Object3D; culled: boolean; visible: boolean }> = [];
+      for (const root of slice) {
+        root.traverse((o) => {
+          changed.push({ o, culled: o.frustumCulled, visible: o.visible });
+          o.frustumCulled = false;
+          o.visible = true;
+        });
+      }
+      this.renderer.render(this.scene, this.camera);
+      for (const c of changed) {
+        c.o.frustumCulled = c.culled;
+        c.o.visible = c.visible;
+      }
+      // Yield a frame between batches so Metal flushes command buffers cleanly
+      await new Promise((r) => setTimeout(r, 16));
     }
   }
 
@@ -446,6 +514,12 @@ export class RendererManager {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.composer.setSize(width, height);
+    // Keep UnrealBloomPass blur pyramid at half backing resolution (75% less bloom VRAM & fill-rate)
+    const dpr = this.renderer.getPixelRatio();
+    this.bloomPass.setSize(
+      Math.max(1, Math.floor(width * dpr * 0.5)),
+      Math.max(1, Math.floor(height * dpr * 0.5))
+    );
   }
 
   /**
@@ -462,6 +536,7 @@ export class RendererManager {
   }
 
   public render(elapsedTime: number): void {
+    if (this.contextLost) return;
     // count draw calls of all passes of one frame (scene, shadows, bloom, grade)
     this.renderer.info.autoReset = false;
     this.renderer.info.reset();
@@ -477,13 +552,20 @@ export class RendererManager {
   }
 
   public dispose(): void {
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound, false);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound, false);
+    this.bloomPass.dispose();
+    this.gradePass.dispose();
     this.composer.dispose();
+    this.composerTarget.dispose();
     if (this.envRenderTarget) {
       this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
     }
     this.skyMesh.geometry.dispose();
     (this.skyMesh.material as THREE.Material).dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }
