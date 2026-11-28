@@ -1598,3 +1598,110 @@ body,
   align-items: center;
   gap: 4px;
 }
+
+/* ---------- Map switch (splash) & map data attribution ---------- */
+.splash-map-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.splash-map-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.splash-map-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.splash-map-btn.active {
+  background: var(--sixt-orange);
+  border-color: var(--sixt-orange);
+  color: #fff;
+  cursor: default;
+}
+
+.map-attribution {
+  position: fixed;
+  right: 10px;
+  bottom: 4px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* ---------- Loading progress (splash) ---------- */
+.splash-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 12px;
+}
+
+.splash-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.splash-progress-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--sixt-orange), var(--sixt-orange-bright));
+  border-radius: inherit;
+  transition: width 0.25s ease;
+}
+
+.splash-progress-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ---------- Map switch & progress on the slide-show loader ---------- */
+.gta-map-switch {
+  position: absolute;
+  left: 28px;
+  bottom: 28px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: rgba(10, 11, 14, 0.62);
+  backdrop-filter: blur(10px);
+}
+
+.gta-loader-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.gta-progress {
+  width: 220px;
+}
+
+.gta-loader-stage {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { VehicleConfig } from '../types/game';
 import { buildProceduralVehicle, BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
 
@@ -26,7 +27,8 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
 
       if (looksValid) {
         const gltf = await gltfLoader.loadAsync(config.modelPath);
-        return wrapExternalGltf(gltf.scene, config);
+        await yieldToBrowser();
+        return await wrapExternalGltf(gltf.scene, config);
       }
     } catch (err) {
       console.warn(`[VehicleAssetLoader] Falling back to procedural car for ${config.id}:`, err);
@@ -55,7 +57,13 @@ function findNodeFlexible(root: THREE.Object3D, rawName: string): THREE.Object3D
   return found;
 }
 
-function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): BuiltVehicleVisuals {
+/** Lets the browser render a frame between the heavy preparation steps of a car model */
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Promise<BuiltVehicleVisuals> {
+  makeGeometriesUnique(modelScene);
   const root = new THREE.Group();
   root.name = `ExternalVehicle_${config.id}`;
 
@@ -198,8 +206,10 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
     );
   }
 
+  await yieldToBrowser();
   // Road wheels: auto-detect tyre/rim/disc geometry around each wheel and re-pivot it on the hub
   const autoWheels = extractRoadWheels(modelScene, chassisMesh, config, restingWheelBottomY);
+  await yieldToBrowser();
 
   // Bind optional named wheel meshes only if their local pivot is localized near the wheel hub
   const names = config.wheelMeshNames;
@@ -224,6 +234,14 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
     root.add(placeholder);
     return placeholder;
   });
+
+  await yieldToBrowser();
+  // Performance: collapse the hundreds of static body/interior meshes into one mesh per material
+  mergeStaticMeshes(modelScene, chassisMesh, [...wheelNodes, ...(steeringWheelNode ? [steeringWheelNode] : [])]);
+  // ...and the many cut-out parts of each moving wheel / the steering wheel inside their pivots
+  for (const node of [...wheelNodes, steeringWheelNode]) {
+    if (node && !node.name.startsWith('VirtualWheel_')) mergeStaticMeshes(node, node as THREE.Group, []);
+  }
 
   const dummyBrakeMat = new THREE.MeshStandardMaterial({ color: '#ff1f1f' });
   const dummyReverseMat = new THREE.MeshStandardMaterial({ color: '#ffffff' });
@@ -360,18 +378,22 @@ function buildCompactedSubGeometry(
   const newVertCount = uniqueOldIndices.length;
 
   for (const attrName of Object.keys(sourceGeo.attributes)) {
-    const srcAttr = sourceGeo.attributes[attrName] as THREE.BufferAttribute;
+    // read through the attribute accessors: works for plain AND interleaved buffers
+    const srcAttr = sourceGeo.attributes[attrName] as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
     const itemSize = srcAttr.itemSize;
-    const Ctor = srcAttr.array.constructor as new (len: number) => THREE.TypedArray;
+    const srcArray = (srcAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+      ? (srcAttr as THREE.InterleavedBufferAttribute).data.array
+      : (srcAttr as THREE.BufferAttribute).array;
+    const Ctor = srcArray.constructor as new (len: number) => THREE.TypedArray;
     const dstArr = new Ctor(newVertCount * itemSize);
     for (let i = 0; i < newVertCount; i++) {
       const oldIdx = uniqueOldIndices[i];
-      const srcBase = oldIdx * itemSize;
       const dstBase = i * itemSize;
       for (let k = 0; k < itemSize; k++) {
-        dstArr[dstBase + k] = srcAttr.array[srcBase + k];
+        dstArr[dstBase + k] = srcAttr.getComponent(oldIdx, k);
       }
     }
+    // keep raw (possibly quantised) values; normalisation flag stays the same
     outGeo.setAttribute(attrName, new THREE.BufferAttribute(dstArr, itemSize, srcAttr.normalized));
   }
 
@@ -725,12 +747,27 @@ function extractRoadWheels(
       const b2 = find(b);
       if (b2 !== c) parent[b2] = c;
     }
+    // vertices at the same position belong together (non-indexed / split-normal exports
+    // otherwise make every triangle its own island)
+    const byPos = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      p.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis); // metres, 1 mm buckets
+      const k = `${Math.round(p.x * 1e3)},${Math.round(p.y * 1e3)},${Math.round(p.z * 1e3)}`;
+      const j = byPos.get(k);
+      if (j === undefined) byPos.set(k, i);
+      else {
+        const ra = find(i);
+        const rb = find(j);
+        if (ra !== rb) parent[ra] = rb;
+      }
+    }
     const rootOf = new Int32Array(n);
     const islands = new Map<number, IslandStats>();
     for (let i = 0; i < n; i++) {
-      const r = find(i);
-      rootOf[i] = r;
       p.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis);
+      // split islands by car side: some models join the left and right tyre in one piece
+      const r = find(i) * 2 + (p.x < 0 ? 0 : 1);
+      rootOf[i] = r;
       const s = islands.get(r);
       if (!s) {
         islands.set(r, { minX: p.x, minY: p.y, minZ: p.z, maxX: p.x, maxY: p.y, maxZ: p.z, wheel: -1 });
@@ -870,4 +907,107 @@ function extractRoadWheels(
     console.info(`[VehicleAssetLoader] ${config.id}: auto-detected ${found}/4 road wheels`);
   }
   return result;
+}
+
+
+/**
+ * Merges every static mesh of a GLB car (everything that is not a wheel or the steering wheel)
+ * into one mesh per material, baked into chassis space. Typical cars drop from several hundred
+ * draw calls to a few dozen. Meshes that cannot be merged safely (skinned, morphs, quantised
+ * or multi-material geometry) are left untouched.
+ */
+function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group, keep: THREE.Object3D[]): void {
+  chassisSpace.updateMatrixWorld(true);
+  const invChassis = chassisSpace.matrixWorld.clone().invert();
+  const isKept = (o: THREE.Object3D): boolean => {
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (keep.includes(p)) return true;
+    return false;
+  };
+
+  const groups = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[] }>();
+  modelScene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh || !obj.visible) return;
+    if (Array.isArray(obj.material) || isKept(obj)) return;
+    const geo = obj.geometry as THREE.BufferGeometry;
+    if (!geo.attributes.position || geo.groups.length > 1) return;
+    if (geo.morphAttributes && Object.keys(geo.morphAttributes).length > 0) return;
+    const attrs = Object.keys(geo.attributes).sort();
+    // only float attributes can be transformed / merged safely
+    const arr = (a: string) => {
+      const at = geo.attributes[a] as THREE.BufferAttribute & { data?: { array: unknown } };
+      return (at.array ?? at.data?.array) as unknown;
+    };
+    if (attrs.some((a) => !(arr(a) instanceof Float32Array))) return;
+    const k = `${obj.material.uuid}|${attrs.join(',')}`;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { material: obj.material, meshes: [] }));
+    g.meshes.push(obj);
+  });
+
+  const m = new THREE.Matrix4();
+  for (const { material, meshes } of groups.values()) {
+    if (meshes.length < 2) continue;
+    const parts: THREE.BufferGeometry[] = [];
+    for (const mesh of meshes) {
+      m.multiplyMatrices(invChassis, mesh.matrixWorld);
+      const g = mesh.geometry.clone();
+      // de-interleave so attributes can be concatenated
+      for (const name of Object.keys(g.attributes)) {
+        const a = g.attributes[name];
+        if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
+          g.setAttribute(name, (a as THREE.InterleavedBufferAttribute).clone() as unknown as THREE.BufferAttribute);
+        }
+      }
+      if (!g.index) {
+        const idx = new Uint32Array(g.attributes.position.count);
+        for (let i = 0; i < idx.length; i++) idx[i] = i;
+        g.setIndex(new THREE.BufferAttribute(idx, 1));
+      }
+      g.applyMatrix4(m);
+      if (m.determinant() < 0) {
+        // mirrored instance: flip winding so front faces stay front faces
+        const ix = g.index!;
+        const flipped = new Uint32Array(ix.count);
+        for (let i = 0; i < ix.count; i += 3) {
+          flipped[i] = ix.getX(i);
+          flipped[i + 1] = ix.getX(i + 2);
+          flipped[i + 2] = ix.getX(i + 1);
+        }
+        g.setIndex(new THREE.BufferAttribute(flipped, 1));
+      } else if (!(g.index!.array instanceof Uint32Array)) {
+        g.setIndex(new THREE.BufferAttribute(Uint32Array.from(g.index!.array as ArrayLike<number>), 1));
+      }
+      g.morphAttributes = {};
+      parts.push(g);
+    }
+    const merged = mergeGeometries(parts, false);
+    for (const p of parts) p.dispose();
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    merged.computeBoundingBox();
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.name = `Merged_${material.name || 'material'}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    // transparent glass is sorted per object; keep it after the opaque body
+    mesh.renderOrder = material.transparent ? 2 : 0;
+    chassisSpace.add(mesh);
+    // (geometries are not disposed: GLTF may share them with meshes that stay)
+    for (const old of meshes) old.parent?.remove(old);
+  }
+}
+
+/**
+ * GLTFLoader reuses one BufferGeometry for every mesh that references the same primitive.
+ * The steering-wheel / road-wheel extraction cuts triangles out of a mesh's geometry in that
+ * mesh's own space, so shared geometry must be copied first or the other instances break.
+ */
+function makeGeometriesUnique(modelScene: THREE.Object3D): void {
+  const seen = new Set<THREE.BufferGeometry>();
+  modelScene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh) return;
+    const geo = obj.geometry as THREE.BufferGeometry;
+    if (seen.has(geo)) obj.geometry = geo.clone();
+    else seen.add(geo);
+  });
 }

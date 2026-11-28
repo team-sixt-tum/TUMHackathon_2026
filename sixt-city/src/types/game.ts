@@ -154,6 +154,14 @@ export interface HudSnapshot {
   playerYaw: number;
   cameraYaw: number;
   currentStreet: string;
+  /** 0..1 loading progress and the current loading step (start screen) */
+  loadProgress: number;
+  loadStage: string;
+  /** Active map ('munich' | 'miami') and its HUD subtitle */
+  mapId: string;
+  mapSubtitle: string;
+  /** Map data attribution that must be shown (OpenStreetMap), if any */
+  mapAttribution: string | null;
   activeVehicle: VehicleConfig | null;
   nearbyVehicle: NearbyVehicleInfo | null;
   vehicles: MinimapVehicleMarker[];

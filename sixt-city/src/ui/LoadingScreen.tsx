@@ -1,9 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Play } from 'lucide-react';
+import { Map as MapIcon, Play } from 'lucide-react';
+import { MAP_IDS, MAP_LABELS, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
+  mapId: MapId;
+  /** 0..1 */
+  progress: number;
+  stage: string;
   onStart: () => void;
+}
+
+/** Switching maps reloads the page with ?map=… (the world is built once per page load) */
+function switchMap(id: MapId): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('map', id);
+  window.location.assign(url.toString());
 }
 
 interface LoadingSlide {
@@ -22,7 +34,7 @@ const SLIDES: LoadingSlide[] = [
 
 const SLIDE_DURATION_MS = 5000;
 
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, onStart }) => {
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, progress, stage, onStart }) => {
   const [activeSlide, setActiveSlide] = useState(0);
   const [exiting, setExiting] = useState(false);
 
@@ -83,6 +95,21 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, onStart }) 
         })}
       </div>
 
+      {/* Map choice */}
+      <div className="gta-map-switch" role="group" aria-label="Map">
+        <MapIcon size={14} color="#ff5f00" />
+        {MAP_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`splash-map-btn ${id === mapId ? 'active' : ''}`}
+            onClick={() => id !== mapId && switchMap(id)}
+          >
+            {MAP_LABELS[id].name}
+          </button>
+        ))}
+      </div>
+
       {/* Minimal loader when loading, SIXT orange PLAY button when ready */}
       <div className="gta-action-corner">
         {ready ? (
@@ -95,9 +122,15 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, onStart }) 
             <span>PLAY</span>
           </button>
         ) : (
-          <div className="gta-minimal-loader" role="status" aria-label="Loading">
-            <span className="gta-spinner-ring" />
-            <span className="gta-loader-label">LOADING</span>
+          <div className="gta-loader-stack">
+            <div className="gta-minimal-loader" role="status" aria-label="Loading">
+              <span className="gta-spinner-ring" />
+              <span className="gta-loader-label">LOADING {Math.round(progress * 100)}%</span>
+            </div>
+            <div className="splash-progress-bar gta-progress">
+              <i style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+            <span className="gta-loader-stage">{stage}</span>
           </div>
         )}
       </div>

@@ -552,6 +552,17 @@ function sixtMcpProxyPlugin(): Plugin {
   };
 }
 
+/** Lighter copies made by tools/optimize-models.mjs (preferred when present) */
+const OPTIMIZED_MODELS_DIR = path.resolve(__dirname, '.model-cache');
+
+function resolveModel(fileName: string): string | null {
+  const optimized = path.resolve(OPTIMIZED_MODELS_DIR, fileName);
+  if (optimized.startsWith(OPTIMIZED_MODELS_DIR) && fs.existsSync(optimized)) return optimized;
+  const shared = path.resolve(SHARED_MODELS_DIR, fileName);
+  if (shared.startsWith(SHARED_MODELS_DIR) && fs.existsSync(shared)) return shared;
+  return null;
+}
+
 /**
  * Serves vehicle GLB/glTF assets from the repo-level `../models` folder under
  * `/models/vehicles/*` without duplicating large binary files in git.
@@ -576,8 +587,8 @@ function sharedParentModelsPlugin(): Plugin {
       return;
     }
 
-    const sharedPath = path.resolve(SHARED_MODELS_DIR, fileName);
-    if (!sharedPath.startsWith(SHARED_MODELS_DIR) || !fs.existsSync(sharedPath)) {
+    const sharedPath = resolveModel(fileName);
+    if (!sharedPath) {
       next();
       return;
     }
@@ -588,6 +599,17 @@ function sharedParentModelsPlugin(): Plugin {
       : fileName.endsWith('.gltf')
         ? 'model/gltf+json'
         : 'application/octet-stream';
+
+    // let the browser cache the (large) models; revalidate cheaply with Last-Modified
+    const lastModified = stat.mtime.toUTCString();
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.setHeader('Last-Modified', lastModified);
+    const since = (res.req?.headers['if-modified-since'] as string | undefined) ?? '';
+    if (since && new Date(since).getTime() >= Math.floor(stat.mtimeMs / 1000) * 1000) {
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
 
     res.statusCode = 200;
     res.setHeader('Content-Type', contentType);
@@ -622,7 +644,7 @@ function sharedParentModelsPlugin(): Plugin {
         if (!registryText.includes(file)) continue;
         const dst = path.join(outDir, file);
         if (!fs.existsSync(dst)) {
-          fs.copyFileSync(path.join(SHARED_MODELS_DIR, file), dst);
+          fs.copyFileSync(resolveModel(file) ?? path.join(SHARED_MODELS_DIR, file), dst);
         }
       }
     },

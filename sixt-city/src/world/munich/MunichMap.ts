@@ -1,0 +1,1111 @@
+import * as THREE from 'three';
+import { PhysicsWorld } from '../../engine/PhysicsWorld';
+import { GameMap, MinimapSource, SpawnPose } from '../GameMap';
+import { createBuildingMaterial } from './buildingMaterial';
+import {
+  canvasTexture,
+  Flat,
+  Geo,
+  hash,
+  inPoly,
+  insetRing,
+  parseColor,
+  Ring,
+  ringArea,
+  ringCentroid,
+  ringPerimeter,
+  speckle,
+  triangulate,
+} from './geometry';
+import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
+import { buildSixtPopup } from './SixtPopup';
+import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
+import { Box, MunichData, MunichPoly, MunichRoad } from './types';
+
+interface RoadHit {
+  road: MunichRoad;
+  dist: number;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+}
+
+/* ------------------------------------------------------------------ palette */
+
+const WALLS = [
+  '#e9dcc0', '#e3d2a8', '#ead9b0', '#d9c9a6', '#f0e6cf', '#e6c98a', '#dcb777', '#efe9dc', '#d8d3c6',
+  '#cfc8b8', '#e2cdb9', '#e8c9b0', '#d9dccb', '#c9c2b0', '#f3ead6', '#e0d6c2', '#dfc39a', '#d2b48c',
+].map((c) => new THREE.Color(c));
+const ROOFS = ['#9a4a36', '#a5543a', '#8c4433', '#ad5c3e', '#934b3a', '#7d4335', '#a15a45'].map(
+  (c) => new THREE.Color(c)
+);
+const ROOF_FLAT = new THREE.Color('#77756f');
+const COPPER = new THREE.Color('#5f9a84');
+
+/**
+ * Playable area: Ludwigstraße from the Siegestor and the university (Geschwister-Scholl-Platz)
+ * down to Odeonsplatz and the Altstadt (Stachus, Frauenkirche, Marienplatz, Isartor), with the
+ * SIXT station on Ludwigstraße. Everything beyond is a non-collidable backdrop fading into haze.
+ */
+const PLAY: Box = { minX: -1235, maxX: 375, minZ: -1330, maxZ: 560 };
+const BACKDROP = 600;
+
+/** Wall height of the building collision mesh (cars and people never get higher) */
+const COLLISION_WALL_HEIGHT = 10;
+
+/** Where the SIXT pop-up station and the fleet stand */
+const SIXT_STREET = 'Ludwigstraße';
+const SIXT_NEAR = { x: -128, z: -520 };
+
+/**
+ * Inner-city Munich (Altstadt, Maxvorstadt, Lehel, Isarvorstadt; ~2.6 x 2.8 km) built from
+ * OpenStreetMap data: roads, pavements, plazas, parks, the Isar, tram tracks, 6 600+ buildings with
+ * procedural facades and roof shapes, street trees and the Alps on the southern horizon.
+ * Map data © OpenStreetMap contributors (ODbL).
+ */
+export class MunichMap implements GameMap {
+  public readonly id = 'munich' as const;
+  public readonly group = new THREE.Group();
+  public readonly followShadows = true;
+  public readonly atmosphere = 'daylight' as const;
+  public readonly attribution: string;
+  public playerSpawn: SpawnPose = { x: 0, z: 0, yaw: 0 };
+  public vehicleSpawns: SpawnPose[] = [];
+  public minimap!: MinimapSource;
+
+  private readonly map: MunichData;
+  private readonly buildings: RepairedBuilding[];
+  private readonly physics: PhysicsWorld;
+  private readonly view: Box;
+  private junctions = new Map<string, Junction>();
+
+  // wall segments of building outlines [x1, z1, x2, z2, ...] + spatial grid
+  private readonly segs: number[] = [];
+  private readonly segGrid = new Map<number, number[]>();
+  private readonly CELL = 16;
+  // drivable road segments [x1, z1, x2, z2, roadIndex, ...] + spatial grid
+  private readonly roadSegs: number[] = [];
+  private readonly roadGrid = new Map<number, number[]>();
+  private readonly RCELL = 40;
+
+  private readonly landmarks: Array<{ n: string; x: number; z: number }> = [];
+  private readonly waterPolys: MunichPoly[] = [];
+  private alps: THREE.Mesh | null = null;
+  private sixtArea: { x: number; z: number; r: number } | null = null;
+  private sixtPopup: THREE.Group | null = null;
+
+  /** Loads public/data/munich.json and builds the city */
+  /**
+   * Loads public/data/munich.json and builds the city in small time slices so the page stays
+   * responsive (and the car models keep downloading) while it loads.
+   */
+  public static async load(
+    physics: PhysicsWorld,
+    vehicleCount: number,
+    onProgress?: (progress: number, stage: string) => void
+  ): Promise<MunichMap> {
+    const report = onProgress ?? (() => undefined);
+    report(0.02, 'Loading Munich map data');
+    const res = await fetch('/data/munich.json');
+    if (!res.ok) throw new Error(`Munich map data missing (${res.status})`);
+    const data = (await res.json()) as MunichData;
+    report(0.15, 'Preparing the Altstadt');
+    await yieldToBrowser();
+    const map = new MunichMap(data, physics, vehicleCount);
+    await map.build(report);
+    return map;
+  }
+
+  private readonly vehicleCount: number;
+
+  private constructor(map: MunichData, physics: PhysicsWorld, vehicleCount: number) {
+    const m = map.meta;
+    const data: Box = {
+      minX: m.minX ?? -m.halfW,
+      maxX: m.maxX ?? m.halfW,
+      minZ: m.minZ ?? -m.halfH,
+      maxZ: m.maxZ ?? m.halfH,
+    };
+    const v = expandBox(PLAY, BACKDROP);
+    this.view = {
+      minX: Math.max(v.minX, data.minX),
+      maxX: Math.min(v.maxX, data.maxX),
+      minZ: Math.max(v.minZ, data.minZ),
+      maxZ: Math.min(v.maxZ, data.maxZ),
+    };
+    this.map = cropToView(map, this.view);
+    this.buildings = repairBuildings(this.map.buildings);
+    this.physics = physics;
+    this.vehicleCount = vehicleCount;
+    this.attribution = map.meta.attribution || '© OpenStreetMap contributors (ODbL)';
+    this.group.name = 'MunichAltstadt';
+  }
+
+  private async build(report: (progress: number, stage: string) => void): Promise<void> {
+    report(0.2, 'Paving streets');
+    await yieldToBrowser();
+    this.buildGround();
+    report(0.3, 'Raising buildings');
+    await yieldToBrowser();
+    await this.buildBuildings((f) => report(0.3 + f * 0.45, 'Raising buildings'));
+    report(0.78, 'Setting up the SIXT station');
+    await yieldToBrowser();
+    this.placeSixtStation();
+    this.group.add(
+      buildStreetFurniture({
+        roads: this.map.roads,
+        junctions: this.junctions,
+        play: PLAY,
+        physics: this.physics,
+        isFree: (x, z, r) => this.isFree(x, z, r),
+        onCarriageway: (x, z) => {
+          const rd = this.roadAt(x, z, 14);
+          return !!rd && rd.road.c <= 3 && rd.dist < rd.road.w / 2 + 0.3;
+        },
+        keepClear: this.sixtArea,
+      })
+    );
+    report(0.88, 'Planting trees');
+    await yieldToBrowser();
+    this.buildTrees();
+    this.buildAlps();
+    this.buildPhysicsBounds();
+    report(0.95, 'Drawing the map');
+    await yieldToBrowser();
+    this.minimap = this.buildMinimap();
+    report(1, 'City ready');
+  }
+
+  /* ================================================================ ground, roads */
+
+  private buildGround(): void {
+    const map = this.map;
+    const stdMat = (tex: THREE.Texture, extra: THREE.MeshStandardMaterialParameters = {}) =>
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        vertexColors: true,
+        roughness: 0.95,
+        metalness: 0,
+        depthWrite: false,
+        ...extra,
+      });
+
+    const paveTex = canvasTexture(512, (ctx, s) => {
+      speckle(ctx, s, '#a39f95', 60, 9000, 2);
+      ctx.strokeStyle = 'rgba(70,66,60,0.35)';
+      ctx.lineWidth = 1.5;
+      const n = 8;
+      const st = s / n;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const off = r % 2 ? st / 2 : 0;
+          ctx.strokeRect(c * st + off - st, r * st, st, st);
+          ctx.strokeRect(c * st + off, r * st, st, st);
+        }
+      }
+    });
+    const asphaltTex = canvasTexture(512, (ctx, s) => {
+      const rnd = speckle(ctx, s, '#38393c', 70, 30000, 1.3);
+      ctx.strokeStyle = 'rgba(20,20,20,0.25)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 9; i++) {
+        ctx.beginPath();
+        let x = rnd() * s;
+        let y = rnd() * s;
+        ctx.moveTo(x, y);
+        for (let k = 0; k < 6; k++) {
+          x += (rnd() - 0.5) * 80;
+          y += (rnd() - 0.5) * 80;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    });
+    const grassTex = canvasTexture(256, (ctx, s) => {
+      const rnd = speckle(ctx, s, '#6f9a4a', 130, 9000, 3);
+      for (let i = 0; i < 2500; i++) {
+        ctx.fillStyle = `rgba(${50 + rnd() * 60},${110 + rnd() * 70},${30 + rnd() * 40},0.35)`;
+        ctx.fillRect(rnd() * s, rnd() * s, 1.5, 3);
+      }
+    });
+    const cobbleTex = canvasTexture(512, (ctx, s) => {
+      const rnd = speckle(ctx, s, '#9d978c', 60, 6000, 2);
+      const n = 16;
+      const st = s / n;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const v = 150 + rnd() * 50;
+          ctx.fillStyle = `rgba(${v},${v - 5},${v - 14},0.5)`;
+          ctx.fillRect(c * st + (r % 2 ? st / 2 : 0) + 1.5, r * st + 1.5, st - 3, st - 3);
+          if (r % 2 && c === n - 1) ctx.fillRect(-st / 2 + 1.5, r * st + 1.5, st - 3, st - 3);
+        }
+      }
+    });
+
+    // 1 – base ground (pavement everywhere)
+    const size = 6000;
+    const base = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xd9d6cf, roughness: 0.96, depthWrite: false })
+    );
+    base.geometry.rotateX(-Math.PI / 2);
+    const buv = base.geometry.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < buv.count; i++) buv.setXY(i, (buv.getX(i) * size) / 6, (buv.getY(i) * size) / 6);
+    base.renderOrder = 1;
+    base.receiveShadow = true;
+    base.frustumCulled = false;
+    this.group.add(base);
+
+    // 2 – parks, lawns, woods
+    const green = new Flat(7);
+    const gcol = [null, new THREE.Color('#ffffff'), new THREE.Color('#cfe0c4'), new THREE.Color('#e8d9b0')];
+    for (const g of map.green) green.poly(g.o, g.hs, gcol[g.k ?? 1] ?? gcol[1]!);
+    this.group.add(green.mesh(stdMat(grassTex), 2));
+
+    // 3 – water (Isar, fountains, ponds)
+    const water = new Flat(30);
+    const wcol = new THREE.Color('#ffffff');
+    for (const w of map.water) {
+      water.poly(w.o, w.hs, wcol);
+      this.waterPolys.push(w);
+    }
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x3f7f78,
+      roughness: 0.12,
+      metalness: 0.35,
+      depthWrite: false,
+      vertexColors: true,
+    });
+    this.group.add(water.mesh(waterMat, 3));
+
+    // 4 – footpaths, plazas, pedestrian streets, kerbs
+    const pave = new Flat(5);
+    const cPath = new THREE.Color('#d9cfb8');
+    const cPathHard = new THREE.Color('#c4c1ba');
+    const cPlaza = new THREE.Color('#e4dfd4');
+    const cKerb = new THREE.Color('#a9a8a4');
+    const cPed = new THREE.Color('#d6d0c4');
+    for (const r of map.roads) if (r.c === 4) pave.ribbon(r.p, r.w, r.s ? cPathHard : cPath, 0, false);
+    for (const a of map.areas) pave.poly(a.o, a.hs, cPlaza);
+    for (const r of map.roads) if (r.c === 3) pave.ribbon(r.p, r.w, cPed);
+    for (const r of map.roads) if (r.c <= 2) pave.ribbon(r.p, r.w + 0.7, cKerb);
+    this.group.add(pave.mesh(stdMat(cobbleTex), 4));
+
+    // 5 – asphalt + tram beds
+    const asph = new Flat(9);
+    const cMain = new THREE.Color('#ffffff');
+    const cRes = new THREE.Color('#f2f0ec');
+    const cSvc = new THREE.Color('#e3dfd8');
+    for (const cls of [0, 1, 2]) {
+      for (const r of map.roads) {
+        if (r.c === cls) asph.ribbon(r.p, r.w, cls === 2 ? cMain : cls === 1 ? cRes : cSvc);
+      }
+    }
+    const cBed = new THREE.Color('#cfcac0');
+    for (const t of map.rails) asph.ribbon(t, 2.5, cBed, 0, false);
+    this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.9 }), 5));
+
+    // 6 – lane markings (stop at junctions), edge lines, stop lines, zebra crossings, rails
+    this.junctions = findJunctions(map.roads);
+    this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY));
+
+    // drivable road lookup grid (street names, rescue spots)
+    map.roads.forEach((r, idx) => {
+      if (r.c > 3) return;
+      for (let i = 0; i < r.p.length - 2; i += 2) {
+        const s = this.roadSegs.length / 5;
+        this.roadSegs.push(r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], idx);
+        gridInsert(this.roadGrid, this.RCELL, r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], s, r.w / 2 + 4);
+      }
+    });
+  }
+
+  /* ================================================================ buildings */
+
+  private async buildBuildings(onProgress: (fraction: number) => void): Promise<void> {
+    const CH = 220;
+    const chunks = new Map<number, Geo>();
+    const playableChunks = new Set<Geo>();
+    const chunkFor = (x: number, z: number) => {
+      const k = Math.floor(x / CH) * 1000 + Math.floor(z / CH);
+      let g = chunks.get(k);
+      if (!g) chunks.set(k, (g = new Geo(true)));
+      return g;
+    };
+    let sliceStart = performance.now();
+    let index = 0;
+
+    // collision: vertical wall quads of every building outline, one trimesh
+    const colVerts: number[] = [];
+    const colIdx: number[] = [];
+    const addWall = (x1: number, z1: number, x2: number, z2: number, y0: number, y1: number) => {
+      const b = colVerts.length / 3;
+      colVerts.push(x1, y0, z1, x2, y0, z2, x2, y1, z2, x1, y1, z1);
+      colIdx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    };
+
+    const collideBox = expandBox(PLAY, 25);
+    for (const b of this.buildings) {
+      // time slicing: hand control back to the browser every ~12 ms
+      if (++index % 64 === 0 && performance.now() - sliceStart > 12) {
+        onProgress(index / this.buildings.length);
+        await yieldToBrowser();
+        sliceStart = performance.now();
+      }
+      const outline = b.o;
+      const ring = b.ro ?? b.o;
+      const sA = Math.sign(ringArea(ring)) || 1;
+      const isCanopy = b.k === 'roof';
+      const [ocx, ocz] = ringCentroid(outline);
+      const playable = inBox(ocx, ocz, collideBox);
+
+      if (!b.p && !isCanopy && !b.mh && playable) {
+        const ring = outline;
+        for (let i = 0, n = ring.length; i < n; i += 2) {
+          const j = (i + 2) % n;
+          const id = this.segs.length / 4;
+          this.segs.push(ring[i], ring[i + 1], ring[j], ring[j + 1]);
+          gridInsert(this.segGrid, this.CELL, ring[i], ring[i + 1], ring[j], ring[j + 1], id, 0.5);
+          addWall(ring[i], ring[i + 1], ring[j], ring[j + 1], -1, Math.min(b.h, COLLISION_WALL_HEIGHT));
+        }
+      }
+      const [cx, cz] = ringCentroid(ring);
+      if (b.n && playable) this.landmarks.push({ n: b.n, x: cx, z: cz });
+      if (b.x) continue; // modelled by its parts
+
+      const g = chunkFor(cx, cz);
+      if (inBox(cx, cz, PLAY, 120)) playableChunks.add(g);
+      const rnd = hash(b.i);
+      const rnd2 = hash(b.i + 7919);
+      const area = Math.abs(ringArea(ring));
+      const base = b.mh || 0;
+      const h = Math.max(base + 0.4, b.h);
+      let wall = parseColor(b.c, null) || WALLS[Math.floor(rnd * WALLS.length)];
+      if (b.m === 'brick' && !b.c) wall = new THREE.Color('#a8674d');
+      if (b.m === 'glass' && !b.c) wall = new THREE.Color('#9fb0b8');
+      if (isCanopy) wall = new THREE.Color('#8a8c8e');
+      let shape = b.rs || 'pitched';
+      const hasHoles = !!(b.hs && b.hs.length);
+      const special = ['dome', 'onion', 'cone', 'pyramidal', 'round'].includes(shape) && !hasHoles;
+      if (shape !== 'flat' && !special) shape = 'pitched';
+      if (isCanopy || h - base < 4.5 || ((b.t === 'm' || b.t === 'g') && !special)) shape = 'flat';
+
+      let rh = 0;
+      const inR = (2 * area) / (ringPerimeter(ring) || 1);
+      if (shape === 'pitched') rh = Math.min(b.rh ?? 3.4, (h - base) * 0.4, inR * 0.55);
+      else if (special) {
+        rh = Math.min(
+          b.rh ?? (shape === 'dome' || shape === 'onion' ? Math.sqrt(area) * 0.6 : Math.sqrt(area) * 0.5),
+          (h - base) * 0.7
+        );
+      }
+      if (rh < 0.6 && shape === 'pitched') shape = 'flat';
+      const top = h - (shape === 'flat' ? 0 : rh);
+      let roof = parseColor(b.rc, null);
+      if (!roof) {
+        roof =
+          (b.t === 'm' || b.t === 'g') && shape === 'flat'
+            ? wall.clone().multiplyScalar(0.9)
+            : shape === 'flat'
+              ? ROOF_FLAT
+              : shape === 'dome' || shape === 'onion'
+                ? COPPER
+                : ROOFS[Math.floor(rnd2 * ROOFS.length)];
+      }
+
+      // --- walls with facade data
+      const wallH = top - base;
+      const floorsN = Math.max(1, Math.round(wallH / 3.4));
+      let kind = 1;
+      if (isCanopy || wallH < 2.6 || area < 14) kind = 0;
+      else if (b.t === 'g') kind = 4;
+      else if (b.t === 'm') kind = 0;
+      else if (b.t === 'c') kind = 3;
+      else if (!base && wallH >= 8.5 && rnd2 > 0.25) kind = 2;
+      const seed = rnd * 100;
+      let gax = 1;
+      let gaz = 0;
+      let gmin = 0;
+      let gmax = 1;
+      if (kind === 4) {
+        let best = 0;
+        for (let i = 0, n = ring.length; i < n; i += 2) {
+          const j = (i + 2) % n;
+          const ex = ring[j] - ring[i];
+          const ez = ring[j + 1] - ring[i + 1];
+          const l = Math.hypot(ex, ez);
+          if (l < 0.5) continue;
+          let lo = 1e9;
+          let hi = -1e9;
+          for (let k = 0; k < ring.length; k += 2) {
+            const pr = (ring[k] * ex + ring[k + 1] * ez) / l;
+            lo = Math.min(lo, pr);
+            hi = Math.max(hi, pr);
+          }
+          if (hi - lo > best) {
+            best = hi - lo;
+            gax = ex / l;
+            gaz = ez / l;
+            gmin = lo;
+            gmax = hi;
+          }
+        }
+        if (gmax - gmin < 1) gmax = gmin + 1;
+      }
+      const doRing = (r: Ring, outSign: number) => {
+        for (let i = 0, n = r.length; i < n; i += 2) {
+          const j = (i + 2) % n;
+          const x1 = r[i];
+          const z1 = r[i + 1];
+          const x2 = r[j];
+          const z2 = r[j + 1];
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const len = Math.hypot(dx, dz);
+          if (len < 0.05) continue;
+          const nx = (dz / len) * outSign;
+          const nz = (-dx / len) * outSign;
+          const bays =
+            kind === 4 ? (len > 13 ? 1 : 0) : kind === 3 ? (len < 4 ? 0 : Math.max(1, Math.round(len / 6.5))) : len < 2.2 ? 0 : Math.max(1, Math.round(len / 3.1));
+          const floors = kind === 4 ? 1 : kind === 3 ? Math.max(1, Math.round(wallH / 26)) : floorsN;
+          const flip = outSign < 0;
+          let u1 = 0;
+          let u2 = bays;
+          if (kind === 4) {
+            const along = Math.abs((dx * gax + dz * gaz) / len) > 0.8;
+            u1 = along ? (x1 * gax + z1 * gaz - gmin) / (gmax - gmin) : 0;
+            u2 = along ? (x2 * gax + z2 * gaz - gmin) / (gmax - gmin) : 0;
+            u1 = Math.min(0.9999, Math.max(0, u1));
+            u2 = Math.min(0.9999, Math.max(0, u2));
+          }
+          const A = [x1, base, z1, u1, 0];
+          const B = [x2, base, z2, u2, 0];
+          const C = [x2, top, z2, u2, floors];
+          const D = [x1, top, z1, u1, floors];
+          const order = flip ? [A, B, C, A, C, D] : [A, C, B, A, D, C];
+          for (const p of order) g.v(p[0], p[1], p[2], nx, 0, nz, wall, p[3], p[4], seed, kind);
+        }
+      };
+      doRing(ring, sA);
+      if (hasHoles) for (const hr of b.hs!) doRing(hr, -(Math.sign(ringArea(hr)) || 1));
+      if (base > 0) {
+        const { all, tris } = triangulate(ring, b.hs);
+        for (const t of tris) {
+          g.tri(all[t[0]].x, base, all[t[0]].y, all[t[1]].x, base, all[t[1]].y, all[t[2]].x, base, all[t[2]].y, wall, 0, -1, 0);
+        }
+      }
+
+      // --- roof
+      if (special) {
+        let prof: number[][];
+        if (shape === 'pyramidal' || shape === 'cone') prof = [[1, 0], [0, 1]];
+        else if (shape === 'onion') prof = [[1, 0], [1.22, 0.14], [1.3, 0.28], [1.18, 0.44], [0.85, 0.6], [0.45, 0.74], [0.16, 0.88], [0, 1]];
+        else prof = [[1, 0], [0.96, 0.26], [0.84, 0.5], [0.64, 0.72], [0.36, 0.9], [0, 1]];
+        for (let s = 0; s < prof.length - 1; s++) {
+          const [s0, y0] = prof[s];
+          const [s1, y1] = prof[s + 1];
+          const ya = top + y0 * rh;
+          const yb = top + y1 * rh;
+          for (let i = 0, n = ring.length; i < n; i += 2) {
+            const j = (i + 2) % n;
+            const ax = cx + (ring[i] - cx) * s0;
+            const az = cz + (ring[i + 1] - cz) * s0;
+            const bx = cx + (ring[j] - cx) * s0;
+            const bz = cz + (ring[j + 1] - cz) * s0;
+            const dx2 = cx + (ring[i] - cx) * s1;
+            const dz2 = cz + (ring[i + 1] - cz) * s1;
+            const ex = cx + (ring[j] - cx) * s1;
+            const ez = cz + (ring[j + 1] - cz) * s1;
+            const hx = (ring[i] + ring[j]) / 2 - cx;
+            const hz = (ring[i + 1] + ring[j + 1]) / 2 - cz;
+            g.tri(ax, ya, az, bx, ya, bz, ex, yb, ez, roof, hx, 0.6 * Math.hypot(hx, hz), hz);
+            if (s1 > 0) g.tri(ax, ya, az, ex, yb, ez, dx2, yb, dz2, roof, hx, 0.6 * Math.hypot(hx, hz), hz);
+          }
+        }
+      } else {
+        let capOuter: Ring = ring;
+        let capHoles: Ring[] | undefined = b.hs;
+        let capY = top;
+        if (shape === 'pitched') {
+          const d = Math.min(rh * 1.15, inR * 0.42);
+          let io = insetRing(ring, d, sA > 0 ? 1 : -1);
+          let ih: Ring[] | null = null;
+          if (io && hasHoles) {
+            const insets = b.hs!.map((hr) => insetRing(hr, d, (Math.sign(ringArea(hr)) || 1) > 0 ? -1 : 1));
+            if (insets.some((x) => !x)) io = null;
+            else ih = insets as Ring[];
+          }
+          if (io && Math.abs(ringArea(io)) > area * 0.12 && Math.sign(ringArea(io)) === sA) {
+            const slope = (r: Ring, ir: Ring) => {
+              for (let i = 0, n = r.length; i < n; i += 2) {
+                const j = (i + 2) % n;
+                const hx = (r[i] + r[j]) / 2 - (ir[i] + ir[j]) / 2;
+                const hz = (r[i + 1] + r[j + 1]) / 2 - (ir[i + 1] + ir[j + 1]) / 2;
+                g.tri(r[i], top, r[i + 1], r[j], top, r[j + 1], ir[j], h, ir[j + 1], roof!, hx, 1, hz);
+                g.tri(r[i], top, r[i + 1], ir[j], h, ir[j + 1], ir[i], h, ir[i + 1], roof!, hx, 1, hz);
+              }
+            };
+            slope(ring, io);
+            if (ih) b.hs!.forEach((hr, k) => slope(hr, ih![k]));
+            capOuter = io;
+            capHoles = ih ?? undefined;
+            capY = h;
+          }
+        }
+        const { all, tris } = triangulate(capOuter, capHoles);
+        const capCol = shape === 'flat' ? roof : roof.clone().multiplyScalar(0.92);
+        for (const t of tris) {
+          g.tri(all[t[0]].x, capY, all[t[0]].y, all[t[1]].x, capY, all[t[1]].y, all[t[2]].x, capY, all[t[2]].y, capCol, 0, 1, 0);
+        }
+      }
+    }
+
+    const mat = createBuildingMaterial();
+    for (const g of chunks.values()) {
+      if (!g.n) continue;
+      const m = new THREE.Mesh(g.build(), mat);
+      // the shadow frustum only ever covers the playable area: backdrop chunks need no shadow pass
+      m.castShadow = playableChunks.has(g);
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      this.group.add(m);
+    }
+
+    if (colIdx.length) this.physics.addStaticTrimesh(new Float32Array(colVerts), new Uint32Array(colIdx));
+  }
+
+  /* ================================================================ SIXT station */
+
+  /**
+   * Parks the fleet along both kerbs of Ludwigstraße with a SIXT pop-up stand on the pavement.
+   * The first 6 (showroom) cars stand on the stand's side, the rest on the opposite kerb.
+   */
+  private placeSixtStation(): void {
+    const road = this.findRoadNear(SIXT_STREET, SIXT_NEAR.x, SIXT_NEAR.z);
+    if (!road) {
+      this.playerSpawn = { x: 0, z: 0, yaw: 0 };
+      this.vehicleSpawns = Array.from({ length: this.vehicleCount }, (_, i) => ({ x: i * 6, z: 4, yaw: 0 }));
+      return;
+    }
+    const { pts, s0 } = road;
+    const sample = (s: number) => samplePolyline(pts, s);
+
+    // drive direction: north (towards the Siegestor)
+    const mid = sample(s0);
+    const north = mid.dz < 0 ? 1 : -1;
+    const heading = (s: number) => {
+      const p = sample(s);
+      return { x: p.x, z: p.z, dx: p.dx * north, dz: p.dz * north };
+    };
+    const kerbOffset = road.road.w / 2 - 1.35;
+    const spacing = 6.4;
+    const nRight = Math.min(this.vehicleCount, Math.max(6, Math.ceil(this.vehicleCount / 2)));
+    const nLeft = this.vehicleCount - nRight;
+    this.vehicleSpawns = [];
+    const row = (count: number, side: 1 | -1) => {
+      for (let i = 0; i < count; i++) {
+        const s = s0 + (i - (count - 1) / 2) * spacing * north;
+        const p = heading(s);
+        // right of heading (dx, dz) is (-dz, dx); left-kerb cars face the other way (oncoming lane)
+        const rx = -p.dz * side;
+        const rz = p.dx * side;
+        const yaw = Math.atan2(p.dx * side, p.dz * side);
+        this.vehicleSpawns.push({ x: p.x + rx * kerbOffset, z: p.z + rz * kerbOffset, yaw });
+      }
+    };
+    row(nRight, 1);
+    row(nLeft, -1);
+
+    // pop-up stand on the pavement next to the middle of the row
+    const c = heading(s0);
+    const rx = -c.dz;
+    const rz = c.dx;
+    let standOffset = road.road.w / 2 + 3.2;
+    for (const off of [road.road.w / 2 + 3.2, road.road.w / 2 + 2.6, road.road.w / 2 + 2]) {
+      if (this.isFree(c.x + rx * off, c.z + rz * off, 2.4)) {
+        standOffset = off;
+        break;
+      }
+    }
+    const standX = c.x + rx * standOffset;
+    const standZ = c.z + rz * standOffset;
+    const facing = Math.atan2(-rx, -rz); // stand faces the street
+    this.sixtPopup = buildSixtPopup(this.physics, {
+      x: standX,
+      z: standZ,
+      yaw: facing,
+      along: { x: c.dx, z: c.dz },
+      bays: this.vehicleSpawns,
+    });
+    this.group.add(this.sixtPopup);
+
+    // player starts on the pavement a few metres south of the stand (clear of the flags),
+    // looking diagonally at the stand and the row of cars
+    const spawnOff = road.road.w / 2 + 1.6;
+    const back = 9;
+    this.playerSpawn = {
+      x: c.x + rx * spawnOff - c.dx * back,
+      z: c.z + rz * spawnOff - c.dz * back,
+      yaw: Math.atan2(c.dx * 0.8 - rx * 0.6, c.dz * 0.8 - rz * 0.6),
+    };
+    this.sixtArea = { x: c.x + rx * (road.road.w / 4), z: c.z + rz * (road.road.w / 4), r: 26 };
+  }
+
+  private findRoadNear(name: string, nx: number, nz: number): { road: MunichRoad; pts: Ring; s0: number } | null {
+    let best: { road: MunichRoad; pts: Ring; s0: number } | null = null;
+    let bd = 1e9;
+    for (const r of this.map.roads) {
+      if (r.n !== name || r.c > 2) continue;
+      let acc = 0;
+      for (let i = 0; i < r.p.length - 2; i += 2) {
+        const x1 = r.p[i];
+        const z1 = r.p[i + 1];
+        const dx = r.p[i + 2] - x1;
+        const dz = r.p[i + 3] - z1;
+        const l2 = dx * dx + dz * dz;
+        const len = Math.sqrt(l2);
+        let t = l2 > 0 ? ((nx - x1) * dx + (nz - z1) * dz) / l2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        const d = Math.hypot(nx - (x1 + dx * t), nz - (z1 + dz * t));
+        if (d < bd) {
+          bd = d;
+          best = { road: r, pts: r.p, s0: acc + len * t };
+        }
+        acc += len;
+      }
+    }
+    if (!best) return null;
+    // keep the row of cars on this polyline
+    const total = polylineLength(best.pts);
+    const half = (Math.ceil(this.vehicleCount / 2) * 6.4) / 2 + 3;
+    best.s0 = Math.min(Math.max(best.s0, half), Math.max(half, total - half));
+    return best;
+  }
+
+  /* ================================================================ trees */
+
+  private buildTrees(): void {
+    const pts: Array<[number, number]> = [];
+    const t = this.map.trees;
+    for (let i = 0; i < t.length; i += 2) pts.push([t[i], t[i + 1]]);
+    // scatter extra trees in woods and larger parks
+    let seed = 99;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (const g of this.map.green) {
+      if (g.k === 3) continue;
+      const a = Math.abs(ringArea(g.o));
+      if (a < 600) continue;
+      const density = g.k === 2 ? 1 / 90 : 1 / 650;
+      let x0 = 1e9;
+      let x1 = -1e9;
+      let z0 = 1e9;
+      let z1 = -1e9;
+      for (let i = 0; i < g.o.length; i += 2) {
+        x0 = Math.min(x0, g.o[i]);
+        x1 = Math.max(x1, g.o[i]);
+        z0 = Math.min(z0, g.o[i + 1]);
+        z1 = Math.max(z1, g.o[i + 1]);
+      }
+      const n = Math.min(260, Math.floor(a * density));
+      for (let k = 0; k < n; k++) {
+        const x = x0 + rnd() * (x1 - x0);
+        const z = z0 + rnd() * (z1 - z0);
+        if (!inBox(x, z, this.view)) continue;
+        if (!inPoly(x, z, g.o)) continue;
+        const rd = this.roadAt(x, z, 14);
+        if (rd && rd.dist < rd.road.w / 2 + 2.5) continue;
+        pts.push([x, z]);
+      }
+    }
+    const keep = pts.filter(([x, z]) => {
+      if (!inBox(x, z, this.view)) return false;
+      const rd = this.roadAt(x, z, 12);
+      if (rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.2) return false;
+      const sa = this.sixtArea;
+      return !(sa && Math.hypot(x - sa.x, z - sa.z) < sa.r);
+    });
+
+    const n = keep.length;
+    const trunkG = new THREE.CylinderGeometry(0.16, 0.26, 1, 6);
+    trunkG.translate(0, 0.5, 0);
+    const crownG = new THREE.IcosahedronGeometry(1, 1);
+    const p = crownG.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      const z = p.getZ(i);
+      const k = 1 + 0.16 * Math.sin(x * 5.1 + y * 3.3) * Math.cos(z * 4.7 + y * 2.1) + 0.08 * Math.sin(y * 9 + x * 7);
+      p.setXYZ(i, x * k, y * k * 0.92 - 0.05 * (1 - y), z * k);
+    }
+    crownG.computeVertexNormals();
+    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 }), n);
+    const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), n);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const col = new THREE.Color();
+    keep.forEach(([x, z], i) => {
+      const r1 = hash(i * 13 + 5);
+      const r2 = hash(i * 29 + 11);
+      const r3 = hash(i * 53 + 3);
+      const th = 2.4 + r1 * 2.2;
+      const cr = 2.3 + r2 * 2.0;
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, r3 * 6.28);
+      m.compose(v.set(x, 0, z), q, s.set(1 + r2 * 0.6, th + cr * 0.4, 1 + r2 * 0.6));
+      trunks.setMatrixAt(i, m);
+      m.compose(v.set(x, th + cr * 0.75, z), q, s.set(cr, cr * (0.95 + r1 * 0.35), cr));
+      crowns.setMatrixAt(i, m);
+      col.setHSL(0.24 + r3 * 0.07 - (r1 > 0.86 ? 0.12 : 0), 0.42 + r2 * 0.2, 0.25 + r1 * 0.1);
+      crowns.setColorAt(i, col);
+      if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 1.5, z, 1.5, 0.3);
+    });
+    for (const im of [trunks, crowns]) {
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      this.group.add(im);
+    }
+  }
+
+  /* ================================================================ horizon */
+
+  /** The Alps on the southern horizon (visible from Munich on clear "Föhn" days); follows the camera */
+  private buildAlps(): void {
+    const R = 880;
+    const k = R / 7000;
+    const seg = 220;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const cLow = new THREE.Color('#6f86a3');
+    const cHigh = new THREE.Color('#eef2f6');
+    const hAt = (i: number) => {
+      const t = i / seg;
+      const env = Math.sin(Math.PI * t) ** 0.6;
+      return (
+        env *
+        (260 +
+          240 * Math.abs(Math.sin(i * 0.37) * Math.sin(i * 0.11 + 1)) +
+          170 * Math.abs(Math.sin(i * 0.83 + 2)) +
+          90 * Math.sin(i * 1.9) ** 2)
+      );
+    };
+    for (let i = 0; i < seg; i++) {
+      const a0 = (-0.05 + (i / seg) * 1.1) * Math.PI;
+      const a1 = (-0.05 + ((i + 1) / seg) * 1.1) * Math.PI;
+      const x0 = Math.cos(a0) * R;
+      const z0 = Math.sin(a0) * R;
+      const x1 = Math.cos(a1) * R;
+      const z1 = Math.sin(a1) * R;
+      const h0 = hAt(i);
+      const h1 = hAt(i + 1);
+      const y = -20 * k;
+      pos.push(x0, y, z0, x1, y, z1, x1, h1 * k, z1, x0, y, z0, x1, h1 * k, z1, x0, h0 * k, z0);
+      const c0 = cLow.clone().lerp(cHigh, Math.min(1, h0 / 620));
+      const c1 = cLow.clone().lerp(cHigh, Math.min(1, h1 / 620));
+      for (const c of [cLow, cLow, c1, cLow, c1, c0]) col.push(c.r, c.g, c.b);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.Mesh(
+      g,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        fog: false,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+    );
+    m.frustumCulled = false;
+    m.renderOrder = -1;
+    this.alps = m;
+    this.group.add(m);
+  }
+
+  /* ================================================================ physics bounds */
+
+  private buildPhysicsBounds(): void {
+    // ground slab (top at y = 0) and invisible walls around the playable Altstadt
+    const cx = (PLAY.minX + PLAY.maxX) / 2;
+    const cz = (PLAY.minZ + PLAY.maxZ) / 2;
+    const hx = (PLAY.maxX - PLAY.minX) / 2;
+    const hz = (PLAY.maxZ - PLAY.minZ) / 2;
+    this.physics.addStaticBox(cx, -0.5, cz, hx + 200, 0.5, hz + 200, 0.95, 0.02);
+    const h = 12;
+    const t = 1;
+    this.physics.addStaticBox(PLAY.maxX + t, h / 2 - 1, cz, t, h, hz + 4, 0.2, 0.1);
+    this.physics.addStaticBox(PLAY.minX - t, h / 2 - 1, cz, t, h, hz + 4, 0.2, 0.1);
+    this.physics.addStaticBox(cx, h / 2 - 1, PLAY.maxZ + t, hx + 4, h, t, 0.2, 0.1);
+    this.physics.addStaticBox(cx, h / 2 - 1, PLAY.minZ - t, hx + 4, h, t, 0.2, 0.1);
+  }
+
+  /* ================================================================ minimap */
+
+  private buildMinimap(): MinimapSource {
+    const V = this.view;
+    const k = 1.4; // px per metre
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil((V.maxX - V.minX) * k);
+    canvas.height = Math.ceil((V.maxZ - V.minZ) * k);
+    const ctx = canvas.getContext('2d')!;
+    const X = (x: number) => (x - V.minX) * k;
+    const Z = (z: number) => (z - V.minZ) * k;
+    ctx.fillStyle = '#5d5f58';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const poly = (o: Ring, hs: Ring[] | undefined, fill: string) => {
+      ctx.beginPath();
+      for (const r of [o, ...(hs ?? [])]) {
+        ctx.moveTo(X(r[0]), Z(r[1]));
+        for (let i = 2; i < r.length; i += 2) ctx.lineTo(X(r[i]), Z(r[i + 1]));
+        ctx.closePath();
+      }
+      ctx.fillStyle = fill;
+      ctx.fill('evenodd');
+    };
+    for (const g of this.map.green) poly(g.o, g.hs, '#55784a');
+    for (const w of this.map.water) poly(w.o, w.hs, '#3d6f86');
+    for (const a of this.map.areas) poly(a.o, a.hs, '#77786f');
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const line = (p: Ring, w: number, color: string) => {
+      ctx.beginPath();
+      ctx.moveTo(X(p[0]), Z(p[1]));
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(X(p[i]), Z(p[i + 1]));
+      ctx.lineWidth = w;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    for (const r of this.map.roads) if (r.c === 4) line(r.p, 1, '#73746c');
+    for (const r of this.map.roads) if (r.c === 3) line(r.p, Math.max(2, r.w * k), '#85867c');
+    for (const r of this.map.roads) if (r.c <= 2) line(r.p, Math.max(2.2, r.w * k), r.c === 2 ? '#d9d9d2' : '#b3b3aa');
+    for (const b of this.buildings) if (!b.p && b.k !== 'roof') poly(b.o, b.hs, '#3c3d39');
+    // outside the playable Altstadt: dimmed
+    ctx.fillStyle = 'rgba(20, 22, 26, 0.55)';
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    ctx.rect(X(PLAY.minX), Z(PLAY.maxZ), (PLAY.maxX - PLAY.minX) * k, -(PLAY.maxZ - PLAY.minZ) * k);
+    ctx.fill('evenodd');
+    ctx.strokeStyle = 'rgba(255, 95, 0, 0.8)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(X(PLAY.minX), Z(PLAY.minZ), (PLAY.maxX - PLAY.minX) * k, (PLAY.maxZ - PLAY.minZ) * k);
+    // SIXT station marker
+    if (this.sixtArea) {
+      const sx = X(this.sixtArea.x);
+      const sz = Z(this.sixtArea.z);
+      ctx.fillStyle = '#ff5f00';
+      ctx.fillRect(sx - 9, sz - 9, 18, 18);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 9px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SIXT', sx, sz + 3);
+    }
+    return {
+      canvas,
+      minX: V.minX,
+      minZ: V.minZ,
+      pxPerMeter: k,
+      followPlayer: true,
+      viewMeters: 320,
+      centerX: 0,
+      centerZ: 0,
+      backgroundColor: '#5d5f58',
+    };
+  }
+
+  /* ================================================================ queries */
+
+  /** Is a circle clear of building walls? */
+  private isFree(x: number, z: number, r: number): boolean {
+    const C = this.CELL;
+    for (let gx = Math.floor((x - r) / C); gx <= Math.floor((x + r) / C); gx++) {
+      for (let gz = Math.floor((z - r) / C); gz <= Math.floor((z + r) / C); gz++) {
+        const list = this.segGrid.get(gx * 100003 + gz);
+        if (!list) continue;
+        for (const id of list) {
+          const i = id * 4;
+          const S = this.segs;
+          if (distToSegment(x, z, S[i], S[i + 1], S[i + 2], S[i + 3]) < r) return false;
+        }
+      }
+    }
+    for (const b of this.buildings) {
+      if (b.p || b.k === 'roof') continue;
+      const o = b.o;
+      if (Math.abs(o[0] - x) > 300 || Math.abs(o[1] - z) > 300) continue;
+      if (inPoly(x, z, o)) return false;
+    }
+    return true;
+  }
+
+  /** Nearest drivable road within maxDist */
+  private roadAt(x: number, z: number, maxDist = 30, named = false): RoadHit | null {
+    const cell = this.RCELL;
+    let best: RoadHit | null = null;
+    let bd = maxDist;
+    const R = Math.ceil(maxDist / cell);
+    const gx = Math.floor(x / cell);
+    const gz = Math.floor(z / cell);
+    for (let ix = gx - R; ix <= gx + R; ix++) {
+      for (let iz = gz - R; iz <= gz + R; iz++) {
+        const list = this.roadGrid.get(ix * 100003 + iz);
+        if (!list) continue;
+        for (const id of list) {
+          const i = id * 5;
+          const S = this.roadSegs;
+          const road = this.map.roads[S[i + 4]];
+          if (named && !road.n) continue;
+          const dx = S[i + 2] - S[i];
+          const dz = S[i + 3] - S[i + 1];
+          const l2 = dx * dx + dz * dz;
+          let t = l2 > 0 ? ((x - S[i]) * dx + (z - S[i + 1]) * dz) / l2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const px = S[i] + dx * t;
+          const pz = S[i + 1] + dz * t;
+          const d = Math.hypot(x - px, z - pz);
+          if (d < bd) {
+            bd = d;
+            best = { road, dist: d, x: px, z: pz, dx, dz };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private district(x: number, z: number): string {
+    if (x > 690) return 'Au-Haidhausen';
+    if (z < -480 && x > 60) return z < -700 && x > 330 ? 'Englischer Garten' : 'Maxvorstadt · Schwabing';
+    if (z < -330 && x < 60) return 'Maxvorstadt';
+    if (x > 330 && z < 420) return z < -200 ? 'Englischer Garten · Lehel' : 'Lehel';
+    if (z > 560) return x < -480 ? 'Ludwigsvorstadt' : 'Isarvorstadt';
+    return 'Altstadt';
+  }
+
+  public getLocationName(x: number, z: number): string {
+    const sa = this.sixtArea;
+    if (sa && Math.hypot(x - sa.x, z - sa.z) < sa.r) return 'SIXT Ludwigstraße';
+    const rd = this.roadAt(x, z, 25, true);
+    if (rd && rd.dist < rd.road.w / 2 + 6) return rd.road.n!;
+    return this.district(x, z);
+  }
+
+  public isOnRoadSurface(x: number, z: number): boolean {
+    const rd = this.roadAt(x, z, 15);
+    return !!rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 - 0.5;
+  }
+
+  public isInWater(x: number, y: number, z: number): boolean {
+    if (y > 1.5) return false;
+    let wet = false;
+    for (const w of this.waterPolys) {
+      if (inPoly(x, z, w.o) && !(w.hs && w.hs.some((h) => inPoly(x, z, h)))) {
+        wet = true;
+        break;
+      }
+    }
+    if (!wet) return false;
+    // bridges are roads over the water
+    const rd = this.roadAt(x, z, 20);
+    return !(rd && rd.dist < rd.road.w / 2 + 1);
+  }
+
+  public landmarkNear(x: number, z: number): string | null {
+    let best: string | null = null;
+    let bd = 70;
+    for (const l of this.landmarks) {
+      const d = Math.hypot(l.x - x, l.z - z);
+      if (d < bd) {
+        bd = d;
+        best = l.n;
+      }
+    }
+    return best;
+  }
+
+  public update(_elapsedTime: number, camera: THREE.Camera): void {
+    if (this.alps) this.alps.position.set(camera.position.x, 0, camera.position.z);
+  }
+
+  public dispose(): void {
+    this.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          (m as THREE.MeshStandardMaterial).map?.dispose();
+          m.dispose();
+        }
+      }
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+function gridInsert(
+  grid: Map<number, number[]>,
+  cell: number,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  id: number,
+  pad = 0
+): void {
+  const cx0 = Math.floor((Math.min(x1, x2) - pad) / cell);
+  const cx1 = Math.floor((Math.max(x1, x2) + pad) / cell);
+  const cz0 = Math.floor((Math.min(z1, z2) - pad) / cell);
+  const cz1 = Math.floor((Math.max(z1, z2) + pad) / cell);
+  for (let cx = cx0; cx <= cx1; cx++) {
+    for (let cz = cz0; cz <= cz1; cz++) {
+      const k = cx * 100003 + cz;
+      let a = grid.get(k);
+      if (!a) grid.set(k, (a = []));
+      a.push(id);
+    }
+  }
+}
+
+function distToSegment(x: number, z: number, x1: number, z1: number, x2: number, z2: number): number {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((x - x1) * dx + (z - z1) * dz) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t));
+}
+
+function polylineLength(p: Ring): number {
+  let s = 0;
+  for (let i = 0; i < p.length - 2; i += 2) s += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+  return s;
+}
+
+/** Point and unit direction at arc length s along a polyline (clamped) */
+function samplePolyline(p: Ring, s: number): { x: number; z: number; dx: number; dz: number } {
+  let acc = 0;
+  const lastSeg = p.length - 4;
+  for (let i = 0; i <= lastSeg; i += 2) {
+    const dx = p[i + 2] - p[i];
+    const dz = p[i + 3] - p[i + 1];
+    const len = Math.hypot(dx, dz) || 1e-6;
+    if (s <= acc + len || i === lastSeg) {
+      const t = Math.max(0, Math.min(1, (s - acc) / len));
+      return { x: p[i] + dx * t, z: p[i + 1] + dz * t, dx: dx / len, dz: dz / len };
+    }
+    acc += len;
+  }
+  return { x: p[0], z: p[1], dx: 0, dz: -1 };
+}
+
+/** Lets the browser render / handle input between build slices */
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}

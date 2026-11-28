@@ -126,6 +126,8 @@ export const Hud: React.FC<HudProps> = ({
     <div className="hud-root">
       <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
 
+      {hud.mapAttribution && <div className="map-attribution">{hud.mapAttribution}</div>}
+
       {hud.toast && (
         <div key={hud.toast.id} className="hud-toast">
           <span className="hud-toast-title">{hud.toast.title}</span>
@@ -139,7 +141,9 @@ export const Hud: React.FC<HudProps> = ({
           <div className="sixt-logo-box">SIXT</div>
           <div className="sixt-brand-text">
             <span className="sixt-brand-title">SIXT CITY</span>
-            <span className="sixt-brand-sub">LIVE MUNICH FLEET • MCP CONNECTED</span>
+            <span className="sixt-brand-sub">
+              {hud.mapId === 'munich' ? 'LIVE MUNICH FLEET • MCP CONNECTED' : hud.mapSubtitle}
+            </span>
           </div>
         </div>
 

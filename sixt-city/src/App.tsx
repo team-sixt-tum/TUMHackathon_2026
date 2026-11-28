@@ -7,6 +7,10 @@ import { McpFleetState } from './types/mcp';
 import { BookingModal } from './ui/BookingModal';
 import { Hud } from './ui/Hud';
 import { LoadingScreen } from './ui/LoadingScreen';
+import { getMapIdFromUrl } from './world/GameMap';
+
+/** Map chosen via ?map=munich|miami (Munich is the default) */
+const MAP_ID = getMapIdFromUrl();
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -30,6 +34,11 @@ const INITIAL_HUD: HudSnapshot = {
   activeVehicle: null,
   nearbyVehicle: null,
   vehicles: [],
+  loadProgress: 0,
+  loadStage: 'Starting engine',
+  mapId: 'munich',
+  mapSubtitle: '',
+  mapAttribution: null,
   fleetLoadedCount: 0,
   fleetTotalCount: 15,
   fps: 60,
@@ -68,7 +77,7 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     engine
-      .init('high')
+      .init('high', MAP_ID)
       .then(() => {
         if (!cancelled) {
           engine.setPausedForMenu(true);
@@ -162,7 +171,13 @@ export const App: React.FC = () => {
       />
 
       {!hasEnteredWorld && (
-        <LoadingScreen ready={hud.ready} onStart={handleStartWorld} />
+        <LoadingScreen
+          ready={hud.ready}
+          mapId={MAP_ID}
+          progress={hud.loadProgress}
+          stage={hud.loadStage}
+          onStart={handleStartWorld}
+        />
       )}
 
       {hasEnteredWorld && (

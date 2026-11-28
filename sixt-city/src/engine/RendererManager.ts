@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { createSunFlare, GTA_LIGHTING, GTA_SKY_FRAGMENT_SHADER, GTA_SUN_DIRECTION, GtaGradeShader } from './gtaLook';
 import { GRAPHICS_PRESETS } from '../config/graphicsPresets';
 import { GraphicsQuality } from '../types/game';
 
@@ -123,6 +125,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+export type Atmosphere = 'sunset' | 'daylight';
+
 export class RendererManager {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
@@ -135,6 +139,16 @@ export class RendererManager {
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private skyUniforms: { uSunDir: { value: THREE.Vector3 }; uTime: { value: number } };
   private quality: GraphicsQuality = 'high';
+  private atmosphere: Atmosphere = 'sunset';
+  // dynamic resolution: render scale 0.55..1 of the preset's pixel ratio, adjusted to hold ~50+ fps
+  private renderScale = 1;
+  private frameTimeAcc = 0;
+  private frameCount = 0;
+  private readonly sunDirection = SUN_DIRECTION.clone();
+  private hemiLight!: THREE.HemisphereLight;
+  private sunsetAccentLights: THREE.DirectionalLight[] = [];
+  private gradePass!: ShaderPass;
+  private sunFlare: THREE.Object3D | null = null;
   private readonly container: HTMLElement;
 
   constructor(container: HTMLElement, initialQuality: GraphicsQuality = 'high') {
@@ -156,7 +170,8 @@ export class RendererManager {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // plain PCF: much cheaper than PCFSoft, still soft enough with a 2k map
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -191,6 +206,7 @@ export class RendererManager {
 
     // Lush coral-pink sky bounce & cool twilight-violet shadow fill (classic GTA sunset contrast)
     const hemiLight = new THREE.HemisphereLight('#ff9680', '#382c54', 1.05);
+    this.hemiLight = hemiLight;
     this.scene.add(hemiLight);
 
     // Primary blazing golden-hour directional sunlight casting long shadows across Ocean Drive & beach
@@ -219,6 +235,7 @@ export class RendererManager {
     const duskFill = new THREE.DirectionalLight('#f27ca6', 0.35);
     duskFill.position.set(-20, 42, -140);
     this.scene.add(duskFill);
+    this.sunsetAccentLights = [oceanRim, duskFill];
 
     // Post-processing pipeline (dreamy sunset bloom + ACES Filmic)
     const width = container.clientWidth || window.innerWidth;
@@ -234,6 +251,44 @@ export class RendererManager {
     this.bloomPass.enabled = preset.bloomEnabled;
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
+    // cinematic colour grade (daylight / GTA look only)
+    this.gradePass = new ShaderPass(GtaGradeShader);
+    this.gradePass.enabled = false;
+    this.composer.addPass(this.gradePass);
+  }
+
+  /**
+   * Per-map lighting mood. 'sunset' = Miami golden hour (default),
+   * 'daylight' = clear late afternoon with blue sky (Munich).
+   */
+  public setAtmosphere(atmosphere: Atmosphere): void {
+    if (atmosphere === this.atmosphere) return;
+    this.atmosphere = atmosphere;
+    if (atmosphere !== 'daylight') return;
+
+    this.sunDirection.copy(GTA_SUN_DIRECTION);
+    this.skyUniforms.uSunDir.value.copy(GTA_SUN_DIRECTION);
+    const skyMat = this.skyMesh.material as THREE.ShaderMaterial;
+    skyMat.fragmentShader = GTA_SKY_FRAGMENT_SHADER;
+    skyMat.needsUpdate = true;
+
+    this.renderer.toneMappingExposure = GTA_LIGHTING.exposure;
+    this.sunLight.color.set(GTA_LIGHTING.sunColor);
+    this.sunLight.intensity = GTA_LIGHTING.sunIntensity;
+    this.sunLight.position.copy(GTA_SUN_DIRECTION).multiplyScalar(210);
+    this.hemiLight.color.set(GTA_LIGHTING.hemiSky);
+    this.hemiLight.groundColor.set(GTA_LIGHTING.hemiGround);
+    this.hemiLight.intensity = GTA_LIGHTING.hemiIntensity;
+    for (const l of this.sunsetAccentLights) l.visible = false;
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(GTA_LIGHTING.fog);
+
+    this.gradePass.enabled = true;
+    this.sunFlare = createSunFlare();
+    this.scene.add(this.sunFlare);
+
+    if (this.envRenderTarget) this.envRenderTarget.dispose();
+    this.bakeEnvironmentMap();
+    this.setQuality(this.quality); // re-applies fog distances and bloom for this atmosphere
   }
 
   private bakeEnvironmentMap(): void {
@@ -243,9 +298,9 @@ export class RendererManager {
     const envSkyGeo = new THREE.SphereGeometry(50, 24, 16);
     const envSkyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX_SHADER,
-      fragmentShader: SKY_FRAGMENT_SHADER,
+      fragmentShader: this.atmosphere === 'daylight' ? GTA_SKY_FRAGMENT_SHADER : SKY_FRAGMENT_SHADER,
       uniforms: {
-        uSunDir: { value: SUN_DIRECTION.clone() },
+        uSunDir: { value: this.sunDirection.clone() },
         uTime: { value: 0 },
       },
       side: THREE.BackSide,
@@ -261,7 +316,9 @@ export class RendererManager {
   public setQuality(quality: GraphicsQuality): void {
     this.quality = quality;
     const preset = GRAPHICS_PRESETS[quality];
+    this.renderScale = 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
     this.sunLight.castShadow = preset.shadowsEnabled;
     if (this.sunLight.shadow.mapSize.x !== preset.shadowMapSize) {
@@ -274,11 +331,39 @@ export class RendererManager {
     this.bloomPass.enabled = preset.bloomEnabled;
     this.bloomPass.strength = preset.bloomStrength;
     this.bloomPass.radius = preset.bloomRadius;
-    this.bloomPass.threshold = preset.bloomThreshold;
+    // bright daylight facades would bloom everywhere: only let real highlights glow
+    this.bloomPass.threshold = this.atmosphere === 'daylight' ? Math.max(0.92, preset.bloomThreshold) : preset.bloomThreshold;
+    if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 0.85;
     if (this.scene.fog instanceof THREE.Fog) {
-      this.scene.fog.near = preset.fogNear;
-      this.scene.fog.far = preset.fogFar;
+      // daylight: warm GTA-style haze that swallows the city backdrop before the far plane
+      this.scene.fog.near = this.atmosphere === 'daylight' ? preset.fogNear * 0.85 : preset.fogNear;
+      this.scene.fog.far = this.atmosphere === 'daylight' ? Math.min(this.camera.far - 40, preset.fogFar * 1.65) : preset.fogFar;
     }
+    this.resize();
+  }
+
+  /** Call once per frame with the frame time; lowers / raises the render resolution as needed */
+  public adaptResolution(frameDt: number): void {
+    this.frameTimeAcc += frameDt;
+    this.frameCount++;
+    if (this.frameTimeAcc < 1.0) return;
+    const avg = this.frameTimeAcc / this.frameCount;
+    this.frameTimeAcc = 0;
+    this.frameCount = 0;
+    let next = this.renderScale;
+    if (avg > 1 / 48) next = Math.max(0.55, this.renderScale - (avg > 1 / 30 ? 0.15 : 0.08));
+    else if (avg < 1 / 58) next = Math.min(1, this.renderScale + 0.05);
+    if (Math.abs(next - this.renderScale) > 0.001) {
+      this.renderScale = next;
+      this.applyPixelRatio();
+    }
+  }
+
+  private applyPixelRatio(): void {
+    const preset = GRAPHICS_PRESETS[this.quality];
+    const ratio = Math.min(window.devicePixelRatio, preset.maxPixelRatio) * this.renderScale;
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
     this.resize();
   }
 
@@ -295,11 +380,28 @@ export class RendererManager {
     this.composer.setSize(width, height);
   }
 
+  /**
+   * Large maps: keep the sun's shadow frustum centred on the player (snapped to shadow texels
+   * so shadows do not shimmer while moving).
+   */
+  public setShadowFocus(x: number, z: number): void {
+    const cam = this.sunLight.shadow.camera;
+    const texel = ((cam.right - cam.left) / this.sunLight.shadow.mapSize.x) * 4;
+    const sx = Math.round(x / texel) * texel;
+    const sz = Math.round(z / texel) * texel;
+    this.sunLight.target.position.set(sx, 0, sz);
+    this.sunLight.position.set(sx, 0, sz).addScaledVector(this.sunDirection, 210);
+  }
+
   public render(elapsedTime: number): void {
+    // count draw calls of all passes of one frame (scene, shadows, bloom, grade)
+    this.renderer.info.autoReset = false;
+    this.renderer.info.reset();
     this.skyUniforms.uTime.value = elapsedTime;
     this.skyMesh.position.copy(this.camera.position);
+    if (this.sunFlare) this.sunFlare.position.copy(this.camera.position).addScaledVector(this.sunDirection, 800);
 
-    if (this.bloomPass.enabled) {
+    if (this.bloomPass.enabled || this.gradePass.enabled) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

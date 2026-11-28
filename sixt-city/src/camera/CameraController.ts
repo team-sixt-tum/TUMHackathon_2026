@@ -84,6 +84,23 @@ export class CameraController {
     this.blendDuration = duration;
   }
 
+  /** Jump straight behind the character (map start), no blend */
+  public snapBehindCharacter(characterPos: THREE.Vector3, facingYaw: number): void {
+    this.yaw = facingYaw + Math.PI;
+    this.pitch = 0.24;
+    const distance = 4.6;
+    const pivotY = characterPos.y + 0.72;
+    this.currentLookAt.set(characterPos.x, pivotY, characterPos.z);
+    this.currentPos.set(
+      characterPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * distance,
+      pivotY + Math.sin(this.pitch) * distance,
+      characterPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * distance
+    );
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLookAt);
+    this.blendT = 1;
+  }
+
   public getPerspective(): CameraPerspective {
     return this.perspective;
   }

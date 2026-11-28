@@ -43,7 +43,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
   },
   high: {
     label: 'High',
-    maxPixelRatio: 2.0,
+    maxPixelRatio: 1.5,
     shadowMapSize: 2048,
     shadowsEnabled: true,
     bloomEnabled: true,
