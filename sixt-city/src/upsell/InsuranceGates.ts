@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
-const SPACING = 5.9;
-export const INSURANCE_GATE_AHEAD = 19;
+const SPACING = 5.1;
+export const INSURANCE_GATE_AHEAD = 16;
 const AHEAD = INSURANCE_GATE_AHEAD;
-const PANEL_W = 4.9;
-const PANEL_H = 6.2;
+const PANEL_W = 4.0;
+const PANEL_H = 5.0;
 /** height of the card centre above the road: the road underneath stays free */
-const PANEL_Y = 6.4;
+const PANEL_Y = 4.0;
 const FADE_IN = 0.8;
 const FADE_OUT = 0.7;
 /** seconds before a key counts: the offer is read first */
@@ -97,14 +97,14 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
 
   // name + price
   ctx.fillStyle = `rgba(255,255,255,${0.55 + 0.45 * dim})`;
-  ctx.font = `76px ${DISPLAY}`;
-  ctx.fillText(opt.title.toUpperCase(), pad, 250);
+  ctx.font = `84px ${DISPLAY}`;
+  ctx.fillText(opt.title.toUpperCase(), pad, 262);
   ctx.fillStyle = accent;
-  ctx.font = `600 52px ${BODY}`;
-  ctx.fillText(opt.price, pad, 322);
+  ctx.font = `600 60px ${BODY}`;
+  ctx.fillText(opt.price, pad, 338);
 
   // your drive
-  const boxY = 372;
+  const boxY = 384;
   const boxH = 300;
   const zero = opt.yourCost === 0;
   ctx.fillStyle = zero ? 'rgba(20,90,50,0.45)' : 'rgba(110,22,34,0.5)';
@@ -115,10 +115,10 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   roundRect(ctx, pad, boxY, W - pad * 2, boxH, 22);
   ctx.stroke();
   ctx.fillStyle = 'rgba(220,235,245,0.8)';
-  ctx.font = `600 38px ${BODY}`;
+  ctx.font = `600 44px ${BODY}`;
   ctx.fillText(req.hasRealDamage ? 'YOUR DRIVE' : 'EXAMPLE CRASH', pad + 34, boxY + 66);
   ctx.fillStyle = zero ? '#52f08c' : '#ff6678';
-  ctx.font = `158px ${DISPLAY}`;
+  ctx.font = `176px ${DISPLAY}`;
   ctx.fillText(euro(opt.yourCost), pad + 30, boxY + 232);
   if (opt.savings > 0) {
     const t = `SAVE ${euro(opt.savings)}`;
@@ -143,7 +143,7 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   ctx.fill();
   ctx.globalAlpha = 1;
   ctx.fillStyle = opt.selectable ? '#03121f' : 'rgba(220,235,245,0.55)';
-  ctx.font = `700 46px ${BODY}`;
+  ctx.font = `700 52px ${BODY}`;
   const label = opt.selectable ? `[${index + 1}]  ${req.actionLabel.replace('SELECT', 'CHOOSE')}` : opt.badge === 'current' ? 'YOUR PROTECTION' : 'ALREADY INCLUDED';
   const lw = ctx.measureText(label).width;
   ctx.fillText(label, (W - lw) / 2, by + 72);
@@ -302,6 +302,18 @@ export class InsuranceGates {
     return true;
   }
 
+  /** Arrow keys / A D: highlight the next selectable package to the left (-1) or right (+1) */
+  public move(dir: number): boolean {
+    if (this.finished || this.confirmedIndex !== null || this.time < READ_TIME) return false;
+    for (let i = this.selected + dir; i >= 0 && i < this.gates.length; i += dir) {
+      if (this.gates[i].option.selectable) {
+        this.selected = i;
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Enter: take the highlighted package. Returns its key */
   public confirm(): string | null {
     if (this.finished || this.confirmedIndex !== null || this.time < READ_TIME) return null;
@@ -365,9 +377,11 @@ export class InsuranceGates {
       const fade = leaving ? (chosen ? 1 - Math.max(0, outT - 0.4) / 0.6 : 1 - Math.min(1, outT * 2)) : 1;
       const alpha = easeIn * Math.max(0, fade);
       const bob = Math.sin(this.time * 1.5 + i * 1.7) * 0.06;
-      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.07 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
+      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.24 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
       gate.group.scale.setScalar(sc);
       gate.group.position.y = bob;
+      // the highlighted card steps towards the car so it is drawn over its neighbours
+      gate.group.position.z = 0.9 * gate.hot;
       gate.panelMat.opacity = alpha * (0.62 + 0.38 * gate.hot);
       gate.glowMat.opacity = alpha * (0.12 + 0.55 * gate.hot);
       gate.confirmMat.opacity = alpha * gate.hot * (this.time > READ_TIME ? 1 : 0);

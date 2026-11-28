@@ -9,7 +9,7 @@ export const InsuranceGateHint: React.FC = () => (
       <span className="ins-gate-tip-title">PROTECTION</span>
       <span className="ins-gate-tip-sep" />
       <span>
-        <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> choose
+        <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> choose
       </span>
       <span className="ins-gate-tip-sep" />
       <span>

@@ -66,7 +66,9 @@ const CARA_CALL_SPEED_CAP_KMH = 25;
 /** world speed while the Wasted screen is up (GTA-style slow motion) */
 const WASTED_TIME_SCALE = 0.5;
 /** the insurance gates: the world crawls so the player can read the offers and steer through one */
-const INSURANCE_TIME_SCALE = 0.32;
+const INSURANCE_TIME_SCALE = 0.06;
+/** keys that steer / drive the car: they choose a card instead while the insurance cards are up */
+const INSURANCE_DRIVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'];
 const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
 /** What the finale needs of a donut area (a turnaround plaza, or open street) */
@@ -1119,6 +1121,8 @@ export class GameEngine {
       for (let i = 0; i < 3; i++) {
         if (this.input.consumePress(`Digit${i + 1}`) || this.input.consumePress(`Numpad${i + 1}`)) this.insuranceGates.select(i);
       }
+      if (this.input.consumePress('ArrowLeft') || this.input.consumePress('KeyA')) this.insuranceGates.move(-1);
+      if (this.input.consumePress('ArrowRight') || this.input.consumePress('KeyD')) this.insuranceGates.move(1);
       if (this.input.consumePress('Enter') || this.input.consumePress('NumpadEnter')) {
         const key = this.insuranceGates.confirm();
         if (key) this.applyGateChoice(key);
@@ -2181,6 +2185,8 @@ export class GameEngine {
       pos.y - 0.5;
     this.insuranceGates = new InsuranceGates(this.rendererManager.scene, request, { x: pos.x, z: pos.z }, { x: fx, z: fz }, ground);
     this.insuranceGateMeta = { mode: request.mode, rawDamageEur: request.rawDamageEur };
+    // no steering while choosing: the arrows / WASD pick a card (the world crawls anyway)
+    this.input.setSuppressedKeys(INSURANCE_DRIVE_KEYS);
     this.publishHudSnapshot(true);
   }
 
@@ -2205,6 +2211,7 @@ export class GameEngine {
       gates.dispose();
       this.insuranceGates = null;
       this.insuranceGateMeta = null;
+      this.input.setSuppressedKeys(this.radioWheelOpen || this.stickerWheelOpen ? RADIO_WHEEL_KEYS : []);
       this.publishHudSnapshot(true);
     }
   }
