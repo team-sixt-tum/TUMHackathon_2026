@@ -484,37 +484,46 @@ function buildFeldherrnhalle(mats: Materials, physics: PhysicsWorld): THREE.Grou
   const loggiaH = 13.8; // y = 2.6 .. 16.4
   const bayW = 9.6;
 
-  // 1. Rusticated podium
-  const pod = new THREE.Mesh(new THREE.BoxGeometry(W, podH, D), mats.limestoneDark);
-  pod.position.y = podH / 2;
+  // 1. Rusticated podium (body ends cleanly underneath the cornice cap to prevent floor z-fighting)
+  const corniceH = 0.28;
+  const podBodyH = podH - corniceH;
+  const pod = new THREE.Mesh(new THREE.BoxGeometry(W, podBodyH, D), mats.limestoneDark);
+  pod.position.y = podBodyH / 2;
   g.add(pod);
-  const podCornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.28, D + 0.5), mats.limestoneTrim);
-  podCornice.position.y = podH - 0.14;
+  const podCornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, corniceH, D + 0.5), mats.limestoneTrim);
+  podCornice.position.y = podH - corniceH / 2;
   g.add(podCornice);
 
   // 2. Grand Freitreppe (broad ceremonial stairs extending into Odeonsplatz, local +Z)
   const stairW = 12.0;
   const stairD = 5.8;
   const steps = 11;
-  for (let i = 0; i < steps; i++) {
+  const stairRunD = stairD - 0.25;
+  const treadSteps = steps - 1; // podCornice (y = podH) forms the top landing
+  for (let i = 0; i < treadSteps; i++) {
     const h = podH / steps;
-    const d = stairD * (1 - i / steps);
+    const d = 0.25 + stairRunD * (1 - i / treadSteps);
     const step = new THREE.Mesh(new THREE.BoxGeometry(stairW, h, d), mats.graniteLight);
     step.position.set(0, h * (i + 0.5), D / 2 + d / 2);
     g.add(step);
   }
   // Flanking cheek walls + Bavarian lions on sculpted pedestals
+  const pedZ = D / 2 + stairD - 1.1;
+  const pedD = 3.1;
+  const cheekStartZ = D / 2;
+  const cheekEndZ = pedZ - pedD / 2;
+  const cheekD = cheekEndZ - cheekStartZ;
   for (const sx of [-1, 1]) {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(1.8, podH * 0.72, stairD + 0.4), mats.limestone);
-    cheek.position.set(sx * (stairW / 2 + 0.9), podH * 0.36, D / 2 + stairD / 2);
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(1.8, podH * 0.72, cheekD), mats.limestone);
+    cheek.position.set(sx * (stairW / 2 + 0.9), podH * 0.36, (cheekStartZ + cheekEndZ) / 2);
     g.add(cheek);
 
-    const ped = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.35, 3.1), mats.limestoneTrim);
-    ped.position.set(sx * (stairW / 2 + 1.05), 1.175, D / 2 + stairD - 1.1);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.35, pedD), mats.limestoneTrim);
+    ped.position.set(sx * (stairW / 2 + 1.05), 1.175, pedZ);
     g.add(ped);
 
     const pedCap = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.24, 3.35), mats.limestone);
-    pedCap.position.set(sx * (stairW / 2 + 1.05), 2.42, D / 2 + stairD - 1.1);
+    pedCap.position.set(sx * (stairW / 2 + 1.05), 2.42, pedZ);
     g.add(pedCap);
 
     const lion = createLion(1.42, mats.marble, true);
@@ -571,21 +580,25 @@ function buildFeldherrnhalle(mats: Materials, physics: PhysicsWorld): THREE.Grou
   }
 
   // 5. Open side arches (east & west flanks, spanning flush between front piers and back wall)
+  const sideBackZ = -D / 2 + 1.35;
+  const sideFrontZ = frontZ - 1.75 / 2;
+  const sideSpan = sideFrontZ - sideBackZ;
+  const sideMidZ = (sideBackZ + sideFrontZ) / 2;
   for (const sx of [-1, 1]) {
-    const sideArch = createArchSpandrel(D - 1.4, loggiaH, 3.6, springY, 1.45, mats.limestone);
+    const sideArch = createArchSpandrel(sideSpan, loggiaH, 3.6, springY, 1.45, mats.limestone);
     sideArch.rotation.y = Math.PI / 2;
-    sideArch.position.set(sx * (W / 2 - 0.72), podH, 0);
+    sideArch.position.set(sx * (W / 2 - 0.725), podH, sideMidZ);
     g.add(sideArch);
 
     const sideMold = createArchivolt(3.6, 0.38, 1.66, mats.limestoneTrim);
     sideMold.rotation.y = Math.PI / 2;
-    sideMold.position.set(sx * (W / 2 - 0.72), podH + springY, 0);
+    sideMold.position.set(sx * (W / 2 - 0.725), podH + springY, sideMidZ);
     g.add(sideMold);
   }
 
   // 6. Vaulted ceiling slab + interior ribs
-  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, 0.7, D - 0.4), mats.limestoneDark);
-  ceiling.position.set(0, podH + loggiaH - 0.35, 0);
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(W - 2.9, 0.7, sideSpan), mats.limestoneDark);
+  ceiling.position.set(0, podH + loggiaH - 0.36, sideMidZ);
   g.add(ceiling);
   for (const rx of [-bayW / 2, bayW / 2]) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, D - 1.5), mats.limestoneTrim);
