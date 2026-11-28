@@ -62,8 +62,16 @@ export class RealtimeVoice {
     /** endpoint that mints the client secret (it decides the voice); default: the intro caller */
     sessionUrl?: string;
   }): Promise<void> {
-    const tokenRes = await fetch(opts.sessionUrl ?? '/api/intro/realtime-session', { method: 'POST' });
-    const token = (await tokenRes.json()) as { clientSecret?: string; model?: string; error?: string };
+    const sessionUrl = opts.sessionUrl ?? '/api/intro/realtime-session';
+    const tokenRes = await fetch(sessionUrl, { method: 'POST' });
+    const tokenText = await tokenRes.text();
+    let token: { clientSecret?: string; model?: string; error?: string };
+    try {
+      token = JSON.parse(tokenText) as typeof token;
+    } catch {
+      // a static host answers unknown routes with an HTML page: the server part is not deployed
+      throw new Error(`${sessionUrl} is not served by this deployment (HTTP ${tokenRes.status}, no JSON)`);
+    }
     if (!tokenRes.ok || !token.clientSecret) {
       throw new Error(token.error ?? `Realtime session failed (HTTP ${tokenRes.status})`);
     }

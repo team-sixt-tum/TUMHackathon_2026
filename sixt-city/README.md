@@ -24,6 +24,26 @@ npm run preview
 
 ---
 
+### Deployment (Vercel, project root `sixt-city`)
+
+The server routes live in `sixt-city/api/` (Vercel serverless functions) and the shared code in
+`sixt-city/lib/`. The browser cannot do their work itself: the SIXT MCP server sends no CORS
+headers, and the OpenAI key has to stay on the server.
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/sixt-mcp` | forwards JSON-RPC calls to the SIXT Customer MCP |
+| `POST /api/intro/realtime-session` | short-lived voice session for the intro call (Rico) |
+| `POST /api/cara/realtime-session` | short-lived voice session for the in-game calls (Cara) |
+
+- **Vercel**: create the project with Root Directory `sixt-city`. Vite is detected, `npm run build`
+  produces `dist/`, and `api/` is deployed as functions. Add `OPENAI_KEY` under Settings →
+  Environment Variables and redeploy. Without it the calls fall back to text.
+- **Local**: `npm run dev` or `npm run preview` serves the same routes. The key is read from
+  `sixt-city/.env` (gitignored, a line `OPENAI_KEY=...`) or the environment.
+- **Not on serverless**: the driving-telemetry and protection routes (`/api/telemetry`,
+  `/api/protection`) store files on disk and only run in dev and preview. The game works without them.
+
 ## Maps
 
 | Map | URL | What it is |
