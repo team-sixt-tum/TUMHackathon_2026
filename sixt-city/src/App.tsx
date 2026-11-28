@@ -164,8 +164,8 @@ export const App: React.FC = () => {
   }, [finishSeq]);
   useEffect(() => () => finishTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  // "Book another car": the booked car stays behind, the player starts over in a different
-  // fleet car somewhere else on the map
+  // "Book another car": the booked car stays behind, the player starts over on foot at
+  // a random spot in the SIXT car park
   const handleBookAnother = useCallback(() => {
     setBookingSuccess(null);
     engineRef.current?.bookAnotherCar();

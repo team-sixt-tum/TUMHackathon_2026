@@ -6385,10 +6385,15 @@ body,
 .cara-talk.on { color: var(--fx-accent); }
 .cara-talk.on kbd { border-color: var(--fx-accent); color: var(--fx-accent); }
 
-/* --- subtitles as in the intro call, clear of the minimap and the speedometer */
-.intro-subtitle.cara-subtitle {
-  bottom: 34px;
-  width: min(720px, calc(100vw - 700px));
+/* --- subtitles exactly as in the intro call (.intro-subtitle: same place, size and look).
+   Only on narrow screens they stay centred instead of moving left, where the minimap sits. */
+@media (max-width: 900px) {
+  .intro-subtitle.cara-subtitle {
+    left: 50%;
+    width: calc(100vw - 32px);
+    transform: translateX(-50%);
+    text-align: center;
+  }
 }
 
 @media (max-height: 760px) {

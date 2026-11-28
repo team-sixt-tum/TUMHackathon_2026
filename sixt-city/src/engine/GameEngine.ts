@@ -389,6 +389,7 @@ export class GameEngine {
       introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
+      bookAnotherCar: () => this.bookAnotherCar(),
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
       getLastImpact: () => this.lastImpact,
@@ -1144,71 +1145,52 @@ export class GameEngine {
   }
 
   /**
-   * After the booking finale: the booked car stays behind and the player starts over in a
-   * different fleet car, parked on a road somewhere else on the map.
+   * After the booking finale: the booked car stays behind and the player starts over on foot
+   * at a random spot in the SIXT car park, next to the fleet cars.
    */
   public bookAnotherCar(): void {
-    const booked = this.driveOffCutscene?.getVehicle() ?? this.vehicleManager.getActiveVehicle();
     this.stopDriveOffCutscene(false);
-
-    const usable = this.vehicleManager.vehicles.filter((v) => !v.config.isPolice && !v.damage.isWrecked());
-    const others = usable.filter((v) => v !== booked);
-    const pool = others.length > 0 ? others : usable;
-    const next = pool[Math.floor(Math.random() * pool.length)];
-    if (!next) {
-      this.setPausedForMenu(false);
-      return;
+    if (this.mode === 'vehicle') {
+      this.setRadioWheelOpen(false);
+      this.vehicleManager.exitActiveVehicle();
+      this.upsell?.setVehicle(null);
+      this.mode = 'character';
     }
 
-    const from = booked ? booked.getPosition(new THREE.Vector3()) : this.character.getPosition(new THREE.Vector3());
-    const spot = this.pickFreshRoadSpot(from, next);
-    if (this.mode === 'vehicle') this.vehicleManager.exitActiveVehicle();
-    if (spot) {
-      next.teleportTo(spot.x, next.config.spawnPosition[1] + 0.3, spot.z, spot.yaw);
-      // the camera and the HUD read the interpolated pose: bring it to the new place right away
-      next.updateVisuals(1);
-    }
-    this.enterVehicle(next);
+    const spot = this.pickCarParkSpot();
+    this.character.placeAt(spot.x, spot.z, spot.yaw);
+    this.cameraController.onModeChanged('character', null);
     this.rescueTimer = 0;
     this.fade = false;
-    const pos = next.getPosition(new THREE.Vector3());
-    this.vehicleManager.updateLod(pos);
+    this.vehicleManager.updateLod(this.character.getPosition(new THREE.Vector3()));
     this.setPausedForMenu(false);
-    this.showToast('NEXT BOOKING', `${next.config.displayName} · ${this.gameMap.getLocationName(pos.x, pos.z)}`, 4);
+    this.publishHudSnapshot(true);
+    this.showToast('NEXT BOOKING', `Pick your next SIXT · ${this.gameMap.getLocationName(spot.x, spot.z)}`, 4);
   }
 
-  /** A kerb-side lane position on a random road, well away from `from` and clear of other cars */
-  private pickFreshRoadSpot(from: THREE.Vector3, self: VehicleController): SpawnPose | null {
-    const roads = this.gameMap.getTrafficRoads?.(70) ?? [];
-    if (roads.length === 0) return null;
-    const main = roads.filter((r) => r.c >= 2);
+  /**
+   * A random standing spot in the SIXT car park: on the lane side of a random parking bay,
+   * facing that bay, clear of every car (wherever the fleet stands right now).
+   */
+  private pickCarParkSpot(): SpawnPose {
+    const bays = this.gameMap.vehicleSpawns;
+    if (bays.length === 0) return this.gameMap.playerSpawn;
     const tmp = new THREE.Vector3();
-    const cars = this.vehicleManager.vehicles.filter((v) => v !== self).map((v) => v.getPosition(tmp).clone());
-    for (let attempt = 0; attempt < 400; attempt++) {
-      // the distance demand relaxes if the map turns out to be too small for it
-      const minDist = attempt < 200 ? 260 : attempt < 320 ? 140 : 60;
-      const list = main.length > 0 && attempt < 300 ? main : roads;
-      const road = list[Math.floor(Math.random() * list.length)];
-      const seg = Math.floor(Math.random() * (road.p.length / 2 - 1)) * 2;
-      const ax = road.p[seg];
-      const az = road.p[seg + 1];
-      const dx = road.p[seg + 2] - ax;
-      const dz = road.p[seg + 3] - az;
-      const len = Math.hypot(dx, dz);
-      if (len < 12) continue;
-      const t = 0.3 + Math.random() * 0.4;
-      const fx = dx / len;
-      const fz = dz / len;
-      // right-hand lane in drive direction
-      const side = Math.min(road.w * 0.22, 3);
-      const x = ax + dx * t - fz * side;
-      const z = az + dz * t + fx * side;
-      if (Math.hypot(x - from.x, z - from.z) < minDist) continue;
-      if (!this.gameMap.isOnRoadSurface(x, z) || this.gameMap.isInWater(x, 0, z)) continue;
-      if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 9)) continue;
-      return { x, z, yaw: Math.atan2(fx, fz) };
+    const cars = this.vehicleManager.vehicles.map((v) => v.getPosition(tmp).clone());
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const bay = bays[Math.floor(Math.random() * bays.length)];
+      const fx = Math.sin(bay.yaw);
+      const fz = Math.cos(bay.yaw);
+      // bays hug the kerb on the car's right: the open lane is on its left (fz, -fx)
+      const side = 2.6 + Math.random() * 1.2;
+      const along = (Math.random() - 0.5) * 5;
+      const x = bay.x + fz * side + fx * along;
+      const z = bay.z - fx * side + fz * along;
+      if (this.gameMap.isInWater(x, 0, z)) continue;
+      if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 2.6)) continue;
+      return { x, z, yaw: Math.atan2(bay.x - x, bay.z - z) };
     }
-    return null;
+    return this.gameMap.playerSpawn;
   }
 
   /** Opening cutscene: the engine stays paused while a scripted camera films the seated player */

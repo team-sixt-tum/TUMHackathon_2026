@@ -24,6 +24,8 @@ import {
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
 import { buildChunkedInstances } from './chunkedInstances';
+import { buildEdgeBuildings, EdgeApron, EdgePlaza } from './edgeBuildings';
+import { buildEdgePlazaProps } from './edgePlazas';
 import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
 import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
@@ -144,6 +146,9 @@ export class MunichMap implements GameMap {
 
   private readonly map: MunichData;
   private readonly buildings: RepairedBuilding[];
+  private readonly edgeAprons: EdgeApron[];
+  private readonly edgePlazas: EdgePlaza[];
+  private readonly edgeBuildingBoxes: Box[];
   private readonly physics: PhysicsWorld;
   private readonly view: Box;
   private junctions = new Map<string, Junction>();
@@ -222,6 +227,11 @@ export class MunichMap implements GameMap {
     this.map = cropToView(map, this.view);
     this.map.roads = normalizeMunichRoads(this.map.roads, this.map.green);
     this.buildings = repairBuildings(this.map.buildings);
+    const edge = buildEdgeBuildings(this.buildings, this.map.roads, PLAY, REPLACED_BUILDING_IDS);
+    this.buildings.push(...edge.buildings);
+    this.edgeAprons = edge.aprons;
+    this.edgePlazas = edge.plazas;
+    this.edgeBuildingBoxes = edge.boxes;
     this.physics = physics;
     this.vehicleCount = vehicleCount;
     this.attribution = map.meta.attribution || '© OpenStreetMap contributors (ODbL)';
@@ -266,6 +276,14 @@ export class MunichMap implements GameMap {
       }
     }
     for (const lm of bespoke.landmarks) this.landmarks.push(lm);
+    // Keep turnaround rondells & curved road-end promenades free of random street lamps / trees
+    for (const p of this.edgePlazas) {
+      if (p.rondell) {
+        this.landmarkKeepClear.push({ x: p.rondell.x, z: p.rondell.z, r: p.rondell.radius + 9.5 });
+      }
+      this.landmarkKeepClear.push({ x: p.x, z: p.z, r: Math.max(8, p.spanWidth * 0.55) });
+    }
+    this.group.add(buildEdgePlazaProps(this.edgePlazas, this.physics, this.palmWind));
     this.group.add(
       buildStreetFurniture({
         roads: this.map.roads,
@@ -430,12 +448,46 @@ export class MunichMap implements GameMap {
         if (r.c === cls) asph.ribbon(r.p, r.w, cAsphalt);
       }
     }
+    // Smooth circular asphalt turnaround bays for grand boulevard rondell plazas
+    for (const p of this.edgePlazas) {
+      if (p.asphaltFlare) asph.poly(p.asphaltFlare, undefined, cAsphalt);
+    }
     this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.68, metalness: 0.05 }), 5, 0.012));
+
+    // 5b – curved sunlit stone promenades & granite curbs smoothly closing road ends into plazas
+    if (this.edgeAprons.length || this.edgePlazas.length) {
+      const aprons = new Flat(6);
+      for (const a of this.edgeAprons) {
+        aprons.poly(a.slab, undefined, cSlab);
+        aprons.poly(a.kerb, undefined, cKerb);
+      }
+      for (const p of this.edgePlazas) {
+        aprons.poly(p.promenadeSlab, undefined, cSlab);
+        aprons.poly(p.promenadeKerb, undefined, cKerb);
+      }
+      this.group.add(aprons.mesh(stdMat(paveTex, { roughness: 0.88 }), 6, 0.016));
+    }
 
     // Junction graph (used for spacing street lamps cleanly away from intersections)
     this.junctions = findJunctions(map.roads);
+    // Clip straight road markings cleanly before turnaround rondells, curved promenades & border buildings
+    const excludeMarkings = (x: number, z: number): boolean => {
+      if (inBox(x, z, PLAY, -30)) return false;
+      for (let i = 0; i < this.edgePlazas.length; i++) {
+        if (inBox(x, z, this.edgePlazas[i].excludeBox, 0.8)) return true;
+      }
+      for (let i = 0; i < this.edgeAprons.length; i++) {
+        if (inBox(x, z, this.edgeAprons[i].box, 0.6)) return true;
+      }
+      for (let i = 0; i < this.edgeBuildingBoxes.length; i++) {
+        if (inBox(x, z, this.edgeBuildingBoxes[i], 0.5)) return true;
+      }
+      return false;
+    };
     // the fleet parks in the kerb lanes around the SIXT station: no lane arrows there
-    this.group.add(buildMarkings(drawn, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }));
+    this.group.add(
+      buildMarkings(drawn, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }, excludeMarkings)
+    );
 
     // drivable road lookup grid (street names, rescue spots)
     map.roads.forEach((r, idx) => {
@@ -472,7 +524,7 @@ export class MunichMap implements GameMap {
       colIdx.push(b, b + 1, b + 2, b, b + 2, b + 3);
     };
 
-    const collideBox = expandBox(PLAY, 25);
+    const collideBox = expandBox(PLAY, 32);
     for (const b of this.buildings) {
       // time slicing: hand control back to the browser every ~12 ms
       if (++index % 64 === 0 && performance.now() - sliceStart > 12) {
@@ -1058,6 +1110,11 @@ export class MunichMap implements GameMap {
       for (const zc of this.landmarkKeepClear) {
         if (Math.hypot(x - zc.x, z - zc.z) < zc.r) return false;
       }
+      if (!inBox(x, z, PLAY, -10)) {
+        for (let i = 0; i < this.edgeBuildingBoxes.length; i++) {
+          if (inBox(x, z, this.edgeBuildingBoxes[i], 1.8)) return false;
+        }
+      }
       return true;
     };
 
@@ -1183,12 +1240,17 @@ export class MunichMap implements GameMap {
         this.physics.addStaticBox(x0 + (ix + 0.5) * tile, -0.5, z0 + (iz + 0.5) * tile, tile / 2, 0.5, tile / 2, 0.95, 0.02);
       }
     }
+    // Invisible safety fallback walls tucked behind the recessed perimeter Palais line so cars
+    // always physically collide with visible bollards/facades while never escaping out of bounds.
+    const fallback = expandBox(PLAY, 11.5);
+    const fhx = (fallback.maxX - fallback.minX) / 2;
+    const fhz = (fallback.maxZ - fallback.minZ) / 2;
     const h = 12;
     const t = 1;
-    this.physics.addStaticBox(PLAY.maxX + t, h / 2 - 1, cz, t, h, hz + 4, 0.2, 0.1);
-    this.physics.addStaticBox(PLAY.minX - t, h / 2 - 1, cz, t, h, hz + 4, 0.2, 0.1);
-    this.physics.addStaticBox(cx, h / 2 - 1, PLAY.maxZ + t, hx + 4, h, t, 0.2, 0.1);
-    this.physics.addStaticBox(cx, h / 2 - 1, PLAY.minZ - t, hx + 4, h, t, 0.2, 0.1);
+    this.physics.addStaticBox(fallback.maxX + t, h / 2 - 1, cz, t, h, fhz + 4, 0.2, 0.1);
+    this.physics.addStaticBox(fallback.minX - t, h / 2 - 1, cz, t, h, fhz + 4, 0.2, 0.1);
+    this.physics.addStaticBox(cx, h / 2 - 1, fallback.maxZ + t, fhx + 4, h, t, 0.2, 0.1);
+    this.physics.addStaticBox(cx, h / 2 - 1, fallback.minZ - t, fhx + 4, h, t, 0.2, 0.1);
   }
 
   /* ================================================================ minimap */
@@ -1233,6 +1295,23 @@ export class MunichMap implements GameMap {
     for (const r of this.map.roads) if (r.c === 4) line(r.p, 1, '#3b3e52');
     for (const r of this.map.roads) if (r.c === 3) line(r.p, Math.max(2, r.w * k), '#555b70');
     for (const r of this.map.roads) if (r.c <= 2) line(r.p, Math.max(2.2, r.w * k), r.c === 2 ? '#d4d9e8' : '#8e96ad');
+    // Draw curved turnaround rondells & forecourt plazas onto the minimap radar
+    for (const p of this.edgePlazas) {
+      if (p.asphaltFlare) poly(p.asphaltFlare, undefined, '#d4d9e8');
+      poly(p.promenadeSlab, undefined, '#3a3f54');
+      if (p.rondell) {
+        ctx.beginPath();
+        ctx.arc(X(p.rondell.x), Z(p.rondell.z), p.rondell.radius * k, 0, Math.PI * 2);
+        ctx.fillStyle = '#236647';
+        ctx.fill();
+        if (p.rondell.hasFountain) {
+          ctx.beginPath();
+          ctx.arc(X(p.rondell.x), Z(p.rondell.z), Math.max(1.5, p.rondell.radius * 0.5 * k), 0, Math.PI * 2);
+          ctx.fillStyle = '#1dbcd0';
+          ctx.fill();
+        }
+      }
+    }
     for (const b of this.buildings) if (!b.p && b.k !== 'roof') poly(b.o, b.hs, '#12131c');
     // outside the playable Altstadt: dimmed
     ctx.fillStyle = 'rgba(14, 10, 24, 0.62)';
