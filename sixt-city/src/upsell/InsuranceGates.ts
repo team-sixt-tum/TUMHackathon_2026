@@ -4,7 +4,7 @@ import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
 const SPACING = 5.3;
 const PANEL_W = 4.7;
-const PANEL_H = 6.7;
+const PANEL_H = 5.7;
 /** height of the card centre above the middle of the screen (metres at card distance) */
 const PANEL_Y = -0.85;
 const FADE_IN = 0.8;
@@ -51,23 +51,52 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number, px: numb
   return size;
 }
 
-const ORANGE = '#ff5f00';
-const ORANGE_SOFT = '#ff9a4d';
-const GREEN = '#6df0a2';
-const RED = '#ff6b62';
+const ORANGE = '#ff6a1f';
+const GREEN = '#7be3a6';
+const RED = '#ff7a6e';
+const GREY = 'rgba(255,255,255,0.62)';
 
-/** Text with a soft dark edge so it stays readable over a bright street */
-function text(ctx: CanvasRenderingContext2D, t: string, x: number, y: number, color: string): void {
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.65)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 2;
-  ctx.fillStyle = color;
-  ctx.fillText(t, x, y);
-  ctx.restore();
+function spaced(ctx: CanvasRenderingContext2D, px: number): void {
+  (ctx as unknown as { letterSpacing: string }).letterSpacing = `${px}px`;
 }
 
-/** One package, drawn like the rest of the game's HUD: dark glass, an orange edge, Anton numbers */
+/** The game's level-card glass: dark, soft corners, a hairline edge */
+function glass(ctx: CanvasRenderingContext2D, W: number, H: number, r: number): void {
+  ctx.fillStyle = 'rgba(13,16,15,0.88)';
+  roundRect(ctx, 6, 6, W - 12, H - 12, r);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  roundRect(ctx, 6, 6, W - 12, H - 12, r);
+  ctx.stroke();
+}
+
+/** Orange dot + letter-spaced label (the "LEVEL 2" line of the level card) */
+function eyebrow(ctx: CanvasRenderingContext2D, label: string, x: number, y: number, color: string): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x + 9, y - 11, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = `600 38px ${BODY}`;
+  spaced(ctx, 6);
+  ctx.fillStyle = color;
+  ctx.fillText(label, x + 34, y);
+  spaced(ctx, 0);
+}
+
+/** Tier as progress pills, like the level card's */
+function pills(ctx: CanvasRenderingContext2D, filled: number, total: number, right: number, y: number, color: string): void {
+  const w = 52;
+  const gap = 12;
+  for (let i = 0; i < total; i++) {
+    const x = right - (total - i) * w - (total - 1 - i) * gap;
+    ctx.fillStyle = i < filled ? color : 'rgba(255,255,255,0.2)';
+    roundRect(ctx, x, y, w, 12, 6);
+    ctx.fill();
+  }
+}
+
+/** One package: little text, lots of room. Same look as the level card */
 function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateRequest): HTMLCanvasElement {
   void index;
   const W = 768;
@@ -77,125 +106,72 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const best = opt.badge === 'best';
-  const edge = best ? ORANGE : opt.selectable ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.22)';
-  const dim = opt.selectable ? 1 : 0.55;
+  const current = opt.badge === 'current';
+  glass(ctx, W, H, 30);
 
-  // dark glass you can see the street through
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, 'rgba(10,12,18,0.88)');
-  bg.addColorStop(1, 'rgba(10,12,18,0.8)');
-  ctx.fillStyle = bg;
-  roundRect(ctx, 10, 10, W - 20, H - 20, 22);
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  roundRect(ctx, 10, 10, W - 20, H - 20, 22);
-  ctx.stroke();
-  // the orange edge on top, like the level card
-  ctx.save();
-  roundRect(ctx, 10, 10, W - 20, H - 20, 22);
-  ctx.clip();
-  ctx.fillStyle = best ? ORANGE : opt.selectable ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.25)';
-  ctx.fillRect(10, 10, W - 20, 12);
-  ctx.restore();
-  void edge;
-
-  const pad = 52;
+  const pad = 64;
   const inner = W - pad * 2;
   ctx.textBaseline = 'alphabetic';
 
-  // tier: three bars like the level progress
-  for (let st = 0; st < 3; st++) {
-    ctx.fillStyle = st < opt.tier ? (best ? ORANGE : '#ffffff') : 'rgba(255,255,255,0.22)';
-    roundRect(ctx, pad + st * 62, 62, 52, 12, 6);
-    ctx.fill();
-  }
-  const badge = best ? 'BEST FIT' : opt.badge === 'current' ? 'CURRENT' : opt.badge === 'included' ? 'INCLUDED' : '';
-  if (badge) {
-    ctx.font = `600 34px ${BODY}`;
-    const bw = ctx.measureText(badge).width + 36;
-    ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.14)';
-    roundRect(ctx, W - pad - bw, 44, bw, 54, 8);
-    ctx.fill();
-    text(ctx, badge, W - pad - bw + 18, 84, best ? '#10131a' : '#ffffff');
-  }
+  // eyebrow + tier pills
+  const tag = best ? 'BEST FIT' : current ? 'YOUR CURRENT' : 'PROTECTION';
+  eyebrow(ctx, tag, pad, 98, best ? ORANGE : current ? GREEN : 'rgba(255,255,255,0.7)');
+  if (opt.tier > 0) pills(ctx, opt.tier, 3, W - pad, 80, best ? ORANGE : 'rgba(255,255,255,0.85)');
 
   // name + price
-  fit(ctx, opt.title.toUpperCase(), inner, 96, DISPLAY);
-  text(ctx, opt.title.toUpperCase(), pad, 206, `rgba(255,255,255,${0.7 + 0.3 * dim})`);
-  fit(ctx, opt.price, inner, 56, BODY, '600');
-  text(ctx, opt.price, pad, 270, best ? ORANGE_SOFT : 'rgba(255,255,255,0.75)');
+  const name = opt.title.toUpperCase();
+  fit(ctx, name, inner, 100, DISPLAY);
+  text(ctx, name, pad, 212, '#f3f5f2');
+  fit(ctx, opt.price, inner, 50, BODY, '500');
+  spaced(ctx, 3);
+  text(ctx, opt.price.toUpperCase(), pad, 276, GREY);
+  spaced(ctx, 0);
 
-  // what a crash costs with this package
+  // the one number that matters
   const zero = opt.yourCost === 0;
-  ctx.fillStyle = 'rgba(255,255,255,0.1)';
-  ctx.fillRect(pad, 306, inner, 3);
-  ctx.font = `600 36px ${BODY}`;
-  text(ctx, req.hasRealDamage ? 'YOU WOULD PAY FOR THIS DRIVE' : 'YOU WOULD PAY FOR A CRASH', pad, 362, 'rgba(255,255,255,0.7)');
+  ctx.font = `500 38px ${BODY}`;
+  spaced(ctx, 5);
+  text(ctx, req.hasRealDamage ? 'YOU WOULD PAY' : 'A CRASH COSTS YOU', pad, 394, GREY);
+  spaced(ctx, 0);
   const val = euro(opt.yourCost);
-  fit(ctx, val, inner, 200, DISPLAY);
-  text(ctx, val, pad, 540, zero ? GREEN : '#ffffff');
-  if (req.currentCostEur !== opt.yourCost) {
-    ctx.font = `600 40px ${BODY}`;
-    const was = `TODAY ${euro(req.currentCostEur)}`;
-    text(ctx, was, pad, 596, 'rgba(255,255,255,0.55)');
-    const ww = ctx.measureText(was).width;
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(pad, 584, ww, 3);
-  }
+  fit(ctx, val, inner, 190, DISPLAY);
+  text(ctx, val, pad, 556, zero ? GREEN : '#f3f5f2');
   if (opt.savings > 0) {
-    const t = `SAVE ${euro(opt.savings)}`;
-    ctx.font = `700 40px ${BODY}`;
-    const tw = ctx.measureText(t).width + 40;
-    ctx.fillStyle = 'rgba(109,240,162,0.16)';
-    roundRect(ctx, pad, 624, tw, 62, 8);
-    ctx.fill();
-    ctx.strokeStyle = GREEN;
-    ctx.lineWidth = 3;
-    roundRect(ctx, pad, 624, tw, 62, 8);
-    ctx.stroke();
-    text(ctx, t, pad + 20, 668, GREEN);
+    ctx.font = `600 44px ${BODY}`;
+    spaced(ctx, 2);
+    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 616, GREEN);
+    spaced(ctx, 0);
   }
 
-  // what is covered
-  let fy = 752;
-  for (const f of opt.features.filter(Boolean).slice(0, 3)) {
-    ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.8)';
-    ctx.fillRect(pad, fy - 22, 14, 14);
+  // at most two useful points
+  let fy = 704;
+  for (const f of opt.features.filter(Boolean).slice(0, 2)) {
+    ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.arc(pad + 7, fy - 11, 7, 0, Math.PI * 2);
+    ctx.fill();
     let t = f;
-    let size = fit(ctx, t, inner - 40, 36, BODY, '500');
-    while (size <= 26 && ctx.measureText(t).width > inner - 40 && t.length > 6) {
+    let size = fit(ctx, t, inner - 36, 38, BODY, '500');
+    while (size <= 26 && ctx.measureText(t).width > inner - 36 && t.length > 6) {
       t = t.slice(0, -2);
-      if (ctx.measureText(`${t}…`).width <= inner - 40) {
+      if (ctx.measureText(`${t}…`).width <= inner - 36) {
         t = `${t}…`;
         break;
       }
     }
-    text(ctx, t, pad + 36, fy, 'rgba(255,255,255,0.92)');
-    fy += 52;
+    text(ctx, t, pad + 30, fy, 'rgba(255,255,255,0.86)');
+    fy += 50;
   }
 
-  // action
-  const by = H - 150;
-  if (opt.selectable) {
-    ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.92)';
-    roundRect(ctx, pad, by, inner, 96, 12);
-    ctx.fill();
-  } else {
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.lineWidth = 3;
-    roundRect(ctx, pad, by, inner, 96, 12);
-    ctx.stroke();
-  }
-  const label = opt.selectable ? opt.action : 'YOUR PROTECTION NOW';
-  fit(ctx, label, inner - 30, 50, BODY, '700');
-  const lw = ctx.measureText(label).width;
-  ctx.fillStyle = opt.selectable ? '#10131a' : 'rgba(255,255,255,0.6)';
-  ctx.fillText(label, (W - lw) / 2, by + 66);
+  // what Enter does
+  ctx.font = `600 40px ${BODY}`;
+  spaced(ctx, 5);
+  text(ctx, opt.action, pad, H - 70, best ? ORANGE : 'rgba(255,255,255,0.78)');
+  spaced(ctx, 0);
   return canvas;
 }
 
-/** The numbers of this drive on one bar above the cards */
+/** The numbers of this drive: the same glass, three things at most */
 function drawStats(req: InsuranceGateRequest, widthRatio: number): HTMLCanvasElement {
   const W = 1920;
   const H = Math.round(W / widthRatio);
@@ -203,35 +179,33 @@ function drawStats(req: InsuranceGateRequest, widthRatio: number): HTMLCanvasEle
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = 'rgba(10,12,18,0.82)';
-  roundRect(ctx, 6, 6, W - 12, H - 12, 18);
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  roundRect(ctx, 6, 6, W - 12, H - 12, 18);
-  ctx.stroke();
-  ctx.save();
-  roundRect(ctx, 6, 6, W - 12, H - 12, 18);
-  ctx.clip();
-  ctx.fillStyle = ORANGE;
-  ctx.fillRect(6, 6, W - 12, 10);
-  ctx.restore();
+  glass(ctx, W, H, 28);
 
   const stats = req.stats && req.stats.length ? req.stats : [];
   const n = Math.max(1, stats.length);
-  const cell = (W - 80) / n;
+  const pad = 64;
+  const cell = (W - pad * 2) / n;
   stats.forEach((st, i) => {
-    const x = 40 + i * cell;
-    if (i > 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      ctx.fillRect(x - 12, 44, 3, H - 80);
-    }
-    ctx.font = `600 34px ${BODY}`;
-    text(ctx, st.label, x + 10, 72, 'rgba(255,255,255,0.65)');
-    fit(ctx, st.value, cell - 40, 84, DISPLAY);
-    text(ctx, st.value, x + 10, H - 40, st.tone === 'warn' ? RED : st.tone === 'good' ? GREEN : '#ffffff');
+    const x = pad + i * cell;
+    ctx.font = `500 32px ${BODY}`;
+    spaced(ctx, 5);
+    text(ctx, st.label, x, H * 0.38, GREY);
+    spaced(ctx, 0);
+    fit(ctx, st.value, cell - 60, 92, DISPLAY);
+    text(ctx, st.value, x, H * 0.82, st.tone === 'warn' ? RED : st.tone === 'good' ? GREEN : '#f3f5f2');
   });
   return canvas;
+}
+
+/** Text with a soft dark edge so it stays readable over a bright street */
+function text(ctx: CanvasRenderingContext2D, t: string, x: number, y: number, color: string): void {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = color;
+  ctx.fillText(t, x, y);
+  ctx.restore();
 }
 
 function glowTexture(): THREE.CanvasTexture {
@@ -276,15 +250,13 @@ function confirmTexture(): THREE.CanvasTexture {
   c.width = 512;
   c.height = 96;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = 'rgba(10,12,18,0.78)';
-  roundRect(ctx, 4, 4, 504, 88, 14);
-  ctx.fill();
+  glass(ctx, 512, 96, 30);
+  ctx.font = `600 38px ${BODY}`;
+  spaced(ctx, 6);
   ctx.fillStyle = ORANGE;
-  ctx.fillRect(4, 4, 504, 8);
-  ctx.font = `700 44px ${BODY}`;
-  ctx.fillStyle = '#ffffff';
-  const t = 'ENTER  ·  CONFIRM';
-  ctx.fillText(t, (512 - ctx.measureText(t).width) / 2, 66);
+  const t = 'ENTER · CONFIRM';
+  ctx.fillText(t, (512 - ctx.measureText(t).width) / 2, 64);
+  spaced(ctx, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -327,7 +299,7 @@ export class InsuranceGates {
     });
     // the numbers of this drive on a bar above the cards
     const barW = (n - 1) * SPACING + PANEL_W;
-    const barH = 1.9;
+    const barH = 1.6;
     const barTex = new THREE.CanvasTexture(drawStats(request, barW / barH));
     barTex.colorSpace = THREE.SRGBColorSpace;
     barTex.anisotropy = 8;
@@ -492,7 +464,7 @@ export class InsuranceGates {
       // the highlighted card steps towards the car so it is drawn over its neighbours
       gate.group.position.z = gate.baseZ + 1.0 * gate.hot;
       gate.group.rotation.y = gate.baseYaw * (1 - 0.85 * gate.hot);
-      gate.panelMat.opacity = alpha * (0.82 + 0.18 * gate.hot);
+      gate.panelMat.opacity = alpha * (0.9 + 0.1 * gate.hot);
       gate.glowMat.opacity = alpha * (0.12 + 0.55 * gate.hot);
       gate.confirmMat.opacity = alpha * gate.hot * (this.time > READ_TIME ? 1 : 0);
     });

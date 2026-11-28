@@ -115,8 +115,8 @@ export async function buildInsuranceGateRequest(
       price: '€0/day',
       yourCost: costFor(undefined, 0),
       savings: Math.max(0, currentCostEur - costFor(undefined, 0)),
-      selectable: heldTier > 0,
-      action: 'REMOVE PROTECTION',
+      selectable: true,
+      action: heldTier > 0 ? 'REMOVE PROTECTION' : 'NO PROTECTION',
       badge: heldTier === 0 ? 'current' : null,
       features: ['You pay the full damage yourself'],
       deductible: '',
@@ -131,8 +131,8 @@ export async function buildInsuranceGateRequest(
         price: shortPrice(pkg),
         yourCost,
         savings: Math.max(0, currentCostEur - yourCost),
-        selectable: tier !== heldTier,
-        action: tier > heldTier ? upgradeLabel : 'SWITCH TO THIS',
+        selectable: true,
+        action: tier > heldTier ? upgradeLabel : tier === heldTier ? 'KEEP' : 'SWITCH TO THIS',
         badge: tier === heldTier ? 'current' : tier > heldTier && pkg.key === recommendedKey ? 'best' : null,
         features: pkg.features ?? [],
         deductible: pkg.deductibleText ?? '',
@@ -152,9 +152,6 @@ export async function buildInsuranceGateRequest(
     value: eur(compareDamageEur),
     tone: hasRealDamage ? 'warn' : 'plain',
   });
-  if (metrics && metrics.distanceKm > 0.05) stats.push({ label: 'DRIVEN', value: `${metrics.distanceKm.toFixed(1)} km`, tone: 'plain' });
-  if (metrics && metrics.topSpeedKmh > 1) stats.push({ label: 'TOP SPEED', value: `${Math.round(metrics.topSpeedKmh)} km/h`, tone: 'plain' });
-  if (drivingStyle?.styleLabel) stats.push({ label: 'DRIVING STYLE', value: drivingStyle.styleLabel.toUpperCase(), tone: 'plain' });
   stats.push({ label: 'YOU PAY TODAY', value: eur(currentCostEur), tone: currentCostEur > 0 ? 'warn' : 'good' });
 
   return {
