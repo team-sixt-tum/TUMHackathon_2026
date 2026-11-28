@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { shareSkeletons } from '../engine/shareSkeletons';
 import { fitCharacterToHeight, loadSharedGltf } from '../engine/gltfLoader';
 
 export const OFFICER_MODELS = ['/models/police/officer-m.glb', '/models/police/officer-f.glb'] as const;
@@ -159,6 +160,8 @@ export class OfficerFactory {
     if (this.templates.length === 0) return null;
     const t = this.templates[kind % this.templates.length];
     const clone = SkeletonUtils.clone(t.model) as THREE.Group;
+    // one bone update / upload per officer instead of one per body part
+    shareSkeletons(clone);
     const root = new THREE.Group();
     root.add(clone);
     const bones = new Map<string, THREE.Bone>();

@@ -39,7 +39,16 @@ export class PhysicsWorld {
     if (this.disposed) return;
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = this.fixedTimestep;
+    this.staticBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   }
+
+  /**
+   * Every static collider hangs off this one fixed body (at the origin, so collider poses stay
+   * world poses). Rapier never pairs colliders of the same body: without it, each of the ~4000
+   * parentless posts/tiles formed fixed-vs-fixed pairs (post vs ground tile, post vs the
+   * city-wide building trimesh) that the narrow phase walked on every step (~2.5 ms/step).
+   */
+  public staticBody!: RAPIER.RigidBody;
 
   public addStaticBox(
     cx: number,
@@ -67,7 +76,7 @@ export class PhysicsWorld {
       const half = rotationY * 0.5;
       desc.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
     }
-    return this.world.createCollider(desc);
+    return this.createStatic(desc, cx, cz, Math.hypot(hx, hz));
   }
 
   public addStaticCylinder(
@@ -88,7 +97,116 @@ export class PhysicsWorld {
           COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PLAYER | COLLISION_GROUP_PROP
         )
       );
-    return this.world.createCollider(desc);
+    return this.createStatic(desc, cx, cz, radius);
+  }
+
+  /* ------------------------------------------------------------------ static collider streaming */
+
+  /**
+   * Rapier's per-step cost grows with every collider in the broad phase and the scene-query tree
+   * (~0.6 us per lamp post, ~4 ms per step for the ~3600 posts, bollards and trees of the city),
+   * even while none of them is touched. Small static colliders are therefore only enabled within
+   * STREAM_RADIUS of something that can touch or ray-cast them: every dynamic body (driven or
+   * parked car, props) and the walking character. Police patrols are kinematic and never interact
+   * with fixed geometry, so they do not count. Big shapes (ground tiles, walls, the building
+   * trimesh, fountains) stay enabled all the time.
+   */
+  private static readonly STREAM_CELL = 32;
+  private static readonly STREAM_RADIUS = 48;
+  private static readonly STREAM_KEEP = 64; // hysteresis: disable only beyond this distance
+  private static readonly STREAM_MAX_EXTENT = 6;
+  /** debug switch for A/B measurements: false keeps every static collider enabled */
+  public streamStatics = true;
+  private readonly streamCells = new Map<number, RAPIER.Collider[]>();
+  private readonly activeCells = new Set<number>();
+  private streamSignature = '';
+  private readonly streamPoints: number[] = [];
+
+  private static cellKey(ix: number, iz: number): number {
+    return (ix + 4096) * 8192 + (iz + 4096);
+  }
+
+  private createStatic(desc: RAPIER.ColliderDesc, cx: number, cz: number, extent: number): RAPIER.Collider {
+    if (extent > PhysicsWorld.STREAM_MAX_EXTENT) return this.world.createCollider(desc, this.staticBody);
+    const C = PhysicsWorld.STREAM_CELL;
+    const key = PhysicsWorld.cellKey(Math.floor(cx / C), Math.floor(cz / C));
+    if (this.streamStatics && !this.activeCells.has(key)) desc.setEnabled(false);
+    const collider = this.world.createCollider(desc, this.staticBody);
+    let list = this.streamCells.get(key);
+    if (!list) this.streamCells.set(key, (list = []));
+    list.push(collider);
+    return collider;
+  }
+
+  /**
+   * Enable the static colliders around every body that can touch them. Cheap unless one of those
+   * bodies entered a new cell. Returns true if the enabled set changed (the scene-query tree is
+   * rebuilt right away so ray casts and the character controller see the new colliders).
+   */
+  public updateStreaming(): boolean {
+    const C = PhysicsWorld.STREAM_CELL;
+    const pts = this.streamPoints;
+    pts.length = 0;
+    let sig = '';
+    this.world.bodies.forEach((b) => {
+      if (!(b.isDynamic() || (b.isKinematic() && this.restIgnore.has(b.handle)))) return;
+      const t = b.translation();
+      pts.push(t.x, t.z);
+      sig += `${Math.floor(t.x / 16)},${Math.floor(t.z / 16)};`;
+    });
+    if (!this.streamStatics) sig = 'all';
+    if (sig === this.streamSignature) return false;
+    this.streamSignature = sig;
+
+    const want = new Set<number>();
+    const keep = new Set<number>();
+    if (!this.streamStatics) {
+      for (const key of this.streamCells.keys()) want.add(key);
+    } else {
+      const R = PhysicsWorld.STREAM_RADIUS + PhysicsWorld.STREAM_MAX_EXTENT;
+      const K = PhysicsWorld.STREAM_KEEP + PhysicsWorld.STREAM_MAX_EXTENT;
+      for (let i = 0; i < pts.length; i += 2) {
+        const x = pts[i];
+        const z = pts[i + 1];
+        for (let ix = Math.floor((x - K) / C); ix <= Math.floor((x + K) / C); ix++) {
+          for (let iz = Math.floor((z - K) / C); iz <= Math.floor((z + K) / C); iz++) {
+            const key = PhysicsWorld.cellKey(ix, iz);
+            if (!this.streamCells.has(key)) continue;
+            keep.add(key);
+            // distance from the point to the cell rectangle
+            const dx = Math.max(ix * C - x, 0, x - (ix + 1) * C);
+            const dz = Math.max(iz * C - z, 0, z - (iz + 1) * C);
+            if (dx * dx + dz * dz <= R * R) want.add(key);
+          }
+        }
+      }
+    }
+    let changed = false;
+    for (const key of this.activeCells) {
+      if (keep.has(key) || want.has(key)) continue;
+      for (const c of this.streamCells.get(key)!) c.setEnabled(false);
+      this.activeCells.delete(key);
+      changed = true;
+    }
+    for (const key of want) {
+      if (this.activeCells.has(key)) continue;
+      for (const c of this.streamCells.get(key)!) c.setEnabled(true);
+      this.activeCells.add(key);
+      changed = true;
+    }
+    if (changed) this.world.queryPipeline.update(this.world.colliders);
+    return changed;
+  }
+
+  /** debug: streamed static colliders currently enabled / registered */
+  public getStreamStats(): { enabled: number; streamed: number; cells: number } {
+    let enabled = 0;
+    let streamed = 0;
+    for (const [key, list] of this.streamCells) {
+      streamed += list.length;
+      if (this.activeCells.has(key)) enabled += list.length;
+    }
+    return { enabled, streamed, cells: this.activeCells.size };
   }
 
   public addStaticTrimesh(vertices: Float32Array, indices: Uint32Array, friction = 0.9): RAPIER.Collider {
@@ -101,7 +219,7 @@ export class PhysicsWorld {
           COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PLAYER | COLLISION_GROUP_PROP
         )
       );
-    return this.world.createCollider(desc);
+    return this.world.createCollider(desc, this.staticBody);
   }
 
   public registerDynamicProp(body: RAPIER.RigidBody, mesh: THREE.Object3D): void {
@@ -138,9 +256,16 @@ export class PhysicsWorld {
    */
   /** skip the world step while everything sleeps (debug switch for A/B measurements) */
   public restSkip = true;
+  /** kinematic bodies that never push anything (the player character): they may move during a skip */
+  private readonly restIgnore = new Set<number>();
+
+  public ignoreForRest(body: RAPIER.RigidBody): void {
+    this.restIgnore.add(body.handle);
+  }
 
   public step(): void {
-    if (this.restSkip && this.isAtRest()) {
+    const streamed = this.updateStreaming();
+    if (this.restSkip && !streamed && this.isAtRest()) {
       this.moveKinematicBodies();
       this.skippedSteps++;
       return;
@@ -168,10 +293,23 @@ export class PhysicsWorld {
     }
   }
 
+  /**
+   * Nothing to simulate: every dynamic body sleeps and no kinematic body that can push things
+   * (e.g. an AI police car) is moving. Only the player character may walk around meanwhile.
+   */
   private isAtRest(): boolean {
     let rest = true;
     this.world.bodies.forEach((b) => {
-      if (rest && b.isDynamic() && !b.isSleeping()) rest = false;
+      if (!rest) return;
+      if (b.isDynamic()) {
+        if (!b.isSleeping()) rest = false;
+      } else if (b.isKinematic() && !this.restIgnore.has(b.handle)) {
+        const n = b.nextTranslation();
+        const t = b.translation();
+        const nr = b.nextRotation();
+        const r = b.rotation();
+        if (n.x !== t.x || n.y !== t.y || n.z !== t.z || nr.x !== r.x || nr.y !== r.y || nr.z !== r.z || nr.w !== r.w) rest = false;
+      }
     });
     return rest;
   }

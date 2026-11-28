@@ -52,6 +52,12 @@ export function policeSettings(): { count: number; seed: number } {
   };
 }
 
+/** Patrol cars placed for `count` officers (pairs drive a car up to MAX_PATROL_CARS) */
+export function patrolCarCount(count: number): number {
+  const pairs = Math.floor(count / 2);
+  return Math.min(MAX_PATROL_CARS, pairs === 0 ? 0 : Math.max(1, Math.round(pairs * PATROL_CAR_SHARE)));
+}
+
 /** Small deterministic PRNG (mulberry32) */
 export function makeRng(seed: number): () => number {
   let a = seed >>> 0;

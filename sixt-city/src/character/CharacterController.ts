@@ -107,6 +107,8 @@ export class CharacterController {
     const sp = { x: 0, y: 1.05, z: 0 };
     const rbDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(sp.x, sp.y, sp.z);
     this.body = physics.world.createRigidBody(rbDesc);
+    // the character never pushes cars (solver groups): the physics step may be skipped while it walks
+    physics.ignoreForRest(this.body);
 
     const colDesc = RAPIER.ColliderDesc.capsule(0.52, 0.32)
       .setCollisionGroups(

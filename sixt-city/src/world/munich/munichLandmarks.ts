@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { canvasTexture, Ring } from './geometry';
+import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 
 export interface MunichLandmarksResult {
   group: THREE.Group;
@@ -3456,6 +3457,15 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
     { x: -279.32, z: -113.32, r: 14 },
     { x: -193.0, z: -213.0, r: 12 }, // keep Café Tambosi terrace clear
   ];
+
+  // static architecture: one mesh per material and landmark instead of thousands of primitives
+  // (same geometry and look; the animated fountain water stays separate)
+  const animated = new Set<THREE.Object3D>();
+  for (const a of [...anim.plumes, ...anim.veils, ...anim.rings]) animated.add(a.mesh);
+  // (fountain particles are THREE.Points: the baker only merges meshes)
+  // ?nobake keeps the original primitives (A/B comparisons)
+  const noBake = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nobake');
+  if (!noBake) for (const lm of group.children) ParkedCarBatch.bakeStatic(lm, animated);
 
   return { group, update, landmarks, keepClearZones };
 }

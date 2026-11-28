@@ -6,6 +6,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createSunFlare, GTA_LIGHTING, GTA_SKY_FRAGMENT_SHADER, GTA_SUN_DIRECTION, GtaGradeShader } from './gtaLook';
 import { GRAPHICS_PRESETS } from '../config/graphicsPresets';
+import { patchDormantPointLights } from './shaderPatches';
+
+// before the first shader is compiled
+patchDormantPointLights();
 import { GraphicsQuality } from '../types/game';
 
 /** Low dramatic golden-hour Miami sunset sun direction casting long cinematic palm shadows */
@@ -445,6 +449,15 @@ export class RendererManager {
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     this.applyPixelRatio();
+  }
+
+  /** measurement only: switch bloom / shadow rendering */
+  public debugFeature(feature: 'bloom' | 'shadows', on: boolean): void {
+    if (feature === 'bloom') this.bloomPass.enabled = on;
+    else {
+      this.renderer.shadowMap.autoUpdate = on;
+      this.sunLight.castShadow = on;
+    }
   }
 
   public getMaxAnisotropy(): number {
