@@ -147,6 +147,11 @@ export class GameEngine {
   private debugMode = false;
   private pausedForMenu = false;
   private ready = false;
+  /** the opening call can start (map, fleet and character are in); the rest still loads behind it */
+  private introReady = false;
+  /** GPU prewarm queue, worked off inside the frame loop while the intro plays */
+  private warmJob: { steps: Array<() => void>; done: () => void } | null = null;
+  private warmTick = 0;
   private disposed = false;
 
   private rafId: number | null = null;
@@ -330,12 +335,41 @@ export class GameEngine {
       }, this.gameMap.vehicleSpawns)
       .then(() => this.vehicleManager.whenFleetLoaded());
 
+    // Phase 1 = what the opening call needs: the map, the fleet (the call borrows a car) and the
+    // player character. Police, civilians, traffic and the GPU prewarm load in phase 2, while the
+    // call is already playing.
     await Promise.all([
       fleetPromise,
-      policePromise,
-      npcPromise,
       Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]),
     ]);
+    if (this.disposed) return;
+
+    // ---- Phase 1 ends here: stage the opening call and let the player start it ----
+    const spawn = this.gameMap.playerSpawn;
+    this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
+    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 3.4, 1.3);
+    this.cabinLight.castShadow = false;
+    this.rendererManager.scene.add(this.cabinLight);
+    finalizeFraction = 0.25;
+    updateProgress('Staging the call');
+    this.stageIntroCutscene();
+    // the traffic on the intro road is baked from the fleet models: wait for it (briefly) so
+    // nothing pops in once the call starts
+    if (this.introCutscene) {
+      updateProgress('Putting traffic on the Autobahn');
+      await Promise.race([this.introCutscene.trafficReady, new Promise((r) => setTimeout(r, 6000))]);
+      if (this.disposed) return;
+    }
+    // From here the call can play: the frame loop runs (paused world, intro scene only) while
+    // everything below keeps loading in the background
+    this.introReady = true;
+    this.setPausedForMenu(true);
+    this.startLoop();
+    updateProgress('Call ready');
+
+    // ---- Phase 2: the rest of the world, loaded while the call plays ----
+    updateProgress('Putting police on patrol');
+    await Promise.all([policePromise, npcPromise]);
     if (this.disposed) return;
 
     if (this.gameMap.getTrafficRoads) {
@@ -362,7 +396,7 @@ export class GameEngine {
       ]);
     }
 
-    finalizeFraction = 0.25;
+    finalizeFraction = 0.4;
     updateProgress('Setting up the streets');
     this.damageEffects = new DamageEffects();
     this.rendererManager.scene.add(this.damageEffects.group);
@@ -389,8 +423,6 @@ export class GameEngine {
     }
 
     this.cameraController = new CameraController(this.rendererManager.camera, this.physics);
-    const spawn = this.gameMap.playerSpawn;
-    this.character.placeAt(spawn.x, spawn.z, spawn.yaw);
     // patrols & civilian NPCs react to the player position
     const policePlayerPos = new THREE.Vector3();
     const getPlayerPos = () => {
@@ -435,10 +467,6 @@ export class GameEngine {
     this.npcs?.setPlayerSource(getPlayerPos);
     this.npcs?.setPlayerMotionSource(getPlayerMotion);
     this.npcs?.setOnBump(onNpcBump);
-    this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
-    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 3.4, 1.3);
-    this.cabinLight.castShadow = false;
-    this.rendererManager.scene.add(this.cabinLight);
     this.tireEffects = new TireEffects();
     this.rendererManager.scene.add(this.tireEffects.group);
 
@@ -459,20 +487,6 @@ export class GameEngine {
     await new Promise((r) => setTimeout(r, 0));
     if (this.disposed) return;
 
-    // Stage the opening cutscene while the loading screen still covers the canvas: the seated
-    // character, the phone and their shaders are all in place before PLAY can be pressed.
-    // The intro plays far outside the city: draw the city once from the player's spawn first, so
-    // its textures and shaders are on the GPU when the call ends and the player lands in it.
-    this.rendererManager.render(this.elapsedTime);
-    this.stageIntroCutscene();
-    // the traffic on the intro road is baked from the fleet models: wait for it (briefly) so the
-    // prewarm below also covers it and nothing pops in after PLAY
-    if (this.introCutscene) {
-      updateProgress('Putting traffic on the Autobahn');
-      await Promise.race([this.introCutscene.trafficReady, new Promise((r) => setTimeout(r, 6000))]);
-      if (this.disposed) return;
-    }
-
     // Batched GPU prewarm using representative roots per shared template (avoids 20+ redundant renders)
     const prewarmRoots: THREE.Object3D[] = [
       ...this.vehicleManager.vehicles.map((v) => v.visuals.root),
@@ -484,14 +498,36 @@ export class GameEngine {
         .map((name) => this.gameMap.group.getObjectByName(name))
         .filter((obj): obj is THREE.Object3D => !!obj),
     ];
-    await this.rendererManager.prewarmAsync(prewarmRoots, () => this.disposed, 3, (f) => {
-      finalizeFraction = 0.6 + f * 0.35;
-      updateProgress('Compiling shaders & staging scene');
+    // The prewarm runs inside the frame loop (one small step every other frame, drawn before the
+    // frame itself so none of it is ever shown): the call keeps playing smoothly meanwhile.
+    // Step 1 draws the city once from the player's spawn, so its textures and shaders are on the
+    // GPU when the call ends and the player lands in it.
+    const warmSteps: Array<() => void> = [
+      () => {
+        this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
+        this.rendererManager.render(this.elapsedTime);
+      },
+      () => this.rendererManager.compileScene(),
+    ];
+    const batch = 3;
+    for (let i = 0; i < prewarmRoots.length; i += batch) {
+      const slice = prewarmRoots.slice(i, i + batch);
+      const f = Math.min(1, (i + slice.length) / Math.max(1, prewarmRoots.length));
+      warmSteps.push(() => {
+        this.rendererManager.prewarmSlice(slice);
+        finalizeFraction = 0.6 + f * 0.35;
+        updateProgress('Compiling shaders & staging scene');
+      });
+    }
+    await new Promise<void>((resolve) => {
+      this.warmJob = { steps: warmSteps, done: resolve };
     });
     if (this.disposed) return;
     this.upsell?.endPrewarm();
     // everything is compiled: the city stays out of the picture until the intro call is over
     if (this.introCutscene) this.gameMap.group.visible = false;
+    // call already over: the camera belongs behind the player again
+    else this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
 
     // Release raw GLTF / template caches once all startup instances are cloned into the scene
     clearGltfCache();
@@ -777,6 +813,11 @@ export class GameEngine {
         this.telemetryService.fetchProtectionRecommendation(vehicleId),
     };
 
+  }
+
+  private startLoop(): void {
+    if (this.rafId !== null || this.disposed) return;
+    this.lastFrameTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -954,6 +995,8 @@ export class GameEngine {
       this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.bookingShowroom.update(frameDt);
     }
+
+    this.runWarmStep();
 
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
     this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
@@ -1361,6 +1404,7 @@ export class GameEngine {
   private buildLoadingSnapshot(): HudSnapshot {
     return {
       ready: false,
+      introReady: this.introReady,
       mode: 'character',
       cameraPerspective: 'chase',
       speedKmh: 0,
@@ -1911,6 +1955,8 @@ export class GameEngine {
     const at = this.character.getPosition(new THREE.Vector3());
     this.vehicleManager.updateLod(at);
     if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(at.x, at.z);
+    // the call's camera is gone: back behind the player (the controller exists once phase 2 got there)
+    this.cameraController?.snapBehindCharacter(at, this.gameMap.playerSpawn.yaw);
   }
 
   /** Cara (voice concierge) books an option for the car you drive; see UpsellController.addByVoice */
@@ -2033,6 +2079,39 @@ export class GameEngine {
    * Shows the live cluster on the car being driven and, in the cockpit view, renders its real
    * mirrors (rear-view mirror into the cabin and behind, both door mirrors) right before the frame.
    */
+  /**
+   * One step of the GPU prewarm queue (every other frame). It draws with the main camera moved and
+   * the city shown, then puts both back: the frame rendered right after is the only one presented.
+   */
+  private runWarmStep(): void {
+    const job = this.warmJob;
+    if (!job) return;
+    if (++this.warmTick % 2 !== 0) return;
+    const step = job.steps.shift();
+    if (!step) {
+      this.warmJob = null;
+      job.done();
+      return;
+    }
+    const cam = this.rendererManager.camera;
+    const pos = cam.position.clone();
+    const quat = cam.quaternion.clone();
+    const { fov, near, far } = cam;
+    const cityHidden = !this.gameMap.group.visible;
+    if (cityHidden) this.gameMap.group.visible = true;
+    try {
+      step();
+    } finally {
+      if (cityHidden) this.gameMap.group.visible = false;
+      cam.position.copy(pos);
+      cam.quaternion.copy(quat);
+      cam.fov = fov;
+      cam.near = near;
+      cam.far = far;
+      cam.updateProjectionMatrix();
+    }
+  }
+
   private updateCabinInstruments(): void {
     const inCutscene = !!(this.introCutscene || this.driveOffCutscene || this.bookingShowroom);
     const active = this.mode === 'vehicle' && !inCutscene ? this.vehicleManager.getActiveVehicle() : null;
@@ -2578,6 +2657,7 @@ export class GameEngine {
 
     return {
       ready: this.ready,
+      introReady: this.introReady,
       mode: this.mode,
       cameraPerspective: this.cameraController.getPerspective(),
       speedKmh,
