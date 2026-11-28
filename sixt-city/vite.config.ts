@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { drivingTelemetryPlugin } from './server/drivingTelemetryPlugin';
+import { bookingEmailPlugin } from './server/bookingEmailPlugin';
 import { realtimeSessionHandler } from './lib/realtime.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -879,6 +880,7 @@ export default defineConfig({
     sixtMcpProxyPlugin(),
     introRealtimePlugin(),
     drivingTelemetryPlugin(),
+    bookingEmailPlugin(),
   ],
   server: {
     port: 5173,

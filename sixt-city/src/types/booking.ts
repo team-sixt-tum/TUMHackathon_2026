@@ -53,6 +53,7 @@ export interface BookingSuccessPayload {
   protectionPriceLabel: string;
   equippedItems: BookedItemSummary[];
   priceBreakdown: McpPriceBreakdownSection[];
+  roadVoucherEur?: number;
   totalPriceLabel: string;
   paymentPlan: string;
 }
