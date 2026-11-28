@@ -29,6 +29,7 @@ export const GTA_LIGHTING = {
 export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSunDir;
   uniform float uTime;
+  uniform float uIntroCalm;
   varying vec3 vWorldDirection;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
@@ -120,6 +121,13 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
       }
     } else {
       col = mix(horizon * 0.88, vec3(0.20, 0.08, 0.32), smoothstep(0.0, 0.25, -dir.y));
+    }
+
+    if (uIntroCalm > 0.001) {
+      float skyLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      vec3 calmSky = mix(vec3(skyLuma), col, 0.72);
+      calmSky = mix(calmSky, vec3(0.96, 0.60, 0.68), exp(-h * 4.5) * 0.16);
+      col = mix(col, calmSky, uIntroCalm);
     }
 
     gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(4.2)), 1.0);

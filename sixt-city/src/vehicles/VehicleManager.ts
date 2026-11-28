@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { InputManager } from '../engine/InputManager';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
+import { detectMobileDevice } from '../mobile/isMobileDevice';
 import { VehicleConditionSnapshot } from '../types/damage';
 import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types/game';
 import { SpawnPose } from '../world/GameMap';
@@ -20,6 +21,16 @@ export const INITIAL_HERO_COUNT = 6;
 
 export class VehicleManager {
   public readonly vehicles: VehicleController[] = [];
+  /** Every spawned SIXT rental fleet car (including those temporarily hidden by MCP filtering) */
+  private readonly allFleetVehicles: VehicleController[] = [];
+  /** Fleet cars currently hidden because they are unavailable at the chosen station/dates */
+  private readonly hiddenFleet = new Set<VehicleController>();
+  /** Fleet cars permanently rented out during this session via bookAnotherCar() */
+  private readonly bookedOutIds = new Set<string>();
+  /** Fleet cars already entered/moved by the player (never teleported when repacking bays) */
+  private readonly movedByPlayer = new Set<VehicleController>();
+  /** Active MCP availability filter: null = show all 17 models; Set = show only matching IDs */
+  private availableFilterIds: ReadonlySet<string> | null = null;
   private activeVehicle: VehicleController | null = null;
   private disposed = false;
   private fleetComplete: Promise<void> = Promise.resolve();
@@ -129,7 +140,19 @@ export class VehicleManager {
   }
 
   public getTotalFleetCount(): number {
-    return VEHICLE_REGISTRY.length;
+    if (this.availableFilterIds === null) {
+      return Math.max(0, VEHICLE_REGISTRY.length - this.bookedOutIds.size);
+    }
+    let count = 0;
+    const activeId =
+      this.activeVehicle && !this.activeVehicle.config.isPolice && !this.activeVehicle.config.isTraffic
+        ? this.activeVehicle.config.id
+        : null;
+    for (const cfg of VEHICLE_REGISTRY) {
+      if (this.bookedOutIds.has(cfg.id)) continue;
+      if (this.availableFilterIds.has(cfg.id) || cfg.id === activeId) count++;
+    }
+    return count;
   }
 
   public getLoadedFleetCount(): number {
@@ -182,9 +205,90 @@ export class VehicleManager {
   /** A rented-out car leaves the world for good: off the fleet list, out of the scene and the physics */
   public despawnVehicle(controller: VehicleController): boolean {
     if (!this.removeVehicle(controller)) return false;
+    if (!controller.config.isPolice && !controller.config.isTraffic) {
+      this.bookedOutIds.add(controller.config.id);
+      const fleetIdx = this.allFleetVehicles.indexOf(controller);
+      if (fleetIdx >= 0) this.allFleetVehicles.splice(fleetIdx, 1);
+      this.hiddenFleet.delete(controller);
+      this.movedByPlayer.delete(controller);
+    }
     controller.detachPhysics();
     this.scene.remove(controller.visuals.root);
     return true;
+  }
+
+  /**
+   * Show either only the SIXT fleet models in `availableIds` (reversibly hiding the rest and
+   * compacting untouched parked cars into the front showroom bays) or all 17 models (`null`).
+   */
+  public setAvailableFleetIds(availableIds: ReadonlySet<string> | null): void {
+    this.availableFilterIds = availableIds ? new Set(availableIds) : null;
+
+    for (const v of this.allFleetVehicles) {
+      if (this.bookedOutIds.has(v.config.id)) continue;
+      const keepVisible =
+        this.availableFilterIds === null ||
+        this.availableFilterIds.has(v.config.id) ||
+        v === this.activeVehicle;
+
+      if (!keepVisible && !this.hiddenFleet.has(v)) {
+        this.removeVehicle(v);
+        v.visuals.root.visible = false;
+        if (v.visuals.shadowProxy) v.visuals.shadowProxy.castShadow = false;
+        v.chassisBody.setEnabled(false);
+        this.hiddenFleet.add(v);
+      } else if (keepVisible && this.hiddenFleet.has(v)) {
+        this.hiddenFleet.delete(v);
+        v.chassisBody.setEnabled(true);
+        v.visuals.root.visible = true;
+        if (!this.vehicles.includes(v)) this.vehicles.push(v);
+        this.syncVehicleUpgrades(v);
+        this.lodState.delete(v);
+        this.calm.set(v, 0);
+      }
+    }
+
+    this.repackParkedBays();
+  }
+
+  private repackParkedBays(): void {
+    if (!this.spawns || this.spawns.length === 0) return;
+    const registryIndex = new Map<string, number>(VEHICLE_REGISTRY.map((c, idx) => [c.id, idx]));
+    const untouched = this.vehicles
+      .filter(
+        (v) =>
+          !v.config.isPolice &&
+          !v.config.isTraffic &&
+          v !== this.activeVehicle &&
+          !this.movedByPlayer.has(v)
+      )
+      .sort((a, b) => (registryIndex.get(a.config.id) ?? 999) - (registryIndex.get(b.config.id) ?? 999));
+
+    const compact = this.availableFilterIds !== null;
+    for (let k = 0; k < untouched.length; k++) {
+      const v = untouched[k];
+      const bayIdx = compact ? k : (registryIndex.get(v.config.id) ?? k);
+      const bay = this.spawns[bayIdx];
+      if (!bay) continue;
+
+      v.getPosition(this.tempPos);
+      const dist = Math.hypot(this.tempPos.x - bay.x, this.tempPos.z - bay.z);
+      if (dist <= 0.25) continue;
+
+      const batch = this.parked.get(v);
+      if (batch) {
+        batch.dispose();
+        this.parked.delete(v);
+      }
+      if (this.baking?.vehicle === v) {
+        this.baking.builder.abort();
+        this.baking = null;
+      }
+      v.teleportTo(bay.x, v.config.spawnPosition[1], bay.z, bay.yaw);
+      v.updateVisuals(1);
+      this.calm.set(v, 0);
+      this.lodState.delete(v);
+    }
   }
 
   public async spawnFleet(onFleetCountChanged?: () => void, spawns?: SpawnPose[]): Promise<void> {
@@ -241,6 +345,14 @@ export class VehicleManager {
         }
       : cfg;
     const controller = new VehicleController(placed, visuals, this.physics);
+    this.allFleetVehicles.push(controller);
+    if (this.availableFilterIds !== null && !this.availableFilterIds.has(cfg.id)) {
+      visuals.root.visible = false;
+      if (visuals.shadowProxy) visuals.shadowProxy.castShadow = false;
+      controller.chassisBody.setEnabled(false);
+      this.hiddenFleet.add(controller);
+      return;
+    }
     this.vehicles.push(controller);
     this.syncVehicleUpgrades(controller);
   }
@@ -264,13 +376,19 @@ export class VehicleManager {
    * - Shadow-caster proxies are enabled only for the driven car and cars within 40m
    */
   public updateLod(viewer: THREE.Vector3): void {
+    const mobile = detectMobileDevice();
+    const maxVisibleDist = mobile ? 175 : 260;
+    // On mobile, show full cabin interiors for the driven car and whichever car the player stands
+    // right next to (6.5 m), avoiding ~1M hidden interior triangles across the rest of the lot.
+    const maxInteriorDist = mobile ? 6.5 : 28;
+    const maxShadowDist = mobile ? 16 : 40;
     for (const v of this.vehicles) {
       v.getPosition(this.tempPos);
       const d = Math.hypot(this.tempPos.x - viewer.x, this.tempPos.z - viewer.z);
       const driven = v === this.activeVehicle;
-      const visible = driven || d < 260;
-      const interior = driven || d < 28;
-      const shadow = driven || d < 40;
+      const visible = driven || d < maxVisibleDist;
+      const interior = driven || d < maxInteriorDist;
+      const shadow = driven || d < maxShadowDist;
       const prev = this.lodState.get(v);
       if (prev && prev.visible === visible && prev.shadow === shadow && prev.interior === interior) continue;
       const first = !prev;
@@ -330,6 +448,7 @@ export class VehicleManager {
       const exclude = new Set<THREE.Object3D>();
       if (v.visuals.shadowProxy) exclude.add(v.visuals.shadowProxy);
       if (v.visuals.driverDoorPivot) exclude.add(v.visuals.driverDoorPivot);
+      if (v.visuals.passengerDoorPivot) exclude.add(v.visuals.passengerDoorPivot);
       exclude.add(v.upgrades.object);
       const stickerGroup = v.visuals.root.userData.stickerGroup as THREE.Object3D | undefined;
       if (stickerGroup) exclude.add(stickerGroup);
@@ -419,6 +538,9 @@ export class VehicleManager {
     // the live meshes come back before the first driven frame
     this.parked.get(vehicle)?.dispose();
     this.parked.delete(vehicle);
+    if (!vehicle.config.isPolice && !vehicle.config.isTraffic) {
+      this.movedByPlayer.add(vehicle);
+    }
     if (this.activeVehicle && this.activeVehicle !== vehicle) {
       this.activeVehicle.setDriven(false);
     }
@@ -564,11 +686,16 @@ export class VehicleManager {
     this.parked.clear();
     this.baking?.builder.abort();
     this.baking = null;
-    for (const v of this.vehicles) {
+    const toDispose = new Set<VehicleController>([...this.vehicles, ...this.allFleetVehicles, ...this.hiddenFleet]);
+    for (const v of toDispose) {
       this.scene.remove(v.visuals.root);
       v.dispose();
     }
     this.vehicles.length = 0;
+    this.allFleetVehicles.length = 0;
+    this.hiddenFleet.clear();
+    this.bookedOutIds.clear();
+    this.movedByPlayer.clear();
   }
 }
 

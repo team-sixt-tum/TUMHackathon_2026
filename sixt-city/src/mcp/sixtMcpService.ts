@@ -14,6 +14,7 @@ import {
   McpTransportSource,
   McpVehicleOffer,
 } from '../types/mcp';
+import { estimateMissingVehiclePrices } from './priceEstimator';
 
 const MCP_PROXY_URL = '/api/sixt-mcp';
 const MCP_DIRECT_URL = 'https://hackatum26-mcp-stage.goorange.sixt.com/customer/mcp';
@@ -497,6 +498,7 @@ class SixtMcpFleetStore {
       loadedPages: 0,
       totalPages: 0,
       offersByVehicleId: {},
+      estimatedPricesByVehicleId: {},
       allOffers: [],
       error: null,
       lastUpdatedAt: null,
@@ -670,6 +672,11 @@ class SixtMcpFleetStore {
             mapped[vehicle.id] = match;
           }
         }
+        const estimated = estimateMissingVehiclePrices(VEHICLE_REGISTRY, mapped, collected, {
+          pickupLocation: offerMeta.pickupLocation,
+          returnLocation: offerMeta.returnLocation,
+          rentalDays: offerMeta.rentalDays,
+        });
         this.emit({
           status: done ? 'ready' : 'loading',
           offerMatrixId,
@@ -677,6 +684,7 @@ class SixtMcpFleetStore {
           loadedPages,
           totalPages,
           offersByVehicleId: mapped,
+          estimatedPricesByVehicleId: estimated,
           allOffers: [...collected],
           lastUpdatedAt: Date.now(),
         });
@@ -731,8 +739,16 @@ class SixtMcpFleetStore {
     } catch (err) {
       if (token !== this.activeLoadToken) return;
       console.warn('[SixtMcpFleetStore] Failed to fetch live offers:', err);
+      const fallbackEstimated = estimateMissingVehiclePrices(VEHICLE_REGISTRY, {}, [], {
+        pickupLocation: this.state.station?.title ?? 'Munich Airport',
+        returnLocation: this.state.returnStation?.title ?? this.state.station?.title ?? 'Munich Airport',
+        rentalDays,
+      });
       this.emit({
         status: 'error',
+        offersByVehicleId: {},
+        estimatedPricesByVehicleId: fallbackEstimated,
+        allOffers: [],
         error: err instanceof Error ? err.message : 'Could not connect to SIXT booking service',
       });
     }

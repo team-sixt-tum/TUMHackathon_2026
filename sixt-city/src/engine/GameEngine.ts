@@ -7,6 +7,10 @@ import { IntroCutsceneScene, EXIT_SECONDS as INTRO_EXIT_SECONDS } from '../intro
 import { DonutCircle, DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
 import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
+import {
+  isOnlyMcpAvailableModelsEnabled,
+  setOnlyMcpAvailableModels,
+} from '../config/featureFlags';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
@@ -49,6 +53,7 @@ import { COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE, makeCollisionGroups, P
 import { RendererManager } from './RendererManager';
 import { clearGltfCache } from './gltfLoader';
 import { clearSharedVehicleTemplates } from '../vehicles/VehicleAssetLoader';
+import { detectMobileDevice } from '../mobile/isMobileDevice';
 
 /** Keys the radio wheel takes over from steering while it is open */
 const RADIO_WHEEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -77,6 +82,7 @@ type DonutPlazaLike = NonNullable<ReturnType<NonNullable<GameMap['getDonutPlaza'
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: HudListener;
+  private readonly isMobile = detectMobileDevice();
 
   private rendererManager!: RendererManager;
   private physics!: PhysicsWorld;
@@ -141,6 +147,8 @@ export class GameEngine {
   /** the insurance choice standing on the road ahead (null: none) */
   private insuranceGates: InsuranceGates | null = null;
   private insuranceGateMeta: { mode: 'repair' | 'nextTime' | 'checkpoint'; rawDamageEur: number } | null = null;
+  /** Desired MCP fleet filter (null = all 17 models); deferred while the intro cutscene is active */
+  private pendingAvailableFleetIds: ReadonlySet<string> | null = null;
   private bookingShowroom: BookingShowroomScene | null = null;
   private driveOffCutscene: DriveOffCutsceneScene | null = null;
   private readonly groundRayOrigin = new THREE.Vector3();
@@ -222,7 +230,15 @@ export class GameEngine {
     const carNpcsPromise = resolveCarNpcsEnabled();
     CharacterController.prefetchAssets();
 
-    this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
+    this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight', this.isMobile);
+    this.rendererManager.setContextChangeHandler((lost) => {
+      if (this.disposed) return;
+      if (this.ready) {
+        this.publishHudSnapshot(true);
+      } else {
+        this.onHudUpdate({ ...this.buildLoadingSnapshot(), webglContextLost: lost });
+      }
+    });
     // Follow the viewport from the very first frame: phones are often turned to landscape while
     // the world still loads, and a canvas stuck at the portrait size hides the player off-screen
     this.watchViewportSize();
@@ -270,10 +286,12 @@ export class GameEngine {
       updateProgress();
     });
 
-    // Smart parallel loading: bounded concurrency (2) avoids peak RAM/VRAM spikes on Apple Silicon
+    // Smart parallel loading: bounded concurrency (1 on mobile, 2 on desktop) avoids peak RAM/VRAM spikes
     this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
     // cabin / engine-bay triangles no viewpoint can ever see are dropped once per model (?nocull: off)
-    if (!new URLSearchParams(window.location.search).has('nocull')) {
+    // Skipped on mobile: hundreds of async GPU readbacks (readRenderTargetPixelsAsync) and extra
+    // 1024x1024 FBOs trigger Android/iOS GPU watchdog context loss during startup.
+    if (!this.isMobile && !new URLSearchParams(window.location.search).has('nocull')) {
       this.vehicleManager.setVisualsProcessor(async (visuals, cfg) => {
         const res = await cullHiddenInterior(this.rendererManager.renderer, visuals, cfg);
         if (res) this.interiorCullStats.push({ id: cfg.id, ...res });
@@ -282,7 +300,7 @@ export class GameEngine {
     this.vehicleManager.prefetchFleet((loaded, total) => {
       fleetFraction = loaded / Math.max(1, total);
       updateProgress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
-    }, 2);
+    }, this.isMobile ? 1 : 2);
 
     const onWorldProgress = (p: number, stage: string) => {
       worldFraction = p;
@@ -518,7 +536,7 @@ export class GameEngine {
       },
       () => this.rendererManager.compileScene(),
     ];
-    const batch = 3;
+    const batch = this.isMobile ? 1 : 3;
     for (let i = 0; i < prewarmRoots.length; i += batch) {
       const slice = prewarmRoots.slice(i, i + batch);
       const f = Math.min(1, (i + slice.length) / Math.max(1, prewarmRoots.length));
@@ -597,9 +615,12 @@ export class GameEngine {
         traffic: this.traffic?.getInfo() ?? null,
         carjackActive: this.carjack !== null,
         carjackPhase: this.carjack?.getPhase() ?? null,
+        entryViaPassengerDoor: this.carjack instanceof CarjackSequence ? this.carjack.usesPassengerDoor() : null,
+        entryPathLength: this.carjack instanceof CarjackSequence ? this.carjack.getApproachPathLength() : null,
         adoptedDrivers: this.npcs?.getAdoptedDrivers() ?? [],
         fleetDoorCoverage: {
           withDoor: this.vehicleManager.vehicles.filter((v) => !!v.visuals.driverDoorPivot).length,
+          withPassengerDoor: this.vehicleManager.vehicles.filter((v) => !!v.visuals.passengerDoorPivot).length,
           total: this.vehicleManager.vehicles.length,
         },
       }),
@@ -657,6 +678,10 @@ export class GameEngine {
           geometries: i.memory.geometries,
           textures: i.memory.textures,
           pixelRatio: this.rendererManager.renderer.getPixelRatio(),
+          isMobile: this.isMobile,
+          directRender: this.rendererManager.isDirectRender(),
+          contextLost: this.rendererManager.isContextLost(),
+          hasGavinModel: this.character.getModelGroup() !== null,
         };
       },
       getFleetTriangleStats: () =>
@@ -821,6 +846,12 @@ export class GameEngine {
       repairVehicle: (id?: string) => this.debugRepairVehicle(id),
       getProtectionRecommendation: (vehicleId?: string) =>
         this.telemetryService.fetchProtectionRecommendation(vehicleId),
+      isOnlyMcpAvailableModelsEnabled: () => isOnlyMcpAvailableModelsEnabled(),
+      setOnlyMcpAvailableModels: (enabled: boolean) => setOnlyMcpAvailableModels(enabled),
+      getVisibleFleetIds: () =>
+        this.vehicleManager.vehicles
+          .filter((v) => !v.config.isPolice && !v.config.isTraffic)
+          .map((v) => v.config.id),
     };
 
   }
@@ -1527,7 +1558,7 @@ export class GameEngine {
       fleetTotalCount: VEHICLE_REGISTRY.length,
       fps: 0,
       pointerLocked: false,
-      quality: 'high',
+      quality: this.rendererManager?.getQuality() ?? (this.isMobile ? 'low' : 'high'),
       debugMode: false,
       radioOn: false,
       radioTrackIndex: 0,
@@ -1538,6 +1569,7 @@ export class GameEngine {
       stickerTargetLabel: null,
       stickerFits: null,
       upsell: null,
+      webglContextLost: this.rendererManager?.isContextLost() ?? false,
     };
   }
 
@@ -1971,8 +2003,17 @@ export class GameEngine {
     if (bays.length === 0) return this.gameMap.playerSpawn;
     const tmp = new THREE.Vector3();
     const cars = this.vehicleManager.vehicles.map((v) => v.getPosition(tmp).clone());
+    // Prefer bays that currently hold an available fleet car when MCP filtering is active
+    const occupiedBays = bays.filter((bay) =>
+      this.vehicleManager.vehicles.some((v) => {
+        if (v.config.isPolice || v.config.isTraffic) return false;
+        v.getPosition(tmp);
+        return Math.hypot(tmp.x - bay.x, tmp.z - bay.z) < 4.0;
+      })
+    );
+    const pool = occupiedBays.length > 0 ? occupiedBays : bays;
     for (let attempt = 0; attempt < 80; attempt++) {
-      const bay = bays[Math.floor(Math.random() * bays.length)];
+      const bay = pool[Math.floor(Math.random() * pool.length)];
       const fx = Math.sin(bay.yaw);
       const fz = Math.cos(bay.yaw);
       // bays hug the kerb on the car's right: the open lane is on its left (fz, -fx)
@@ -2015,6 +2056,7 @@ export class GameEngine {
     if (!this.introCutscene) this.stageIntroCutscene();
     // the intro location belongs to no city: the city map (and its camera-following horizon) is hidden
     this.gameMap.group.visible = false;
+    this.rendererManager.setIntroMood(true);
     this.introCutscene?.restart();
   }
 
@@ -2039,18 +2081,39 @@ export class GameEngine {
     this.introCutscene?.startExit();
   }
 
+  /**
+   * Filter the car-park rental fleet to only the given MCP-available model IDs (`null` = all 17).
+   * Deferred while the opening intro cutscene is active so its borrowed car & Autobahn traffic stay intact.
+   */
+  public setAvailableFleetIds(ids: ReadonlySet<string> | null): void {
+    this.pendingAvailableFleetIds = ids ? new Set(ids) : null;
+    if (!this.ready || this.introCutscene) return;
+    this.vehicleManager.setAvailableFleetIds(this.pendingAvailableFleetIds);
+    const focus =
+      this.mode === 'vehicle'
+        ? this.vehicleManager.getActiveVehicle()?.getPosition(this.tempFocusPos) ??
+          this.rendererManager.camera.position
+        : this.character.getPosition(this.tempFocusPos);
+    this.vehicleManager.updateLod(focus);
+    this.publishHudSnapshot(true);
+  }
+
   public stopIntroCutscene(): void {
     this.introFinished = true;
+    this.rendererManager.setIntroMood(false);
     if (!this.introCutscene) return;
     this.introCutscene.dispose();
     this.introCutscene = null;
     this.gameMap.group.visible = true;
+    // Apply any MCP fleet availability filter now that the borrowed intro car is back in its bay
+    this.vehicleManager.setAvailableFleetIds(this.pendingAvailableFleetIds);
     // the borrowed car is back in its bay: level of detail and shadows return to the player
     const at = this.character.getPosition(new THREE.Vector3());
     this.vehicleManager.updateLod(at);
     if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(at.x, at.z);
     // the call's camera is gone: back behind the player (the controller exists once phase 2 got there)
     this.cameraController?.snapBehindCharacter(at, this.gameMap.playerSpawn.yaw);
+    this.publishHudSnapshot(true);
   }
 
   /** Cara (voice concierge) books an option for the car you drive; see UpsellController.addByVoice */
@@ -2225,7 +2288,7 @@ export class GameEngine {
   private runWarmStep(): void {
     const job = this.warmJob;
     if (!job) return;
-    if (++this.warmTick % 2 !== 0) return;
+    if (++this.warmTick % (this.isMobile ? 3 : 2) !== 0) return;
     const step = job.steps.shift();
     if (!step) {
       this.warmJob = null;
@@ -2416,11 +2479,11 @@ export class GameEngine {
     }
   }
 
-  /** Crisp texture filtering for a car seen up close (capped at 4x to avoid GPU upload/bandwidth spikes) */
+  /** Crisp texture filtering for a car seen up close (capped at 4x desktop / 2x mobile to avoid GPU bandwidth spikes) */
   private sharpenVehicle(vehicle: VehicleController): void {
     if (this.sharpenedVehicles.has(vehicle)) return;
     this.sharpenedVehicles.add(vehicle);
-    const aniso = Math.min(4, this.rendererManager.getMaxAnisotropy());
+    const aniso = Math.min(this.isMobile ? 2 : 4, this.rendererManager.getMaxAnisotropy());
     vehicle.visuals.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -2845,6 +2908,7 @@ export class GameEngine {
       stickerTargetLabel: this.stickerTargetLabel,
       stickerFits: this.stickerFits,
       upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
+      webglContextLost: this.rendererManager.isContextLost(),
     };
   }
 

@@ -91,4 +91,23 @@ export const MUNICH_CONFIG: CityConfig = {
   },
   buildLandmarks: buildMunichLandmarks,
   stickerStreets: new Set(['Ludwigstraße', 'Odeonsplatz', 'Leopoldstraße']),
+  // Thin out the overly dense 14-tree OSM grove just north of the SIXT parking lot at Odeonsplatz
+  treeThinZones: [{ minX: -230, maxX: -205, minZ: -348, maxZ: -325, minSpacing: 9.0 }],
+  // Plant an airy mix of palms & leafy trees on the bare lawns beside the SIXT lot / King Ludwig I. monument
+  extraTrees: [
+    // Northern lawn beside the SIXT parking lot & promenade flag
+    { x: -219.5, z: -315.5, kind: 'palm' },
+    { x: -229.0, z: -315.5, kind: 'tree' },
+    { x: -221.5, z: -306.5, kind: 'tree' },
+    { x: -232.0, z: -306.5, kind: 'palm' },
+    // Southern lawn flanking the King Ludwig I. monument
+    { x: -231.0, z: -280.5, kind: 'palm' },
+    { x: -240.5, z: -279.0, kind: 'tree' },
+    { x: -231.5, z: -271.5, kind: 'tree' },
+    { x: -240.0, z: -271.5, kind: 'palm' },
+    // Matching southern Odeonsplatz lawn across the loop road
+    { x: -238.5, z: -248.5, kind: 'palm' },
+    { x: -248.5, z: -251.5, kind: 'tree' },
+    { x: -243.5, z: -256.0, kind: 'tree' },
+  ],
 };

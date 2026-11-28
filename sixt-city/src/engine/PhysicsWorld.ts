@@ -381,6 +381,34 @@ export class PhysicsWorld {
     };
   }
 
+  /**
+   * Sweeps a ball (a walking person's torso) along the straight line from -> to. True when a wall,
+   * prop collider or vehicle is in the way; `excludeBody` (the car being walked around) is ignored.
+   */
+  public isWalkBlocked(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    radius: number,
+    excludeBody?: RAPIER.RigidBody
+  ): boolean {
+    const vel = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+    if (Math.hypot(vel.x, vel.y, vel.z) < 1e-3) return false;
+    const hit = this.world.castShape(
+      { x: from.x, y: from.y, z: from.z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      vel,
+      new RAPIER.Ball(radius),
+      0,
+      1,
+      true,
+      undefined,
+      makeCollisionGroups(COLLISION_GROUP_PLAYER, COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE),
+      undefined,
+      excludeBody
+    );
+    return hit !== null;
+  }
+
   public dispose(): void {
     this.disposed = true;
     this.dynamicProps.length = 0;

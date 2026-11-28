@@ -707,6 +707,11 @@ html.mobile-landscape .ux-inspect {
   font-size: 20px;
 }
 
+.mobile-mode .gta-settings-wrap {
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+}
+
 html.mobile-landscape .gta-top-logo {
   top: max(10px, env(safe-area-inset-top));
 }
@@ -785,7 +790,7 @@ html.mobile-portrait .intro-phone {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 12px;
-  gap: 8px;
+  gap: 0;
   touch-action: pan-y;
 }
 
@@ -810,7 +815,7 @@ html.mobile-landscape .intro-phone {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 10px 12px;
-  gap: 8px;
+  gap: 0;
   touch-action: pan-y;
 }
 

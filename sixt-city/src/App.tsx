@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getSelectedMapId, switchMap } from './world/GameMap';
 import { BookingCameraAngle } from './booking/BookingShowroomScene';
+import {
+  isOnlyMcpAvailableModelsEnabled,
+  setOnlyMcpAvailableModels,
+  subscribeOnlyMcpAvailableModels,
+} from './config/featureFlags';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
 import { sixtMcpStore } from './mcp/sixtMcpService';
@@ -95,6 +100,9 @@ export const App: React.FC = () => {
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [mcpFleet, setMcpFleet] = useState<McpFleetState>(() => sixtMcpStore.getState());
+  const [onlyMcpAvailable, setOnlyMcpAvailable] = useState<boolean>(() =>
+    isOnlyMcpAvailableModelsEnabled()
+  );
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
   const [introActive, setIntroActive] = useState(false);
   /** the call is over but the world is still loading: enter it as soon as it is ready */
@@ -118,6 +126,27 @@ export const App: React.FC = () => {
     return unsubscribe;
   }, []);
 
+  // Keep React in sync if the MCP fleet filter feature flag is toggled at runtime
+  useEffect(() => subscribeOnlyMcpAvailableModels(setOnlyMcpAvailable), []);
+
+  // Sync the 3D car park with the feature flag and the chosen station/dates' live MCP offers
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+
+    if (!onlyMcpAvailable || mcpFleet.status === 'error') {
+      engine.setAvailableFleetIds(null);
+      return;
+    }
+
+    // Wait for all GetOffers pages of the current search before hiding unavailable models
+    if (mcpFleet.status !== 'ready') return;
+
+    const matchedIds = Object.keys(mcpFleet.offersByVehicleId);
+    // Keep the full fleet playable if a station has 0 exact matches among the 17 in-game models
+    engine.setAvailableFleetIds(matchedIds.length > 0 ? new Set(matchedIds) : null);
+  }, [onlyMcpAvailable, mcpFleet.status, mcpFleet.offersByVehicleId, hud.ready]);
+
   // Mount Three.js + Rapier GameEngine once; React state updates never recreate the 3D scene
   useEffect(() => {
     const container = containerRef.current;
@@ -131,10 +160,11 @@ export const App: React.FC = () => {
     });
     engineRef.current = engine;
 
-    // Phones get the medium preset: lower pixel ratio, 1024 px shadow map and a shorter draw
-    // distance keep GPU memory and fill rate in a phone's budget (desktop stays on high)
+    // Phones start on the lean mobile low preset: direct backbuffer rendering (no HalfFloat FBOs),
+    // 512 px shadow map, 1.0 DPR cap and shorter draw distance keep GPU memory well inside a
+    // phone's WebGL budget while preserving every single gameplay feature (desktop stays on high).
     engine
-      .init(detectMobileDevice() ? 'medium' : 'high')
+      .init(detectMobileDevice() ? 'low' : 'high')
       .catch((err) => {
         if (!cancelled) {
           console.warn('SIXT City init notice:', err);
@@ -402,6 +432,10 @@ export const App: React.FC = () => {
     engineRef.current?.repairActiveOrNearestVehicle();
   }, []);
 
+  const handleToggleOnlyMcpAvailable = useCallback(() => {
+    setOnlyMcpAvailableModels(!isOnlyMcpAvailableModelsEnabled());
+  }, []);
+
   const handleEnterVehicle = useCallback(() => {
     engineRef.current?.startAudio();
     engineRef.current?.pressVirtualKey('KeyE');
@@ -439,6 +473,24 @@ export const App: React.FC = () => {
         onClick={handleCanvasClick}
       />
 
+      {hud.webglContextLost && (
+        <div className="webgl-context-lost-overlay" role="alert">
+          <div className="webgl-context-lost-card">
+            <div className="webgl-context-lost-title">3D GRAPHICS PAUSED</div>
+            <div className="webgl-context-lost-sub">
+              Your browser reset the mobile GPU context. Tap below to restore the 3D city.
+            </div>
+            <button
+              type="button"
+              className="webgl-context-lost-btn"
+              onClick={() => window.location.reload()}
+            >
+              RELOAD 3D VIEW
+            </button>
+          </div>
+        </div>
+      )}
+
       {introActive && (
         <IntroCutscene
           engine={engineRef.current}
@@ -453,6 +505,8 @@ export const App: React.FC = () => {
           ready={hud.introReady && !waitingForWorld}
           progress={pendingEnter ? worldProgress : waitingForWorld ? hud.loadProgress : introProgress}
           stage={hud.loadStage}
+          onlyMcpAvailable={onlyMcpAvailable}
+          onChangeOnlyMcpAvailable={setOnlyMcpAvailableModels}
           onStart={handlePlay}
         />
       )}
@@ -465,8 +519,10 @@ export const App: React.FC = () => {
         <Hud
           hud={hud}
           mcpFleet={mcpFleet}
+          onlyMcpAvailable={onlyMcpAvailable}
           isMobile={isMobile}
           onOpenBooking={handleOpenBooking}
+          onToggleOnlyMcpAvailable={handleToggleOnlyMcpAvailable}
           finishing={finishing !== null}
           onEnterVehicle={handleEnterVehicle}
           onClaimWasted={handleClaimWasted}

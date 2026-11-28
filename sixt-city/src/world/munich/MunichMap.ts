@@ -1,6 +1,7 @@
 import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
+import { detectMobileDevice } from '../../mobile/isMobileDevice';
 import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
 import { clipRoadLine, type TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
@@ -868,9 +869,10 @@ export class MunichMap implements GameMap {
     const standX = c.x + rx * standOffset;
     const standZ = c.z + rz * standOffset;
     if (cfg.id !== 'munich') this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
+    const flagWindYaw = Math.atan2(c.dx, c.dz) - 0.2;
     this.sixtPopup =
       cfg.id === 'munich'
-        ? buildSixtPopup(this.physics, { bays: this.vehicleSpawns })
+        ? buildSixtPopup(this.physics, { bays: this.vehicleSpawns, windYaw: flagWindYaw })
         : buildSixtStandPopup(this.physics, {
             x: standX,
             z: standZ,
@@ -879,6 +881,8 @@ export class MunichMap implements GameMap {
             bays: this.vehicleSpawns,
           });
     this.updateSixtPopup = (this.sixtPopup.userData.update as ((t: number) => void) | undefined) ?? (() => {});
+    const popupKeepClear = this.sixtPopup.userData.keepClear as Array<{ x: number; z: number; r: number }> | undefined;
+    if (popupKeepClear) this.landmarkKeepClear.push(...popupKeepClear);
     // static signage and bay lines: one mesh per material (far fewer draw calls);
     // the waving flags stay live
     if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, (this.sixtPopup.userData.animated as Set<THREE.Object3D> | undefined) ?? new Set());
@@ -951,6 +955,7 @@ export class MunichMap implements GameMap {
           windUniform: this.palmWind,
           banner: cfg.archBanner,
           drawFlag: cfg.drawFlag,
+          windYaw: flagWindYaw,
         })
       );
       const archRx = -adz;
@@ -1039,6 +1044,18 @@ export class MunichMap implements GameMap {
   private buildTrees(): void {
     const palmRaw: Array<[number, number]> = [];
     const treeRaw: Array<[number, number]> = [];
+    const thinZones = (this.cfg.treeThinZones ?? []).map((z) => ({ ...z, kept: [] as Array<[number, number]> }));
+    const acceptInThinZones = (x: number, z: number): boolean => {
+      for (const zone of thinZones) {
+        if (x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ) {
+          for (const [kx, kz] of zone.kept) {
+            if (Math.hypot(kx - x, kz - z) < zone.minSpacing) return false;
+          }
+          zone.kept.push([x, z]);
+        }
+      }
+      return true;
+    };
 
     // 1. Palm colonnades along major boulevards
     const blvdPalms = collectBoulevardPalms(
@@ -1051,13 +1068,16 @@ export class MunichMap implements GameMap {
       },
       this.cfg.palmBoulevards
     );
-    for (const p of blvdPalms) palmRaw.push(p);
+    for (const p of blvdPalms) {
+      if (acceptInThinZones(p[0], p[1])) palmRaw.push(p);
+    }
 
     // 2. OSM trees: along streets -> mostly palms; deeper in parks/clusters/courtyards -> classic simplified trees
     const t = this.map.trees;
     for (let i = 0; i < t.length; i += 2) {
       const x = t[i];
       const z = t[i + 1];
+      if (!acceptInThinZones(x, z)) continue;
       const rd = this.roadAt(x, z, 18);
       const alongStreet = Boolean(rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 7.5);
       const r = hash(i * 17 + 31);
@@ -1095,9 +1115,16 @@ export class MunichMap implements GameMap {
         if (!inPoly(x, z, g.o)) continue;
         const rd = this.roadAt(x, z, 14);
         if (rd && rd.dist < rd.road.w / 2 + 2.5) continue;
+        if (!acceptInThinZones(x, z)) continue;
         if (rnd() < 0.18) palmRaw.push([x, z]);
         else treeRaw.push([x, z]);
       }
+    }
+
+    // 4. City-specific extra palms & trees for otherwise bare lawns
+    for (const extra of this.cfg.extraTrees ?? []) {
+      if (extra.kind === 'palm') palmRaw.push([extra.x, extra.z]);
+      else treeRaw.push([extra.x, extra.z]);
     }
 
     const keepPoint = ([x, z]: [number, number]) => {
@@ -1256,9 +1283,9 @@ export class MunichMap implements GameMap {
 
   private buildMinimap(): MinimapSource {
     // Cover PLAY + 180m margin (enough to fill the 320m minimap even at the boundary) at 0.85 px/m
-    // instead of the full backdrop at 1.4 px/m: cuts offscreen canvas GPU memory from ~68 MB to ~12 MB.
+    // on desktop or 0.55 px/m on phones (cuts mobile offscreen canvas memory by ~58%).
     const V = expandBox(this.cfg.play, 180);
-    const k = 0.85; // px per metre
+    const k = detectMobileDevice() ? 0.55 : 0.85; // px per metre
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil((V.maxX - V.minX) * k);
     canvas.height = Math.ceil((V.maxZ - V.minZ) * k);

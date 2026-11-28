@@ -28,6 +28,14 @@ interface MobileControlsProps {
 const JOYSTICK_RADIUS = 44;
 const SPRINT_THRESHOLD = 0.84;
 
+function safeSetPointerCapture(el: Element, pointerId: number): void {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // Some mobile WebViews / synthetic pointer events reject setPointerCapture; keep handling input
+  }
+}
+
 /**
  * Full multi-touch mobile control layer.
  * Only rendered on detected mobile phones (never on laptop/desktop).
@@ -99,7 +107,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
     engine?.startAudio();
     lookPointerId.current = e.pointerId;
     lookLastPos.current = { x: e.clientX, y: e.clientY };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeSetPointerCapture(e.currentTarget, e.pointerId);
   };
 
   const handleLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -143,7 +151,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
     if (joyPointerId.current !== null) return;
     engine?.startAudio();
     joyPointerId.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeSetPointerCapture(e.currentTarget, e.pointerId);
     updateJoystick(e.clientX, e.clientY);
   };
 
@@ -186,7 +194,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
     if (steerPointerId.current !== null) return;
     engine?.startAudio();
     steerPointerId.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeSetPointerCapture(e.currentTarget, e.pointerId);
     updateSteerFromPointer(e.clientX);
   };
 
@@ -212,7 +220,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
       engine?.startAudio();
-      e.currentTarget.setPointerCapture(e.pointerId);
+      safeSetPointerCapture(e.currentTarget, e.pointerId);
       setPressed(true);
       engine?.setVirtualKey(keyCode, true);
     },

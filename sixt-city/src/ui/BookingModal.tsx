@@ -141,6 +141,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onClose,
 }) => {
   const mcpOffer = mcpFleet.offersByVehicleId[vehicle.id] ?? null;
+  const estimatedPrice = !mcpOffer ? mcpFleet.estimatedPricesByVehicleId[vehicle.id] ?? null : null;
+  const effectiveDailyPrice = estimatedPrice?.pricePerDay ?? vehicle.dailyPrice;
+  const effectiveCurrency = estimatedPrice?.currency ?? 'EUR';
 
   const [step, setStep] = useState<BookingStep>(initialStep);
   const [cameraAngle, setCameraAngle] = useState<BookingCameraAngle>(
@@ -550,8 +553,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
   const fallbackEstimate = useMemo(() => {
     const extraIds = fallbackProtection === 'full' ? ['full-protection'] : [];
-    return calculateBookingEstimate(vehicle.dailyPrice, pickupDate, returnDate, extraIds);
-  }, [vehicle.dailyPrice, pickupDate, returnDate, fallbackProtection]);
+    return calculateBookingEstimate(effectiveDailyPrice, pickupDate, returnDate, extraIds);
+  }, [effectiveDailyPrice, pickupDate, returnDate, fallbackProtection]);
 
   const selectedProtection = draft?.packages.find((p) => p.is_selected) ?? draft?.packages[0];
   const selectedMileage = draft?.mileagePlans.find((m) => m.is_selected) ?? draft?.mileagePlans[0];
@@ -720,6 +723,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           selectedExtraIds: fallbackProtection === 'full' ? ['full-protection'] : [],
           driverName: `${firstName.trim()} ${lastName.trim()}`,
           driverEmail: driverEmail.trim(),
+          dailyPriceOverride: effectiveDailyPrice,
         });
 
         onConfirmed({
@@ -760,22 +764,25 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           priceBreakdown: [
             {
               type: 'RENTAL_CHARGES',
-              title: 'Estimated Charges',
+              title: estimatedPrice && estimatedPrice.comparableCount > 0 ? 'Estimated Charges (Station Market Rate)' : 'Estimated Charges',
               lines: [
                 {
-                  description: `${res.days} Rental days × €${vehicle.dailyPrice}`,
+                  description: `${res.days} Rental days × ${formatMcpPrice(effectiveDailyPrice, effectiveCurrency)}`,
                   amount: res.baseTotal,
-                  currency: 'EUR',
+                  currency: effectiveCurrency,
                 },
                 ...(res.extrasTotal > 0
-                  ? [{ description: 'Protection Package', amount: res.extrasTotal, currency: 'EUR' }]
+                  ? [{ description: 'Protection Package', amount: res.extrasTotal, currency: effectiveCurrency }]
                   : []),
               ],
             },
           ],
           roadVoucherEur: roadVoucher > 0 ? roadVoucher : undefined,
-          totalPriceLabel: `€${res.grandTotal.toFixed(2)} EUR`,
-          paymentPlan: 'Pay on pickup',
+          totalPriceLabel: `${formatMcpPrice(res.grandTotal, effectiveCurrency)} ${effectiveCurrency}`,
+          paymentPlan:
+            estimatedPrice && estimatedPrice.comparableCount > 0
+              ? 'Estimated rate · Pay on pickup'
+              : 'Pay on pickup',
         });
       }
     } catch (err) {
@@ -795,11 +802,15 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     ? draft
       ? draft.totalPrice
       : formatMcpPrice(mcpOffer.priceTotal, mcpOffer.currency)
-    : `€${fallbackEstimate.grandTotal.toFixed(2)} EUR`;
+    : estimatedPrice
+      ? `~${formatMcpPrice(fallbackEstimate.grandTotal, effectiveCurrency)} ${effectiveCurrency}`
+      : `€${fallbackEstimate.grandTotal.toFixed(2)} EUR`;
 
   const dailyRateText = mcpOffer
     ? formatMcpPrice(mcpOffer.pricePerDay, mcpOffer.currency)
-    : `€${vehicle.dailyPrice}`;
+    : estimatedPrice
+      ? `~${formatMcpPrice(estimatedPrice.pricePerDay, estimatedPrice.currency)}`
+      : `€${vehicle.dailyPrice}`;
 
   return (
     <div className="deal-root" onKeyDown={(e) => e.stopPropagation()}>
@@ -852,7 +863,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         <div className="deal-plate-price-strip">
           <div className="deal-plate-rate">
             <strong>{dailyRateText}</strong>
-            <span>/ DAY</span>
+            <span>{mcpOffer ? '/ DAY' : estimatedPrice ? '/ DAY · ESTIMATED' : '/ DAY'}</span>
           </div>
         </div>
       </div>
@@ -899,7 +910,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 <div className="deal-empty-note">
                   {draftLoading
                     ? 'Loading SIXT extras…'
-                    : 'No extras available for this vehicle'}
+                    : mcpOffer
+                      ? 'No extras available for this vehicle'
+                      : estimatedPrice && estimatedPrice.comparableCount > 0
+                        ? `Not in live station inventory · Price estimated (${estimatedPrice.basis})`
+                        : 'No extras available for this vehicle'}
                 </div>
               )}
             </div>
@@ -1296,7 +1311,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             <div>
               <span className="deal-total-label">ESTIMATED TOTAL</span>
               <span className="deal-total-sub">
-                {mcpOffer ? mcpOffer.rentalDays : fallbackEstimate.days} days · Pay on pickup · €0 now
+                {mcpOffer
+                  ? `${mcpOffer.rentalDays} days · Pay on pickup · €0 now`
+                  : estimatedPrice && estimatedPrice.comparableCount > 0
+                    ? `${fallbackEstimate.days} days · Estimated (${estimatedPrice.basis})`
+                    : `${fallbackEstimate.days} days · Pay on pickup · €0 now`}
               </span>
             </div>
             <strong className="deal-total-value">

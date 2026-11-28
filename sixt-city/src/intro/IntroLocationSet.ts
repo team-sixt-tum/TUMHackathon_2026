@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CityConfig } from '../config/cities';
+import {
+  createCoconutClusterGeometry,
+  createPalmCrownGeometry,
+  createPalmTrunkGeometry,
+  drawBavarianLozenges,
+  drawWeissCityScript,
+  PALM_TIP_LOCAL,
+} from '../world/munich/viceCityProps';
 import type { TrafficCarModel } from './TrafficCarModel';
 
 /**
@@ -164,22 +172,124 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, weight: number, si
 }
 
 const SIGN_PX = { w: 768, h: 576 };
+const MUNICH_SIGN_PX = { w: 1280, h: 640 };
+
+/** Iconic Vice City "BLAU Weiß City" inset badge matching the Munich welcome arches */
+function drawBlauWeissCityBadge(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 20);
+  ctx.clip();
+
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, '#09142e');
+  g.addColorStop(0.55, '#160d34');
+  g.addColorStop(1, '#2b0c3e');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+
+  // Measure both parts so the lockup fills the wide plaque edge-to-edge
+  const blauSize = 216;
+  const weissSize = 250;
+  ctx.font = `900 ${blauSize}px Anton, Impact, "Arial Black", sans-serif`;
+  const blauW = ctx.measureText('BLAU').width;
+  ctx.font = `400 ${weissSize}px 'Mr Dafoe', 'Brush Script MT', 'Snell Roundhand', cursive`;
+  const weissW = ctx.measureText('Weiß City').width;
+  const gap = 36;
+  const totalW = blauW + gap + weissW;
+  const maxContentW = w - 64;
+  const scale = totalW > maxContentW ? maxContentW / totalW : 1;
+
+  const cy = y + h * 0.51;
+  ctx.save();
+  ctx.translate(x + w * 0.5, cy);
+  ctx.scale(scale, scale);
+
+  const leftEdge = -totalW * 0.5;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${blauSize}px Anton, Impact, "Arial Black", sans-serif`;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 22;
+  ctx.strokeStyle = '#09060e';
+  ctx.strokeText('BLAU', leftEdge, 4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('BLAU', leftEdge, 4);
+
+  drawWeissCityScript(ctx, 'Weiß City', leftEdge + blauW + gap + weissW * 0.5, -4, weissSize, true);
+  ctx.restore();
+  ctx.restore();
+
+  // Crisp glowing cyan frame matching the Munich welcome arches
+  ctx.save();
+  ctx.strokeStyle = '#2ef2ff';
+  ctx.lineWidth = 8;
+  ctx.shadowColor = '#2ef2ff';
+  ctx.shadowBlur = 14;
+  roundRect(ctx, x, y, w, h, 20);
+  ctx.stroke();
+  ctx.restore();
+}
 
 /** One overhead destination sign: German motorway blue, or SIXT orange once it is the chosen city */
 function drawCitySign(ctx: CanvasRenderingContext2D, city: CityConfig, selected: boolean): void {
-  const { w, h } = SIGN_PX;
+  const isMunich = city.id === 'munich';
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
   const ink = selected ? '#111216' : '#ffffff';
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = selected ? '#ff5f00' : SIGN_BLUE;
   ctx.fillRect(0, 0, w, h);
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 14;
+  ctx.lineWidth = isMunich ? 16 : 14;
   roundRect(ctx, 20, 20, w - 40, h - 40, 34);
   ctx.stroke();
 
   ctx.fillStyle = ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
+
+  if (isMunich) {
+    // Compact top header row: [SIXT / YOUR CITY] pill + "München" side-by-side to maximize BLAU Weiß City size
+    const tag = selected ? 'YOUR CITY' : 'SIXT';
+    ctx.font = '600 42px Oswald, "Arial Narrow", Arial, sans-serif';
+    const tagW = ctx.measureText(tag).width + 44;
+    ctx.font = '600 94px Oswald, "Arial Narrow", Arial, sans-serif';
+    const cityW = ctx.measureText(city.signName).width;
+    const headerGap = 32;
+    const headerTotal = tagW + headerGap + cityW;
+    const hx0 = (w - headerTotal) / 2;
+
+    ctx.fillStyle = selected ? '#111216' : '#ffffff';
+    roundRect(ctx, hx0, 56, tagW, 64, 12);
+    ctx.fill();
+    ctx.fillStyle = selected ? '#ff5f00' : SIGN_BLUE;
+    ctx.font = '600 42px Oswald, "Arial Narrow", Arial, sans-serif';
+    ctx.fillText(tag, hx0 + tagW / 2, 104);
+
+    ctx.fillStyle = ink;
+    ctx.textAlign = 'left';
+    ctx.font = '600 94px Oswald, "Arial Narrow", Arial, sans-serif';
+    ctx.fillText(city.signName, hx0 + tagW + headerGap, 122);
+
+    // Giant centerpiece BLAU Weiß City banner (no km line)
+    drawBlauWeissCityBadge(ctx, 48, 152, w - 96, 336);
+
+    // lane arrow pointing down onto the road
+    ctx.fillStyle = ink;
+    const ax = w / 2;
+    const ay = 506;
+    ctx.beginPath();
+    ctx.moveTo(ax - 22, ay);
+    ctx.lineTo(ax + 22, ay);
+    ctx.lineTo(ax + 22, ay + 36);
+    ctx.lineTo(ax + 62, ay + 36);
+    ctx.lineTo(ax, ay + 90);
+    ctx.lineTo(ax - 62, ay + 36);
+    ctx.lineTo(ax - 22, ay + 36);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
 
   // top line: road-number style tag
   const tag = selected ? 'YOUR CITY' : 'SIXT';
@@ -211,6 +321,119 @@ function drawCitySign(ctx: CanvasRenderingContext2D, city: CityConfig, selected:
   ctx.lineTo(ax - 17, ay + 46);
   ctx.closePath();
   ctx.fill();
+}
+
+/** Draws the iconic Hollywood / Vinewood hillside "SIXT" sign with steel truss scaffolding */
+function drawSixtHollywoodSign(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.clearRect(0, 0, w, h);
+
+  const letters = ['S', 'I', 'X', 'T'];
+  const yOffsets = [16, -6, -4, 14];
+  const tilts = [-0.026, 0.01, -0.014, 0.024];
+  const startX = 276;
+  const stepX = 328;
+  const baseY = 178;
+  const letterH = 228;
+  const groundY = h - 10;
+
+  // 1. Steel truss scaffolding, vertical struts, rungs & diagonal X-bracing into the mountain
+  ctx.lineCap = 'square';
+  for (let i = 0; i < letters.length; i++) {
+    const ch = letters[i];
+    const lx = startX + i * stepX;
+    const ly = baseY + yOffsets[i];
+    const topY = ly - letterH * 0.44;
+    const botY = ly + letterH * 0.44;
+    const halfW = ch === 'I' ? 38 : 82;
+
+    ctx.strokeStyle = 'rgba(42, 32, 58, 0.88)';
+    ctx.lineWidth = 8;
+    for (const sx of ch === 'I' ? [-halfW * 0.65, halfW * 0.65] : [-halfW * 0.74, 0, halfW * 0.74]) {
+      ctx.beginPath();
+      ctx.moveTo(lx + sx, topY + 14);
+      ctx.lineTo(lx + sx, groundY);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(204, 186, 200, 0.78)';
+    ctx.lineWidth = 4;
+    for (const sx of [-halfW * 0.74, halfW * 0.74]) {
+      ctx.beginPath();
+      ctx.moveTo(lx + sx - 3, botY - 10);
+      ctx.lineTo(lx + sx - 3, groundY);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(68, 54, 86, 0.82)';
+    ctx.lineWidth = 4;
+    const tiers = 3;
+    const spanH = (groundY - botY) / tiers;
+    for (let t = 0; t < tiers; t++) {
+      const y0 = botY + t * spanH;
+      const y1 = y0 + spanH;
+      ctx.beginPath();
+      ctx.moveTo(lx - halfW * 0.78, y0);
+      ctx.lineTo(lx + halfW * 0.78, y0);
+      ctx.moveTo(lx - halfW * 0.74, y0);
+      ctx.lineTo(lx + halfW * 0.74, y1);
+      ctx.moveTo(lx + halfW * 0.74, y0);
+      ctx.lineTo(lx - halfW * 0.74, y1);
+      ctx.stroke();
+    }
+  }
+
+  // 2. Giant 3D sheet-metal Hollywood letters catching warm golden-pink sunset light
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 286px Oswald, Anton, "Arial Narrow", Impact, sans-serif';
+
+  for (let i = 0; i < letters.length; i++) {
+    const ch = letters[i];
+    const lx = startX + i * stepX;
+    const ly = baseY + yOffsets[i];
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(tilts[i]);
+    ctx.scale(0.95, 1.08);
+
+    // 3D steel side-edge extrusion depth
+    ctx.fillStyle = '#3b2c4b';
+    for (let d = 10; d >= 1; d--) {
+      ctx.fillText(ch, d * 1.2, d * 0.8);
+    }
+
+    // Crisp dark structural edge rim
+    ctx.lineWidth = 5;
+    ctx.lineJoin = 'miter';
+    ctx.strokeStyle = '#4c3e5d';
+    ctx.strokeText(ch, 0, 0);
+
+    // Sun-warmed Hollywood white sheet-metal face with gentle golden-rose sunset tint
+    const faceGrad = ctx.createLinearGradient(-70, -135, 70, 135);
+    faceGrad.addColorStop(0, '#fff7ed');
+    faceGrad.addColorStop(0.58, '#f3e7e4');
+    faceGrad.addColorStop(1, '#d8b7c2');
+    ctx.fillStyle = faceGrad;
+    ctx.fillText(ch, 0, 0);
+
+    // Subtle sheet-metal panel seams clipped inside the letter
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.strokeStyle = 'rgba(66, 52, 82, 0.16)';
+    ctx.lineWidth = 2.5;
+    for (let px = -96; px <= 96; px += 22) {
+      ctx.beginPath();
+      ctx.moveTo(px, -150);
+      ctx.lineTo(px, 150);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-110, 0);
+    ctx.lineTo(110, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
 }
 
 function drawBillboard(ctx: CanvasRenderingContext2D, w: number, h: number): void {
@@ -297,6 +520,14 @@ export class IntroLocationSet {
   private readonly traffic: TrafficCar[] = [];
   private trafficModels: TrafficCarModel[] = [];
   private readonly lamps: THREE.MeshBasicMaterial;
+  private readonly fairyLights: THREE.MeshBasicMaterial;
+  private readonly beaconMat: THREE.MeshBasicMaterial;
+  private readonly flagWind = { value: 0 };
+  private motes: {
+    points: THREE.Points;
+    base: Float32Array;
+    phase: Float32Array;
+  } | null = null;
   private selectedId: string | null = null;
   private disposed = false;
 
@@ -307,6 +538,8 @@ export class IntroLocationSet {
   constructor(cities: CityConfig[], sunLocal: THREE.Vector3) {
     this.group.name = 'IntroLocationSet';
     this.lamps = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
+    this.fairyLights = new THREE.MeshBasicMaterial({ color: 0xffe29a, toneMapped: false });
+    this.beaconMat = new THREE.MeshBasicMaterial({ color: 0xff3b4a, toneMapped: false });
 
     const b = new Batcher();
     const std = (color: number | string, roughness = 0.9, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -315,8 +548,8 @@ export class IntroLocationSet {
     const layered = (color: number | string, layer: number, roughness = 0.95) =>
       std(color, roughness, 0, { polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 2 });
 
-    b.define('grass', std('#7c9648', 1));
-    b.define('meadow', layered('#93a552', 1, 1));
+    b.define('grass', std('#6f8c4a', 1));
+    b.define('meadow', layered('#839c54', 1, 1));
     b.define('asphalt', layered('#3a3940', 2, 0.92));
     b.define('asphaltLight', layered('#4b4a51', 3, 0.92));
     b.define('paving', layered('#a79f96', 3, 0.9));
@@ -330,22 +563,33 @@ export class IntroLocationSet {
     b.define('wood', std('#8a6a48', 0.95), true);
     b.define('hay', std('#dcb45f', 1), true);
     b.define('orange', std(ORANGE, 0.6), true);
-    b.define('trunk', std('#5f4634', 1), true);
-    b.define('trunkFar', std('#5f4634', 1));
-    b.define('foliageA', std('#3f6b3a', 1, 0, { flatShading: true }), true);
-    b.define('foliageB', std('#587f3c', 1, 0, { flatShading: true }), true);
-    b.define('foliageFarA', std('#3f6b3a', 1, 0, { flatShading: true }));
-    b.define('foliageFarB', std('#587f3c', 1, 0, { flatShading: true }));
-    b.define('hill', std('#6f8a47', 1));
+    b.define('trunk', std('#8a6b50', 0.92), true);
+    b.define('trunkFar', std('#8a6b50', 0.92));
+    b.define('coconut', std('#563a27', 0.85), true);
+    b.define('foliageA', std('#2f7b44', 0.78, 0, { flatShading: true, side: THREE.DoubleSide }), true);
+    b.define('foliageB', std('#458f4d', 0.78, 0, { flatShading: true, side: THREE.DoubleSide }), true);
+    b.define('foliageFarA', std('#2f7b44', 0.82, 0, { flatShading: true, side: THREE.DoubleSide }));
+    b.define('foliageFarB', std('#458f4d', 0.82, 0, { flatShading: true, side: THREE.DoubleSide }));
+    b.define('shrub', std('#275f39', 0.9, 0, { flatShading: true }), true);
+    b.define('bloomPink', std('#e55392', 0.82, 0, { flatShading: true }));
+    b.define('bloomCoral', std('#ff7c48', 0.82, 0, { flatShading: true }));
+    b.define('hill', std('#637b4b', 1));
     b.define('tunnelDark', new THREE.MeshBasicMaterial({ color: 0x0d0b12, side: THREE.BackSide }));
     b.define('lamps', this.lamps, false, false);
+    b.define('fairy', this.fairyLights, false, false);
+    b.define('beacon', this.beaconMat, false, false);
     b.define('portal', std('#8d8781', 0.95));
     b.define('neon', new THREE.MeshBasicMaterial({ color: 0xff6a14, toneMapped: false }), false, false);
+    b.define('neonCyan', new THREE.MeshBasicMaterial({ color: 0x3ae8ff, toneMapped: false }), false, false);
+    b.define('neonPink', new THREE.MeshBasicMaterial({ color: 0xff66b3, toneMapped: false }), false, false);
+    b.define('studWhite', new THREE.MeshBasicMaterial({ color: 0xfff1d6, toneMapped: false }), false, false);
+    b.define('laneGreen', new THREE.MeshBasicMaterial({ color: 0x3ae895, toneMapped: false }), false, false);
 
     this.buildGround(b);
     this.buildRoad(b);
     this.buildLayby(b);
     this.buildGuardrails(b);
+    this.buildStreetlights(b);
     this.buildGantryFrame(b);
     this.buildTunnel(b);
     this.buildBridge(b);
@@ -354,17 +598,24 @@ export class IntroLocationSet {
     b.build(this.group);
 
     this.buildRidges(sunLocal);
+    this.buildHilltopSign();
     this.buildCitySigns(cities);
     this.buildBillboards();
+    this.buildFlags();
+    this.buildAtmosphereMotes();
     this.buildTraffic();
 
-    // the sign font arrives with the page's web fonts: draw again once it is there
+    // the sign fonts arrive with the page's web fonts: draw again once they are there
     const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
     if (fonts?.load) {
+      const redrawAll = () => {
+        if (!this.disposed) for (const draw of this.redraw) draw();
+      };
       void Promise.all([fonts.load('600 96px Oswald'), fonts.load('700 96px Oswald'), fonts.load('500 64px Oswald')])
-        .then(() => {
-          if (!this.disposed) for (const draw of this.redraw) draw();
-        })
+        .then(redrawAll)
+        .catch(() => undefined);
+      void Promise.all([fonts.load('900 76px Anton'), fonts.load('400 88px "Mr Dafoe"', 'Weiß City')])
+        .then(redrawAll)
         .catch(() => undefined);
     }
 
@@ -400,6 +651,20 @@ export class IntroLocationSet {
     // lane lines: 6 m line, 12 m gap
     for (const x of [EDGE_LINE_X + LANE_W, EDGE_LINE_X + LANE_W * 2, OPP_EDGE_X + LANE_W, OPP_EDGE_X + LANE_W * 2]) {
       dashed(x, ROAD_Z0, TUNNEL_END_Z, 6, 12);
+    }
+
+    // glowing cat's-eye road studs catching the sunset bloom along lanes & tunnel approach
+    for (let z = -150; z < PORTAL_Z - 2; z += 18) {
+      for (const x of [EDGE_LINE_X + LANE_W, EDGE_LINE_X + LANE_W * 2, OPP_EDGE_X + LANE_W, OPP_EDGE_X + LANE_W * 2]) {
+        b.add('studWhite', box(0.14, 0.025, 0.24, x, 0.014, z + 3));
+      }
+      b.add('neon', box(0.15, 0.028, 0.26, EDGE_LINE_X, 0.015, z));
+      b.add('neon', box(0.15, 0.028, 0.26, LEFT_EDGE_X, 0.015, z));
+    }
+    // warm SIXT-orange runway studs guiding into the tunnel mouth
+    for (let z = GANTRY_Z + 8; z < PORTAL_Z; z += 10) {
+      b.add('neon', box(0.16, 0.032, 0.34, SHOULDER_X + 0.25, 0.018, z));
+      b.add('neon', box(0.16, 0.032, 0.34, MEDIAN_X0 - 0.15, 0.018, z));
     }
   }
 
@@ -439,6 +704,71 @@ export class IntroLocationSet {
       b.add('dark', box(0.08, 0.74, 0.08, tx - 0.3, 0.37, tz + dz));
       b.add('dark', box(0.08, 0.74, 0.08, tx + 0.3, 0.37, tz + dz));
     }
+    // two tiny SIXT takeaway coffee cups resting on the picnic table
+    for (const [cx, cz] of [[tx - 0.14, tz - 0.28], [tx + 0.18, tz + 0.22]] as const) {
+      const cup = new THREE.CylinderGeometry(0.048, 0.036, 0.13, 8);
+      cup.translate(cx, 0.86, cz);
+      b.add('orange', cup);
+      const lid = new THREE.CylinderGeometry(0.052, 0.052, 0.02, 8);
+      lid.translate(cx, 0.935, cz);
+      b.add('white', lid);
+    }
+
+    // Modern sunset timber & steel pergola spanning the rest-area lounge pad
+    const pergX0 = padX0 + 0.22;
+    const pergX1 = padX1 - 0.25;
+    const pergZ0 = 0.8;
+    const pergZ1 = 8.4;
+    const pergH = 3.15;
+    for (const px of [pergX0, pergX1]) {
+      for (const pz of [pergZ0, (pergZ0 + pergZ1) / 2, pergZ1]) {
+        b.add('dark', box(0.14, pergH, 0.14, px, pergH / 2, pz));
+      }
+      b.add('dark', box(0.14, 0.16, pergZ1 - pergZ0 + 0.3, px, pergH, (pergZ0 + pergZ1) / 2));
+    }
+    // timber pergola rafters overhead casting warm sunset stripes
+    for (let pz = pergZ0; pz <= pergZ1 + 0.05; pz += 0.62) {
+      b.add('wood', box(pergX1 - pergX0 + 0.45, 0.11, 0.09, (pergX0 + pergX1) / 2, pergH + 0.1, pz));
+    }
+    // subtle glowing Art-Deco neon trim on the roadside fascia of the pergola
+    b.add('neon', box(0.05, 0.055, pergZ1 - pergZ0, pergX1 + 0.08, pergH + 0.04, (pergZ0 + pergZ1) / 2));
+    b.add('neonCyan', box(0.045, 0.04, pergZ1 - pergZ0, pergX1 + 0.08, pergH - 0.06, (pergZ0 + pergZ1) / 2));
+
+    // warm draped fairy-light bulbs hanging in gentle catenary arcs across the pergola
+    const bulbGeo = (x: number, y: number, z: number, r = 0.055) => {
+      const g = new THREE.IcosahedronGeometry(r, 0);
+      g.translate(x, y, z);
+      return g;
+    };
+    for (const pz of [pergZ0 + 0.6, (pergZ0 + pergZ1) / 2 - 0.5, (pergZ0 + pergZ1) / 2 + 1.2, pergZ1 - 0.6]) {
+      const bulbs = 7;
+      for (let i = 0; i < bulbs; i++) {
+        const t = (i + 0.5) / bulbs;
+        const bx = THREE.MathUtils.lerp(pergX0 + 0.15, pergX1 - 0.15, t);
+        const sag = Math.sin(t * Math.PI) * 0.34;
+        b.add('fairy', bulbGeo(bx, pergH - 0.08 - sag, pz));
+      }
+    }
+
+    // glowing modern architectural bollards lining the lay-by kerb
+    for (const bz of [-8.5, -1.2, 4.6, 10.4, 17.2]) {
+      const bx = LAYBY_X - 0.42;
+      b.add('dark', box(0.18, 0.88, 0.18, bx, 0.44, bz));
+      b.add('fairy', box(0.2, 0.14, 0.2, bx, 0.72, bz));
+      b.add('neon', box(0.19, 0.04, 0.19, bx, 0.84, bz));
+    }
+
+    // sleek illuminated SIXT 24/7 coffee & chill kiosk at the north end of the pad
+    const kx = LAYBY_X - 2.85;
+    const kz = 9.55;
+    b.add('dark', box(2.5, 2.25, 1.05, kx, 1.125, kz));
+    b.add('white', box(2.6, 0.12, 1.15, kx, 2.28, kz));
+    b.add('neon', box(2.54, 0.09, 0.08, kx, 2.15, kz - 0.54));
+    b.add('neonPink', box(2.54, 0.05, 0.08, kx, 2.02, kz - 0.54));
+    // warm glowing coffee machine / display window inset
+    b.add('fairy', box(1.9, 0.95, 0.06, kx, 1.32, kz - 0.53));
+    b.add('orange', box(2.2, 0.55, 0.06, kx, 0.48, kz - 0.53));
+
     // litter bin
     const bin = new THREE.CylinderGeometry(0.26, 0.22, 0.8, 10);
     bin.translate(LAYBY_X - 1.0, 0.5, 0.2);
@@ -447,12 +777,14 @@ export class IntroLocationSet {
 
     // emergency phone pillar and the blue P sign pole (their faces are textured planes, added later)
     b.add('orange', box(0.36, 1.55, 0.3, LAYBY_X - 0.75, 0.775, 15.5));
+    b.add('fairy', box(0.38, 0.08, 0.32, LAYBY_X - 0.75, 1.52, 15.5));
     b.add('steel', box(0.07, 2.6, 0.07, LAYBY_X - 0.8, 1.3, LAYBY_Z0 - 6));
 
-    // reflector posts along the verge
+    // reflector posts along the verge (with tiny glowing dusk reflectors)
     const post = (x: number, z: number) => {
       b.add('white', box(0.12, 1.0, 0.1, x, 0.5, z));
       b.add('dark', box(0.125, 0.22, 0.105, x, 0.74, z));
+      b.add('studWhite', box(0.13, 0.11, 0.04, x, 0.75, z - 0.05));
     };
     for (let z = ROAD_Z0 + 20; z < PORTAL_Z; z += 25) {
       const inLayby = z > LAYBY_Z0 - LAYBY_TAPER - 2 && z < LAYBY_Z1 + LAYBY_TAPER + 2;
@@ -481,6 +813,31 @@ export class IntroLocationSet {
     split(OPP_SHOULDER_X + 0.4, ROAD_Z0, PORTAL_Z);
     split(SHOULDER_X - 0.4, ROAD_Z0, LAYBY_Z0 - LAYBY_TAPER - 2);
     split(SHOULDER_X - 0.4, LAYBY_Z1 + LAYBY_TAPER + 2, PORTAL_Z);
+  }
+
+  /** Sleek twin-arm motorway streetlights lining the median strip, glowing warmly at dusk */
+  private buildStreetlights(b: Batcher): void {
+    const mid = (MEDIAN_X0 + MEDIAN_X1) / 2;
+    for (let z = -196; z <= PORTAL_Z - 16; z += 32) {
+      if (Math.abs(z - BRIDGE_Z) < 16 || Math.abs(z - GANTRY_Z) < 13) continue;
+      const near = Math.abs(z) < 120;
+      const poleKey = near ? 'steel' : 'steelFar';
+      const poleH = 8.8;
+      // tapered mast
+      const mast = new THREE.CylinderGeometry(0.09, 0.17, poleH, 6);
+      mast.translate(mid, poleH / 2, z);
+      b.add(poleKey, mast);
+      // twin angled cantilevered arms over both carriageways
+      for (const side of [-1, 1]) {
+        const arm = new THREE.BoxGeometry(2.5, 0.1, 0.1);
+        arm.rotateZ(side * 0.18);
+        arm.translate(mid + side * 1.25, poleH + 0.18, z);
+        b.add(poleKey, arm);
+        // luminaire head + glowing golden-amber sodium LED panel underneath
+        b.add('dark', box(0.95, 0.14, 0.34, mid + side * 2.45, poleH + 0.42, z));
+        b.add('lamps', box(0.78, 0.08, 0.24, mid + side * 2.45, poleH + 0.33, z));
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ gantry */
@@ -517,28 +874,46 @@ export class IntroLocationSet {
         b.add('steel', diag);
       }
     }
+    // subtle Vice-City cyan & orange accent rails + aviation beacons atop the gantry towers
+    b.add('neonCyan', box(len - 0.4, 0.055, 0.06, cx, yLow - 0.14, z - 0.06));
+    b.add('neon', box(len - 0.4, 0.06, 0.06, cx, yHigh + 0.14, z - 0.06));
+    for (const x of [x0, x1]) {
+      const beacon = new THREE.SphereGeometry(0.14, 8, 6);
+      beacon.translate(x, yHigh + 0.36, z + depth / 2);
+      b.add('beacon', beacon);
+    }
   }
 
   private buildCitySigns(cities: CityConfig[]): void {
     if (cities.length === 0) return;
     const { x0, x1 } = this.gantrySpan();
-    const usable = x1 - x0 - 1.0;
-    const gap = 0.22;
+    const usable = x1 - x0 - 0.8;
+    const gap = 0.2;
     const n = cities.length;
-    const w = Math.min(3.25, (usable - gap * (n - 1)) / n);
-    const h = w * (SIGN_PX.h / SIGN_PX.w);
-    const total = w * n + gap * (n - 1);
+    const weights = cities.map((c) => (c.id === 'munich' ? 1.85 : 1));
+    const weightSum = weights.reduce((a, b) => a + b, 0);
+    const wBase = Math.min(3.25, (usable - gap * (n - 1)) / weightSum);
+    const widths = weights.map((wt) => wBase * wt);
+    const total = widths.reduce((a, b) => a + b, 0) + gap * (n - 1);
     const cx = (x0 + x1) / 2;
     const y = 6.65;
     const plate = new THREE.MeshStandardMaterial({ color: 0x6f747c, roughness: 0.6, metalness: 0.4 });
-    const plateGeo = new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.07);
-    const faceGeo = new THREE.PlaneGeometry(w, h);
-    faceGeo.rotateY(Math.PI); // the signs face the car, which looks down +Z
 
+    let cursor = cx + total / 2;
     cities.forEach((city, i) => {
+      const isMunich = city.id === 'munich';
+      const px = isMunich ? MUNICH_SIGN_PX : SIGN_PX;
+      const w = widths[i];
+      const h = w * (px.h / px.w);
       // the viewer looks down +Z, so their left is +X: the first city hangs leftmost
-      const x = cx + total / 2 - w / 2 - i * (w + gap);
-      const { ctx, texture } = canvasTexture(SIGN_PX.w, SIGN_PX.h);
+      const x = cursor - w / 2;
+      cursor -= w + gap;
+
+      const plateGeo = new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.07);
+      const faceGeo = new THREE.PlaneGeometry(w, h);
+      faceGeo.rotateY(Math.PI); // the signs face the car, which looks down +Z
+
+      const { ctx, texture } = canvasTexture(px.w, px.h);
       const material = new THREE.MeshStandardMaterial({
         map: texture,
         emissiveMap: texture,
@@ -598,8 +973,25 @@ export class IntroLocationSet {
     const portal = new THREE.ExtrudeGeometry(wall, { depth: TUNNEL_END_Z - PORTAL_Z + 2, bevelEnabled: false, curveSegments: 14 });
     portal.translate(0, 0, PORTAL_Z);
     b.add('portal', portal);
-    // coping along the top of the portal wall
+    // coping along the top of the portal wall + subtle cyan accent trim & glowing lane-open arrows
     b.add('concreteFar', box(61, 0.7, 1.2, 16, wallH + 0.2, PORTAL_Z + 0.2));
+    b.add('neonCyan', box(58, 0.1, 0.12, 16, wallH - 0.18, PORTAL_Z - 0.36));
+    // green overhead lane-open arrows above the 3 entry lanes
+    for (let lane = 0; lane < 3; lane++) {
+      const lx = EDGE_LINE_X + LANE_W * (lane + 0.5);
+      const ly = 9.5;
+      const lz = PORTAL_Z - 0.18;
+      b.add('dark', box(1.15, 1.15, 0.16, lx, ly, lz + 0.08));
+      b.add('laneGreen', box(0.18, 0.56, 0.08, lx, ly + 0.12, lz));
+      const wingL = new THREE.BoxGeometry(0.42, 0.16, 0.08);
+      wingL.rotateZ(-0.78);
+      wingL.translate(lx - 0.14, ly - 0.2, lz);
+      const wingR = new THREE.BoxGeometry(0.42, 0.16, 0.08);
+      wingR.rotateZ(0.78);
+      wingR.translate(lx + 0.14, ly - 0.2, lz);
+      b.add('laneGreen', wingL);
+      b.add('laneGreen', wingR);
+    }
     // each tube mouth is traced by a band of SIXT-orange light
     for (const t of tubes) {
       const pts: THREE.Vector3[] = [];
@@ -633,8 +1025,9 @@ export class IntroLocationSet {
       }
     }
 
-    // the hill the tunnel runs into
+    // the hill the tunnel runs into + a distinct coastal peak to the left of the motorway for the SIXT Hollywood sign
     b.add('hill', mound(77, 26, 14, 0.045, [230, 62, 105], [16, -9, HILL_Z]));
+    b.add('hill', mound(91, 20, 12, 0.04, [88, 56, 68], [128, -6, 214]));
   }
 
   private buildBridge(b: Batcher): void {
@@ -659,12 +1052,17 @@ export class IntroLocationSet {
   /* ------------------------------------------------------------------ meadow & trees */
 
   private buildMeadow(b: Batcher): void {
-    // timber fence between rest area and meadow
+    // timber fence between rest area and meadow + warm fairy-light strand along the top rail
     const fx = LAYBY_X - 6.2;
     const z0 = -52;
     const z1 = 46;
     for (let z = z0; z <= z1; z += 3.5) b.add('wood', box(0.14, 1.15, 0.14, fx, 0.57, z));
     for (const y of [0.45, 0.9]) b.add('wood', box(0.07, 0.13, z1 - z0, fx, y, (z0 + z1) / 2));
+    for (let z = -24; z <= 26; z += 1.65) {
+      const bulb = new THREE.IcosahedronGeometry(0.048, 0);
+      bulb.translate(fx + 0.09, 1.02 - Math.abs(Math.sin(z * 0.9)) * 0.08, z);
+      b.add('fairy', bulb);
+    }
 
     // round hay bales scattered over the mown field
     const rng = mulberry32(31);
@@ -679,44 +1077,123 @@ export class IntroLocationSet {
 
   private buildTrees(b: Batcher): void {
     const rng = mulberry32(1234);
-    const tree = (x: number, y: number, z: number, scale: number, near: boolean) => {
+    const trunkBase = createPalmTrunkGeometry();
+    const crownBase = createPalmCrownGeometry();
+    const coconutBase = createCoconutClusterGeometry();
+    const tip = new THREE.Vector3();
+
+    const palm = (x: number, y: number, z: number, scale: number, near: boolean, forcedRotY?: number) => {
       const s = scale;
-      const trunk = new THREE.CylinderGeometry(0.16 * s, 0.26 * s, 2.4 * s, 5);
-      trunk.translate(x, y + 1.2 * s, z);
+      const rotY = forcedRotY ?? rng() * Math.PI * 2;
+      const leanX = (rng() - 0.5) * 0.1;
+      const leanZ = (rng() - 0.5) * 0.1;
+
+      const trunk = trunkBase.clone();
+      trunk.scale(s * 0.95, s, s * 0.95);
+      trunk.rotateY(rotY);
+      trunk.rotateX(leanX);
+      trunk.rotateZ(leanZ);
+      trunk.translate(x, y, z);
       b.add(near ? 'trunk' : 'trunkFar', trunk);
+
+      // Compute exact crown tip after the same scale + rotation + lean
+      tip.copy(PALM_TIP_LOCAL);
+      tip.set(tip.x * s * 0.95, tip.y * s, tip.z * s * 0.95);
+      tip.applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      tip.applyAxisAngle(new THREE.Vector3(1, 0, 0), leanX);
+      tip.applyAxisAngle(new THREE.Vector3(0, 0, 1), leanZ);
+      tip.add(new THREE.Vector3(x, y, z));
+
+      const crownScale = s * (0.94 + rng() * 0.18);
+      const crown = crownBase.clone();
+      crown.scale(crownScale, crownScale, crownScale);
+      crown.rotateY(rotY + rng() * Math.PI);
+      crown.translate(tip.x, tip.y, tip.z);
       const key = (near ? 'foliage' : 'foliageFar') + (rng() < 0.5 ? 'A' : 'B');
-      const tiers: Array<[number, number, number]> = [
-        [2.3, 4.2, 3.4],
-        [1.75, 3.6, 5.6],
-        [1.1, 3.0, 7.6],
-      ];
-      const spin = rng() * Math.PI;
-      for (const [r, h, at] of tiers) {
-        const cone = new THREE.ConeGeometry(r * s, h * s, 7);
-        cone.rotateY(spin);
-        cone.translate(x, y + at * s, z);
-        b.add(key, cone);
+      b.add(key, crown);
+
+      if (near) {
+        const coco = coconutBase.clone();
+        coco.scale(s, s, s);
+        coco.rotateY(rotY);
+        coco.translate(tip.x, tip.y, tip.z);
+        b.add('coconut', coco);
       }
     };
+
+    const clearOfBridge = (_x: number, z: number) => Math.abs(z - BRIDGE_Z) > 20;
+
+    // 1. Hero GTA highway palm colonnade framing the opposite carriageway & lay-by edge
+    for (let z = -110; z <= PORTAL_Z - 14; z += 19) {
+      if (!clearOfBridge(0, z)) continue;
+      const jitterZ = (rng() - 0.5) * 3.5;
+      const x = OPP_SHOULDER_X + 3.4 + rng() * 2.4;
+      const pz = z + jitterZ;
+      palm(x, -0.05, pz, 0.98 + rng() * 0.34, Math.hypot(x, pz) < 130, Math.PI * (0.75 + rng() * 0.5));
+    }
+
+    // Curated framing palms along the lay-by meadow edge (clear of the SIXT billboard and gantry legs)
+    const laybyPalms: Array<[number, number, number, number]> = [
+      [LAYBY_X - 9.2, -38, 1.05, 0.3],
+      [LAYBY_X - 11.5, -24, 1.18, -0.4],
+      [LAYBY_X - 8.8, 7.5, 1.02, 0.5],
+      [LAYBY_X - 11.8, 17.5, 1.2, -0.25],
+      [LAYBY_X - 10.2, 39, 1.12, 0.45],
+      [LAYBY_X - 8.6, 56, 1.04, 0.15],
+      [LAYBY_X - 11.4, 76, 1.24, -0.35],
+      [LAYBY_X - 9.4, 98, 1.1, 0.3],
+      [LAYBY_X - 11.2, 120, 1.16, -0.2],
+      [LAYBY_X - 9.6, 138, 1.05, 0.4],
+    ];
+    for (const [px, pz, ps, rot] of laybyPalms) {
+      palm(px, -0.05, pz, ps, Math.hypot(px, pz) < 130, rot);
+    }
+
+    // Lush coastal shrubs & bougainvillea blossom clusters framing the lay-by, fence & palm bases
+    const addBush = (bx: number, bz: number, r: number, withBlooms: boolean) => {
+      const bush = new THREE.IcosahedronGeometry(r, 1);
+      bush.scale(1.25, 0.72, 1.15);
+      bush.rotateY(rng() * Math.PI);
+      bush.translate(bx, r * 0.42, bz);
+      b.add('shrub', bush);
+      if (withBlooms) {
+        const bloomKey = rng() < 0.62 ? 'bloomPink' : 'bloomCoral';
+        for (let k = 0; k < 4; k++) {
+          const ang = rng() * Math.PI * 2;
+          const dist = r * (0.45 + rng() * 0.55);
+          const fl = new THREE.IcosahedronGeometry(0.14 + rng() * 0.08, 0);
+          fl.translate(bx + Math.cos(ang) * dist, r * (0.45 + rng() * 0.42), bz + Math.sin(ang) * dist);
+          b.add(bloomKey, fl);
+        }
+      }
+    };
+    for (const [px, pz] of laybyPalms) {
+      addBush(px + (rng() - 0.5) * 1.4, pz + (rng() - 0.5) * 1.4, 0.75 + rng() * 0.4, true);
+      addBush(px + (rng() - 0.5) * 2.1, pz + (rng() - 0.5) * 2.1, 0.55 + rng() * 0.3, rng() < 0.65);
+    }
+    for (const bz of [-16, -6, -1.8, 10.9, 13.5, 19.5]) {
+      addBush(LAYBY_X - 5.6 - rng() * 0.9, bz, 0.62 + rng() * 0.35, true);
+    }
+
+    // 2. Scattered palm groves across the countryside & highway flanks (replacing all pine trees)
     const scatter = (n: number, x0: number, x1: number, z0: number, z1: number, keep?: (x: number, z: number) => boolean) => {
       for (let i = 0; i < n; i++) {
         const x = x0 + rng() * (x1 - x0);
         const z = z0 + rng() * (z1 - z0);
         if (keep && !keep(x, z)) continue;
         const near = Math.hypot(x, z) < 125;
-        tree(x, -0.1, z, 0.85 + rng() * 0.75, near);
+        palm(x, -0.1, z, 0.85 + rng() * 0.6, near);
       }
     };
-    const clearOfBridge = (_x: number, z: number) => Math.abs(z - BRIDGE_Z) > 20;
-    // forest beyond the opposite carriageway
-    scatter(230, OPP_SHOULDER_X + 7, OPP_SHOULDER_X + 150, ROAD_Z0 + 60, PORTAL_Z - 6, clearOfBridge);
-    // tree line at the far end of the meadow, and a loose group ahead on the right
-    scatter(170, -230, -74, ROAD_Z0 + 60, PORTAL_Z - 6, clearOfBridge);
-    scatter(26, -66, -16, 62, PORTAL_Z - 8);
-    scatter(60, -70, SHOULDER_X - 9, ROAD_Z0 + 60, -70, clearOfBridge);
+    // palm groves beyond the opposite carriageway
+    scatter(125, OPP_SHOULDER_X + 9, OPP_SHOULDER_X + 145, ROAD_Z0 + 60, PORTAL_Z - 6, clearOfBridge);
+    // palm groves along the far meadow, ahead on the right, and behind the lay-by
+    scatter(95, -225, -72, ROAD_Z0 + 60, PORTAL_Z - 6, clearOfBridge);
+    scatter(24, -64, -18, 58, PORTAL_Z - 10);
+    scatter(40, -70, SHOULDER_X - 11, ROAD_Z0 + 60, -64, clearOfBridge);
 
-    // the tunnel hill is wooded
-    for (let i = 0; i < 110; i++) {
+    // 3. Coastal palms crowning the hillside above the tunnel portal & the left Hollywood mountain
+    for (let i = 0; i < 68; i++) {
       const u = rng() * 2 - 1;
       const v = rng();
       const x = 16 + u * 200;
@@ -726,8 +1203,24 @@ export class IntroLocationSet {
       const y = -9 + 62 * Math.sqrt(yy);
       const z = HILL_Z + zr * 105;
       if (y < 13.5 && x > -48 && x < 80) continue; // not on the portal wall
-      tree(x, y - 1.2, z, 0.9 + rng() * 0.9, false);
+      palm(x, y - 1.2, z, 0.95 + rng() * 0.7, false);
     }
+    // palms dotting the flanks of the left mountain (leaving the SIXT Hollywood sign clear)
+    for (let i = 0; i < 26; i++) {
+      const u = rng() * 2 - 1;
+      const zr = -0.95 + rng() * 1.1;
+      const yy = 1 - u * u - zr * zr;
+      if (yy < 0.08) continue;
+      const x = 128 + u * 86;
+      const z = 214 + zr * 66;
+      const y = -6 + 56 * Math.sqrt(yy);
+      if (x > 76 && x < 152 && z > 165 && z < 212 && y > 26) continue;
+      palm(x, y - 1.0, z, 0.9 + rng() * 0.65, false);
+    }
+
+    trunkBase.dispose();
+    crownBase.dispose();
+    coconutBase.dispose();
   }
 
   /** Two hazy mountain ridges close the horizon all the way round */
@@ -770,8 +1263,91 @@ export class IntroLocationSet {
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
     };
-    ridge(11, 325, 26, 74, '#5f6f6a');
-    ridge(23, 415, 60, 150, '#6b6a86');
+    ridge(11, 325, 26, 74, '#765f7a');
+    ridge(23, 415, 60, 150, '#876487');
+
+    // Distant twilight city skyline clusters peeking over the horizon ridges (leaves sun azimuth clear)
+    const skyRng = mulberry32(404);
+    const towerGeo = new THREE.BoxGeometry(1, 1, 1);
+    const towerMat = new THREE.MeshBasicMaterial({
+      color: '#3c2452',
+      fog: false,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    const crownGeo = new THREE.BoxGeometry(1.06, 0.04, 1.06);
+    const crownMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      fog: false,
+      toneMapped: false,
+      depthWrite: false,
+    });
+    const neonPalette = ['#ff6ab3', '#3ae8ff', '#ff8538', '#d082ff', '#ffd57a'];
+    const clusters = [0.22, 0.92, 2.28, 3.02, 5.52];
+    const specs: Array<{ a: number; w: number; h: number; neon: string }> = [];
+    for (const baseA of clusters) {
+      for (let k = -3; k <= 3; k++) {
+        const a = baseA + k * 0.044 + (skyRng() - 0.5) * 0.014;
+        let dSun = Math.abs(a - sunAz);
+        if (dSun > Math.PI) dSun = Math.PI * 2 - dSun;
+        if (dSun < 0.48) continue;
+        const w = 9 + skyRng() * 12;
+        const h = 24 + (1 - Math.abs(k) / 4.2) * 32 + skyRng() * 14;
+        specs.push({ a, w, h, neon: neonPalette[specs.length % neonPalette.length] });
+      }
+    }
+    const towers = new THREE.InstancedMesh(towerGeo, towerMat, specs.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, specs.length);
+    const dummy = new THREE.Object3D();
+    const cTmp = new THREE.Color();
+    const skyR = 350;
+    specs.forEach((t, i) => {
+      const x = Math.cos(t.a) * skyR;
+      const z = Math.sin(t.a) * skyR;
+      dummy.position.set(x, t.h * 0.5 - 4, z);
+      dummy.rotation.set(0, -t.a, 0);
+      dummy.scale.set(t.w, t.h, t.w * 0.8);
+      dummy.updateMatrix();
+      towers.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(x, t.h - 5.5, z);
+      dummy.scale.set(t.w, t.h, t.w * 0.8);
+      dummy.updateMatrix();
+      crowns.setMatrixAt(i, dummy.matrix);
+      cTmp.set(t.neon).multiplyScalar(1.15);
+      crowns.setColorAt(i, cTmp);
+    });
+    towers.instanceMatrix.needsUpdate = true;
+    crowns.instanceMatrix.needsUpdate = true;
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    towers.frustumCulled = false;
+    crowns.frustumCulled = false;
+    this.group.add(towers, crowns);
+  }
+
+  /** Iconic Hollywood / Vinewood-style "SIXT" sign perched on the coastal mountain to the left of the motorway */
+  private buildHilltopSign(): void {
+    const { ctx, texture } = canvasTexture(1536, 440);
+    const draw = () => {
+      drawSixtHollywoodSign(ctx, 1536, 440);
+      texture.needsUpdate = true;
+    };
+    draw();
+    this.redraw.push(draw);
+    const signMat = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0.97,
+      fog: false,
+      side: THREE.DoubleSide,
+    });
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(70, 20), signMat);
+    // Perched on the upper sunlit slope of the left mountain, well clear of the gantry & tunnel hill
+    signMesh.position.set(114, 48, 188);
+    signMesh.rotation.y = Math.PI + 0.42;
+    signMesh.frustumCulled = false;
+    this.group.add(signMesh);
   }
 
   /* ------------------------------------------------------------------ billboard & small signs */
@@ -805,7 +1381,28 @@ export class IntroLocationSet {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.3, bh + 0.3, 0.16), frameMat);
     frame.position.set(0, 4.4, 0);
     frame.castShadow = true;
-    hoarding.add(frame, face);
+    // subtle Art-Deco sunset neon trim & warm bottom uplights on the SIXT billboard
+    const topNeon = new THREE.Mesh(
+      new THREE.BoxGeometry(bw + 0.36, 0.08, 0.2),
+      new THREE.MeshBasicMaterial({ color: 0xff66b3, toneMapped: false })
+    );
+    topNeon.position.set(0, 4.4 + bh / 2 + 0.18, 0.02);
+    const botNeon = new THREE.Mesh(
+      new THREE.BoxGeometry(bw + 0.36, 0.08, 0.2),
+      new THREE.MeshBasicMaterial({ color: 0x3ae8ff, toneMapped: false })
+    );
+    botNeon.position.set(0, 4.4 - bh / 2 - 0.18, 0.02);
+    hoarding.add(frame, face, topNeon, botNeon);
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8, toneMapped: false });
+    for (const lx of [-3.2, 0, 3.2]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.75), frameMat);
+      arm.position.set(lx, 4.4 - bh / 2 - 0.18, 0.42);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.24), frameMat);
+      hood.position.set(lx, 4.4 - bh / 2 - 0.16, 0.8);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.14), lampMat);
+      lens.position.set(lx, 4.4 - bh / 2 - 0.08, 0.77);
+      hoarding.add(arm, hood, lens);
+    }
     for (const dx of [-3.2, 3.2]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.28), frameMat);
       leg.position.set(dx, 1.3, -0.05);
@@ -840,6 +1437,144 @@ export class IntroLocationSet {
     small('parking', 0.95, LAYBY_X - 0.8, 2.25, LAYBY_Z0 - 6.05, Math.PI);
     // SOS badge on the emergency phone, towards the lay-by
     small('sos', 0.3, LAYBY_X - 0.75 + 0.185, 1.2, 15.5, Math.PI / 2);
+  }
+
+  /** Animated SIXT & Bavarian Rautenflaggen waving in the sunset breeze along the lay-by */
+  private buildFlags(): void {
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#eceef2', roughness: 0.4, metalness: 0.5 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#f4c542', roughness: 0.35, metalness: 0.7 });
+    const windUniform = this.flagWind;
+
+    const makeFlagMat = (kind: 'sixt' | 'bavaria'): THREE.MeshStandardMaterial => {
+      const { ctx, texture } = canvasTexture(256, 160);
+      const drawFlag = () => {
+        if (kind === 'bavaria') {
+          drawBavarianLozenges(ctx, 0, 0, 256, 160, 26, 1);
+        } else {
+          ctx.fillStyle = '#ff5f00';
+          ctx.fillRect(0, 0, 256, 160);
+          ctx.fillStyle = '#111216';
+          ctx.fillRect(0, 126, 256, 34);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '700 84px Oswald, "Arial Narrow", Arial, sans-serif';
+          ctx.fillText('SIXT', 128, 70);
+        }
+        texture.needsUpdate = true;
+      };
+      drawFlag();
+      if (kind === 'sixt') this.redraw.push(drawFlag);
+      const mat = new THREE.MeshStandardMaterial({
+        map: texture,
+        roughness: 0.75,
+        metalness: 0,
+        side: THREE.DoubleSide,
+      });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uFlagWind = windUniform;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uFlagWind;')
+          .replace(
+            '#include <beginnormal_vertex>',
+            `
+            float flagPhase = modelMatrix[3].x * 0.27 + modelMatrix[3].z * 0.19;
+            float flagGust = 0.75 + 0.25 * sin(uFlagWind * 0.7 + flagPhase);
+            float flagA1 = position.x * 4.2 - uFlagWind * 6.2 + flagPhase;
+            float flagA2 = position.x * 9.0 - uFlagWind * 9.5 + position.y * 2.4 + flagPhase;
+            float flagWave = 0.16 * sin(flagA1) + 0.07 * sin(flagA2);
+            float flagZ = position.x * flagGust * flagWave;
+            float flagDzDx = flagGust * (flagWave + position.x * (0.672 * cos(flagA1) + 0.63 * cos(flagA2)));
+            float flagDzDy = flagGust * 0.168 * cos(flagA2);
+            vec3 objectNormal = normalize(vec3(-flagDzDx, -flagDzDy, 1.0));
+            `
+          )
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += flagZ;');
+      };
+      mat.customProgramCacheKey = () => 'intro-flag-wind';
+      return mat;
+    };
+
+    const sixtMat = makeFlagMat('sixt');
+    const bavMat = makeFlagMat('bavaria');
+    const poleGeo = new THREE.CylinderGeometry(0.045, 0.06, 6.2, 6);
+    const finialGeo = new THREE.SphereGeometry(0.11, 6, 4);
+    const clothGeo = new THREE.PlaneGeometry(2.1, 1.3, 14, 5);
+    clothGeo.translate(1.05, 0, 0);
+    clothGeo.computeBoundingSphere();
+    clothGeo.boundingSphere!.radius += 0.6;
+
+    const placements: Array<[number, number, 'sixt' | 'bavaria']> = [
+      [LAYBY_X - 7.8, -17.5, 'sixt'],
+      [LAYBY_X - 7.8, -3.5, 'bavaria'],
+      [LAYBY_X - 6.9, 13.8, 'sixt'],
+    ];
+    for (const [fx, fz, kind] of placements) {
+      const g = new THREE.Group();
+      g.position.set(fx, 0, fz);
+      g.rotation.y = 0.38;
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.y = 3.1;
+      pole.castShadow = true;
+      const finial = new THREE.Mesh(finialGeo, goldMat);
+      finial.position.y = 6.28;
+      const cloth = new THREE.Mesh(clothGeo, kind === 'sixt' ? sixtMat : bavMat);
+      cloth.position.set(0.05, 5.4, 0);
+      g.add(pole, finial, cloth);
+      this.group.add(g);
+    }
+  }
+
+  /** Soft golden-rose sunset dust motes & twilight fireflies drifting around the lay-by and palms */
+  private buildAtmosphereMotes(): void {
+    const rng = mulberry32(777);
+    const count = 180;
+    const positions = new Float32Array(count * 3);
+    const base = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const phase = new Float32Array(count);
+    const palette = [new THREE.Color('#ffd994'), new THREE.Color('#ff96cc'), new THREE.Color('#ff9452')];
+
+    for (let i = 0; i < count; i++) {
+      const x = -22 + rng() * 44;
+      const y = 0.65 + rng() * 8.2;
+      const z = -22 + rng() * 82;
+      base[i * 3] = positions[i * 3] = x;
+      base[i * 3 + 1] = positions[i * 3 + 1] = y;
+      base[i * 3 + 2] = positions[i * 3 + 2] = z;
+      const c = palette[i % palette.length];
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+      phase[i] = rng() * Math.PI * 2;
+    }
+
+    const { ctx, texture } = canvasTexture(64, 64);
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.32, 'rgba(255,240,220,0.65)');
+    grad.addColorStop(1, 'rgba(255,200,180,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    texture.needsUpdate = true;
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.34,
+      map: texture,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+      toneMapped: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    this.group.add(points);
+    this.motes = { points, base, phase };
   }
 
   /* ------------------------------------------------------------------ passing traffic */
@@ -1018,6 +1753,25 @@ export class IntroLocationSet {
       for (const wheel of car.wheels) wheel.rotation.x += spin;
     }
     this.lamps.color.setRGB(1, 0.85, 0.63).multiplyScalar(0.94 + Math.sin(time * 9) * 0.03);
+    this.fairyLights.color.setRGB(1, 0.88, 0.58).multiplyScalar(0.9 + Math.sin(time * 3.1) * 0.1);
+    const beaconPulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(time * 3.6), 3);
+    this.beaconMat.color.setRGB(1, 0.22, 0.28).multiplyScalar(beaconPulse * 1.35);
+    this.flagWind.value = time;
+
+    if (this.motes) {
+      const pos = this.motes.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const { base, phase } = this.motes;
+      for (let i = 0; i < phase.length; i++) {
+        const p = phase[i];
+        pos.setXYZ(
+          i,
+          base[i * 3] + Math.sin(time * 0.55 + p) * 0.65,
+          base[i * 3 + 1] + Math.sin(time * 0.85 + p * 1.7) * 0.35,
+          base[i * 3 + 2] + Math.cos(time * 0.42 + p * 1.3) * 0.55
+        );
+      }
+      pos.needsUpdate = true;
+    }
   }
 
   public dispose(): void {
@@ -1027,7 +1781,7 @@ export class IntroLocationSet {
     const collect = (o: THREE.Object3D): void => {
       // traffic built from fleet cars shares their geometry and materials: not ours to free
       if (o.userData.fleetModel) return;
-      if (o instanceof THREE.Mesh) {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
         geometries.add(o.geometry);
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) materials.add(m);
       }
@@ -1043,6 +1797,7 @@ export class IntroLocationSet {
       m.dispose();
     }
     this.group.removeFromParent();
+    this.motes = null;
     this.signs.length = 0;
     this.traffic.length = 0;
     this.redraw.length = 0;

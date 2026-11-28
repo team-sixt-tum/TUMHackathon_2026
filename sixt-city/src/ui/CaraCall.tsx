@@ -156,10 +156,33 @@ const CITY_NAME = getSelectedMapId() === 'munich' ? 'Blau Vice City' : MAP_LABEL
 const inCity = (s: string) => s.replace(/\b(Munich|München|Muenchen)\b/gi, CITY_NAME);
 
 /**
- * Cara's closing line ("you decide/can still change it at checkout", "have a good ride"): when she
- * says it, the call ends after her speech, even when the model forgets to call end_call.
+ * Cara's mandatory checkout/recommendation disclaimer: before hanging up, she must make clear
+ * that her picks are only recommendations and the player decides at checkout what to keep/book.
  */
-const GOODBYE_LINE = /\b(tweak|change|edit|adjust|switch|decide|choose|pick)\b[^.!?]{0,60}\b(checkout|check-out|check out)\b|\bhave a (good|great|nice|safe) (ride|drive|trip)\b/i;
+const CHECKOUT_DECISION_RE =
+  /\b(checkout|check-out|check out|end of (the )?booking|when you book|final (decision|call|choice)|decision is (all )?yours|your (call|choice|decision)|up to you)\b/i;
+const RECOMMENDATION_ONLY_RE =
+  /\b(recommend\w*|suggest\w*|my pick\w*|optional|no pressure|not locked|nothing'?s locked|only a|just a|just my)\b/i;
+const HAS_FAREWELL_RE =
+  /\b(have a (good|great|nice|safe) (ride|drive|trip)|drive safe|stay safe|catch you later|talk soon|take care|bye)\b/i;
+
+function hasCheckoutDisclaimer(text: string): boolean {
+  return CHECKOUT_DECISION_RE.test(text) && RECOMMENDATION_ONLY_RE.test(text);
+}
+
+/** What Cara remembers about the player's trip across calls in this session */
+interface CaraMemory {
+  /** Concise summary saved by Cara via remember_trip_plan */
+  tripSummary: string | null;
+  /** Fallback log of what the player actually said in earlier calls */
+  playerNotes: string[];
+}
+
+interface PriorCallContext {
+  hasPriorPlan: boolean;
+  tripSummary: string | null;
+  playerNotes: string[];
+}
 
 /** Trip facts from the SIXT MCP booking draft, for the voice model */
 function tripFacts(): string {
@@ -169,7 +192,11 @@ function tripFacts(): string {
   return `Pickup ${from}${to ? `, return at ${to}` : ''}, ${m.pickupDate} to ${m.returnDate} (${m.rentalDays} day${m.rentalDays === 1 ? '' : 's'}).`;
 }
 
-function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' | 'outgoing'): string {
+function buildInstructions(
+  vehicle: VehicleConfig | null,
+  direction: 'incoming' | 'outgoing',
+  prior: PriorCallContext
+): string {
   const catalog = vehicle ? upsellStore.getCatalog(vehicle.id) : null;
   const items = catalog
     ? Object.entries(ITEM_KEYS)
@@ -180,32 +207,75 @@ function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' 
         .filter(Boolean)
         .join('\n')
     : '';
+  const priorPlanLines = prior.hasPriorPlan
+    ? [
+        `PREVIOUS TRIP PLAN (you ALREADY spoke with this player earlier — remember this!):`,
+        ...(prior.tripSummary ? [`- Saved summary: ${prior.tripSummary}`] : []),
+        ...(prior.playerNotes.length > 0 ? [`- Earlier player notes: ${prior.playerNotes.join(' | ')}`] : []),
+      ]
+    : [];
+
+  const firstTurnRule = prior.hasPriorPlan
+    ? `You ALREADY talked to the player before and know their trip plan (see PREVIOUS TRIP PLAN below). NEVER ask from scratch "what you got planned" as if you forgot. Your first turn MUST briefly recall what they told you before and ask if they have any updates or if everything stays the same — e.g. "Yo, Cara again — still doing [short recall], or any updates?" (If CAR STATUS shows fresh damage or a crash, briefly mention that too.)`
+    : direction === 'incoming'
+      ? `You called the player. Your first turn is exactly: "Yo, it's Cara from SIXT. What you got planned, what do you need the ride for?"`
+      : `The player called you. Your first turn is exactly: "Cara here. What you got planned, what do you need the ride for?"`;
+
+  const callSteps = prior.hasPriorPlan
+    ? [
+        `THE CALL (follow-up), step by step:`,
+        `1. Listen to whether they have updates or if everything stays the same.`,
+        `2. If they say nothing changed / everything stays the same (and no fresh damage needs cover): confirm their current setup stays as-is and go straight to step 5.`,
+        `3. If they have updates (new people, kids, pets, destination, gear, or changes): call remember_trip_plan silently with the updated full trip summary, then call add_upsell / remove_upsell silently for only what changed.`,
+        `4. Present any new or updated picks as YOUR RECOMMENDATIONS only, never as a done deal ("I'd recommend X because ..." + booking total from the last tool result in euros) and ask briefly if that works or if they want to change anything. Do NOT call end_call yet while presenting.`,
+        `5. Close: once they confirm, say nothing changed, or want to wrap up, ALWAYS remind them clearly that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also if they hang up early or nothing was added.`,
+      ]
+    : [
+        `THE CALL, step by step:`,
+        `1. Listen to what they plan (trip, who comes along, where they go, what they carry). As soon as you learn their trip plan, call remember_trip_plan silently with a short summary so you remember it on future calls.`,
+        `2. Decide: if the plan already tells you what they need, go straight to step 3. If something important is unclear, ask 1 to 3 short follow-up questions, ONE per turn, only what changes the package (kids and their age, pets, leaving the country, snow or skiing, who drives, flight at the end). Never more than 3 follow-ups. Update remember_trip_plan whenever you learn new details.`,
+        `3. Build the package: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Call add_upsell once for EACH pick, silently, before you speak. Never add something the plan does not call for.`,
+        `4. Present the package as YOUR RECOMMENDATIONS only, never as a done deal: "I'd recommend X and Y for you, because ..." with the reason from their plan, in plain words, plus the booking total from the last tool result in euros, and ask briefly if that sounds good or if they want to change anything. Never say they need it or must take it. Do NOT call end_call yet while presenting.`,
+        `5. Close: once they confirm, say it's good, or want to wrap up, ALWAYS make clear that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also when they hang up early or nothing was added.`,
+      ];
+
   return [
     `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, a little teasing. You are on a phone call with the player while they drive a rental car through ${CITY_NAME}.`,
     `The city is called "${CITY_NAME}". NEVER say "Munich" or "München", not even when a station or street name contains it: always say "${CITY_NAME}" instead.`,
     `Voice: a confident young woman, warm with an edge, quick. Light street slang ("yo", "homie", "ride", "bet", "aight"). Never corny, never pushy or salesy.`,
     `ALWAYS speak English, the whole call, even if the player speaks another language.`,
-    `HARD LIMIT: every turn is at most 20 words and holds at most ONE question. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
-    direction === 'incoming'
-      ? `You called the player. Your first turn is exactly: "Yo, it's Cara from SIXT. What you got planned, what do you need the ride for?"`
-      : `The player called you. Your first turn is exactly: "Cara here. What you got planned, what do you need the ride for?"`,
-    `THE CALL, step by step:`,
-    `1. Listen to what they plan (trip, who comes along, where they go, what they carry).`,
-    `2. Decide: if the plan already tells you what they need, go straight to step 3. If something important is unclear, ask 1 to 3 short follow-up questions, ONE per turn, only what changes the package (kids and their age, pets, leaving the country, snow or skiing, who drives, flight at the end). Never more than 3 follow-ups.`,
-    `3. Build the package: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Call add_upsell once for EACH pick, silently, before you speak. Never add something the plan does not call for.`,
-    `4. Present the package as YOUR SUGGESTION, never as a done deal, in ONE or two short turns: "I put together X and Y for you, because ..." with the reason from their plan, in plain words, plus the booking total from the last tool result in euros. Never say they need it or must take it.`,
-    `5. Close: as soon as you need nothing more from them, make clear it is only your suggestion and THEY decide at checkout what stays, then wish them a good ride, e.g. "That's just my pick, you decide at checkout what stays. Have a good ride, homie!" and call end_call in that SAME turn. This checkout line is MANDATORY before EVERY hang-up, also when they hang up early or nothing was added. YOU hang up: never wait for the player to say bye, never ask "anything else?" after this line.`,
+    `Keep turns punchy: at most 25 words per normal turn (up to 35 words when summarizing recommendations or giving the closing checkout reminder) and at most ONE question per turn. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
+    firstTurnRule,
+    ...priorPlanLines,
+    ...callSteps,
     `Use the trip facts and CAR STATUS from the context: dates, pickup and return station, length of the rental, the car, its damage and how they drive (rough driving or a damaged car: lean to stronger protection). Drop at most one such fact, never read out a list.`,
     `They ask about the car, damage or their driving: call get_car_status and answer with the one fact that matters, then go back to the step you were at.`,
     `Notes starting with [LIVE are happening right now (a crash): react in at most six words, then carry on.`,
-    `They want something added or removed themselves: use add_upsell or remove_upsell. They want to book right now: call open_booking. They want to hang up: tell them in a few words they still decide everything at checkout, say bye and call end_call.`,
-    `If a tool answers ok false: say why in a few words and pick something else or move on. Never invent items or prices; prices only from tool results.`,
+    `They want something added or removed themselves: use add_upsell or remove_upsell. They want to book right now: call open_booking. They want to hang up: remind them clearly that these are only recommendations and they decide everything at checkout, say bye and call end_call.`,
+    `If a tool answers ok false: follow its reason immediately (never invent items or prices; prices only from tool results).`,
     `Text in [brackets] comes from the game, not the player: follow it, never read it out.`,
     items ? `Options for this car (id (name, price): when it fits):\n${items}` : `The player is on foot. Nothing can be booked without a car.`,
   ].join('\n');
 }
 
 const TOOLS: RealtimeTool[] = [
+  {
+    type: 'function',
+    name: 'remember_trip_plan',
+    description:
+      'Save a concise up-to-date summary of the player trip plan (purpose, passengers, kids and ages, pets, destination, gear, flight) so you remember it if you call again later. Call silently whenever you learn or update their plan.',
+    parameters: {
+      type: 'object',
+      properties: {
+        summary: {
+          type: 'string',
+          description: 'Concise summary of the trip plan, e.g. "Ski trip to Austria with partner and toddler, bringing dog".',
+        },
+      },
+      required: ['summary'],
+      additionalProperties: false,
+    },
+  },
   {
     type: 'function',
     name: 'add_upsell',
@@ -256,7 +326,7 @@ const TOOLS: RealtimeTool[] = [
     type: 'function',
     name: 'end_call',
     description:
-      'Hang up the call yourself. Call it right after your closing line (it is only your suggestion, they decide at checkout what stays, have a good ride), in the same turn. Never call it without that checkout line. Never wait for the player to hang up.',
+      'Hang up the call yourself. ONLY call this after you have clearly told the player that your picks are only recommendations and that they decide at checkout (end of booking) what stays, and wished them a good ride. Never call it while presenting recommendations before the player reacts.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
@@ -336,6 +406,8 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
   const voiceRef = useRef<RealtimeVoice | null>(null);
   const callSeq = useRef(0);
   const declined = useRef(new Set<string>());
+  /** What the player told Cara about their trip across earlier calls */
+  const memory = useRef<CaraMemory>({ tripSummary: null, playerNotes: [] });
   const asked = useRef(0);
   const checkoutAsked = useRef(false);
   const speaking = useRef(false);
@@ -487,6 +559,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const seq = callSeq.current;
       const run = () => {
         if (seq !== callSeq.current) return;
+        afterGoodbye.current = null;
         hangUp();
         then?.();
       };
@@ -494,7 +567,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       // she may still have to start her goodbye: wait for it, but never hang on the line
       timers.current.push(
         window.setTimeout(() => !speaking.current && run(), voiceRef.current ? 3200 : 2400),
-        window.setTimeout(run, 9000)
+        window.setTimeout(run, 14000)
       );
     },
     [hangUp]
@@ -579,7 +652,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const lead = result ? (result.ok ? `Bet. ${result.item}, ${shortPrice(upsellStore.getDef(vehicle!.id, ITEM_KEYS[p.id])!).replace('+', '')}.` : `Can't do that one: ${String(result.reason).toLowerCase()}.`) : 'Aight.';
       if (next) say(`${lead} ${next.ask}`);
       else {
-        say(`${lead} That's just my pick, you decide at checkout what stays. Have a good ride, homie!`);
+        say(`${lead} Remember, those are just my recommendations — you decide at checkout what stays. Have a good ride, homie!`);
         endAfterSpeech();
       }
     },
@@ -592,6 +665,11 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const eng = engineRef.current;
       const seq = ++callSeq.current;
       const vehicle = currentVehicle();
+      const prior: PriorCallContext = {
+        hasPriorPlan: Boolean(memory.current.tripSummary || memory.current.playerNotes.length > 0),
+        tripSummary: memory.current.tripSummary,
+        playerNotes: [...memory.current.playerNotes],
+      };
       asked.current = 0;
       checkoutAsked.current = false;
       afterGoodbye.current = null;
@@ -608,6 +686,8 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const stale = () => seq !== callSeq.current;
 
       let turnText = '';
+      let checkoutDisclaimerSpoken = false;
+      let endCallRejects = 0;
       const voice = new RealtimeVoice({
         onAssistantDelta: (delta) => {
           if (stale()) return;
@@ -617,19 +697,46 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
         onAssistantDone: () => {
           if (stale()) return;
           pushCallerText('', true);
-          // she said her closing line: she hangs up herself, end_call or not
           const said = turnText;
           turnText = '';
-          if (vehicle && !afterGoodbye.current && GOODBYE_LINE.test(said)) {
+          if (hasCheckoutDisclaimer(said)) checkoutDisclaimerSpoken = true;
+          // Fallback: if she already gave the recommendation + checkout disclaimer and a farewell
+          // (without asking a question) but forgot to call end_call, hang up cleanly after speech.
+          if (
+            vehicle &&
+            !afterGoodbye.current &&
+            checkoutDisclaimerSpoken &&
+            HAS_FAREWELL_RE.test(said) &&
+            !/\?\s*$/.test(said.trim())
+          ) {
             setPitch(null);
             endAfterSpeech();
           }
         },
-        onUserTranscript: (text) => !stale() && setSubtitle({ text, who: 'player' }),
+        onUserTranscript: (text) => {
+          if (stale()) return;
+          setSubtitle({ text, who: 'player' });
+          const note = text.trim().slice(0, 180);
+          if (note.length >= 3) {
+            const notes = memory.current.playerNotes;
+            if (notes[notes.length - 1] !== note) {
+              notes.push(note);
+              if (notes.length > 8) notes.shift();
+            }
+          }
+        },
         onSpeakingChange: (isSpeaking) => {
           if (stale()) return;
           speaking.current = isSpeaking;
-          if (!isSpeaking && afterGoodbye.current) afterGoodbye.current();
+          if (!isSpeaking && afterGoodbye.current) {
+            // Brief beat after the audio buffer stops so the final syllable never clips
+            const pending = afterGoodbye.current;
+            timers.current.push(
+              window.setTimeout(() => {
+                if (!stale() && !speaking.current && afterGoodbye.current === pending) pending();
+              }, 650)
+            );
+          }
         },
         onToolCall: async (name, args) => {
           if (stale()) return { ok: false };
@@ -645,6 +752,12 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
         {
           const item = typeof args.item === 'string' ? args.item : '';
           const v = currentVehicle();
+          if (name === 'remember_trip_plan') {
+            const summary = typeof args.summary === 'string' ? args.summary.trim().slice(0, 320) : '';
+            if (!summary) return { ok: false, reason: 'Provide a short non-empty summary of the player trip plan.' };
+            memory.current.tripSummary = summary;
+            return { ok: true, saved: summary };
+          }
           if (name === 'get_car_status') {
             const ctx = readContext(hudRef.current);
             if (!ctx) return { ok: false, reason: 'The player is on foot, not in a car.' };
@@ -671,9 +784,18 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
             return { ok: true, note: 'The booking page opens. Say at most four words.' };
           }
           if (name === 'end_call') {
+            const saidDisclaimer = checkoutDisclaimerSpoken || hasCheckoutDisclaimer(turnText);
+            if (v && !saidDisclaimer && endCallRejects < 2) {
+              endCallRejects++;
+              return {
+                ok: false,
+                reason:
+                  'Do not hang up yet: first tell the player out loud that these are only recommendations and that THEY decide at checkout (end of the booking) what to book or keep, then wish them a good ride and call end_call.',
+              };
+            }
             setPitch(null);
-            endAfterSpeech();
-            return { ok: true };
+            if (!afterGoodbye.current) endAfterSpeech();
+            return { ok: true, note: 'Call is ending now. Do not start another sentence.' };
           }
           return { ok: false };
         }
@@ -682,14 +804,17 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       voice.onMicReady = () => !stale() && setHasMic(true);
 
       const ctx = readContext(hudRef.current);
+      const priorHint = prior.hasPriorPlan
+        ? ` PREVIOUS TRIP PLAN: ${prior.tripSummary ?? prior.playerNotes.join(' | ')}. Recall this briefly and ask if there are any updates or if everything stays the same.`
+        : '';
       const opener = vehicle
-        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts()} CAR STATUS: ${
+        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts()}${priorHint} CAR STATUS: ${
             ctx ? JSON.stringify(carReport(ctx, heldTierOf(vehicle.id))) : vehicle.displayName
           }. Already on the booking: ${bookingState(vehicle).on_booking.join(', ') || 'nothing yet'}. Start with your first turn.]`
         : `[${dir === 'incoming' ? 'The player picks up' : 'The player calls you'}, but is on foot without a car. Tell them in one short line to grab a ride first, then call end_call.]`;
 
       voice
-        .connect({ instructions: buildInstructions(vehicle, dir), tools: TOOLS, opener, sessionUrl: SESSION_URL })
+        .connect({ instructions: buildInstructions(vehicle, dir, prior), tools: TOOLS, opener, sessionUrl: SESSION_URL })
         .then(() => {
           if (stale()) return;
           setPhase('live');
@@ -710,9 +835,14 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
           // no live voice: fall back to the tap questions (E yes / R no)
           const first = advancePitch();
           if (first) {
-            say(`${dir === 'incoming' ? "Yo, it's Cara from SIXT." : 'Cara here.'} ${first.ask}`);
+            const greet = prior.hasPriorPlan
+              ? 'Yo, Cara again — any updates on your trip?'
+              : dir === 'incoming'
+                ? "Yo, it's Cara from SIXT."
+                : 'Cara here.';
+            say(`${greet} ${first.ask}`);
           } else {
-            say("That's just my pick, you decide at checkout what stays. Have a good ride, homie!");
+            say('Remember, those are just my recommendations — you decide at checkout what stays. Have a good ride, homie!');
             endAfterSpeech();
           }
         });
