@@ -552,16 +552,11 @@ export const Hud: React.FC<HudProps> = ({
         <div className="hud-bottom-right">
           {/* Active car: danger banner (fire / wreck only) + upgrades + booking strip */}
           <div className="fx-drive-stack">
-            {activeCond && (activeCond.stage === 'critical_fire' || activeCond.isWrecked) && (
-              <div className={`fx-danger-banner ${activeCond.isWrecked ? 'wrecked' : 'fire'}`}>
+            {/* engine fire only: once the car is wrecked the Wasted screen takes over (Enter continues) */}
+            {activeCond && activeCond.stage === 'critical_fire' && !activeCond.isWrecked && (
+              <div className="fx-danger-banner fire">
                 <span className="fx-danger-dot" />
-                {isMobile
-                  ? activeCond.isWrecked
-                    ? 'WRECKED · TAP FIX OR EXIT'
-                    : 'ENGINE FIRE · TAP FIX OR EXIT'
-                  : activeCond.isWrecked
-                    ? 'WRECKED · [F] REPAIR · [E] EXIT'
-                    : 'ENGINE FIRE · [F] REPAIR · [E] EXIT'}
+                {isMobile ? 'ENGINE FIRE · TAP FIX OR EXIT' : 'ENGINE FIRE · [F] REPAIR · [E] EXIT'}
               </div>
             )}
 
