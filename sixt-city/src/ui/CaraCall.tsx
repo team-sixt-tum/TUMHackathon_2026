@@ -279,12 +279,13 @@ interface AddResult {
 interface CaraCallProps {
   engine: GameEngine | null;
   hud: HudSnapshot;
+  isMobile?: boolean;
   /** false while a menu or cutscene owns the screen: no ringing, a running call ends */
   enabled: boolean;
   onOpenBooking: (vehicle: VehicleConfig) => void;
 }
 
-export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpenBooking }) => {
+export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = false, enabled, onOpenBooking }) => {
   useUpsellVersion();
   const [phase, setPhaseState] = useState<Phase>('idle');
   const [direction, setDirection] = useState<'incoming' | 'outgoing'>('incoming');
@@ -937,26 +938,46 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
         <footer className="cara-keys">
           {phase === 'ringing' && (
             <>
-              <span className="cara-ring-key">
+              <span
+                className="cara-ring-key"
+                onClick={() => startCall('incoming')}
+                role="button"
+                tabIndex={0}
+              >
                 <span className="cara-btn accept">
                   <Phone size={15} />
                 </span>
                 <span className="fx-action primary">
                   <kbd>E</kbd>
+                  {isMobile ? 'ANSWER' : null}
                 </span>
               </span>
-              <span className="cara-ring-key">
+              <span
+                className="cara-ring-key"
+                onClick={() => {
+                  nextCallIn.current = randomIn(CALL_WINDOWS.afterDecline);
+                  setPhase('idle');
+                }}
+                role="button"
+                tabIndex={0}
+              >
                 <span className="cara-btn decline">
                   <PhoneOff size={15} />
                 </span>
                 <span className="fx-action">
                   <kbd>R</kbd>
+                  {isMobile ? 'DECLINE' : null}
                 </span>
               </span>
             </>
           )}
           {phase === 'connecting' && (
-            <span className="fx-action">
+            <span
+              className="fx-action"
+              onClick={() => hangUp(CALL_WINDOWS.afterDecline)}
+              role="button"
+              tabIndex={0}
+            >
               <kbd>R</kbd>CANCEL
             </span>
           )}
@@ -964,27 +985,84 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
             <>
               {pitch ? (
                 <div className="cara-answer">
-                  <span className="fx-action primary">
+                  <span
+                    className="fx-action primary"
+                    onClick={() => void answerPitch(true)}
+                    role="button"
+                    tabIndex={0}
+                  >
                     <kbd>E</kbd>YEAH
                   </span>
-                  <span className="fx-action">
+                  <span
+                    className="fx-action"
+                    onClick={() => {
+                      const open = pitchRef.current;
+                      const v = hudRef.current.mode === 'vehicle' ? hudRef.current.activeVehicle : null;
+                      if (open && v && open.id !== CHECKOUT) declined.current.add(`${v.id}:${open.group ?? open.id}`);
+                      hangUp(CALL_WINDOWS.afterDecline);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                  >
                     <kbd>R</kbd>HANG UP
                   </span>
                 </div>
               ) : (
                 <div className="cara-answer">
-                  <span className="fx-action">
+                  <span
+                    className="fx-action"
+                    onClick={() => hangUp(CALL_WINDOWS.afterDecline)}
+                    role="button"
+                    tabIndex={0}
+                  >
                     <kbd>R</kbd>HANG UP
                   </span>
                 </div>
               )}
               {!textOnly && (
-                <div className={`cara-talk ${talking ? 'on' : ''}`}>
+                <div
+                  className={`cara-talk ${talking ? 'on' : ''}`}
+                  onPointerDown={
+                    hasMic
+                      ? (e) => {
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          clearCallerText();
+                          if (voiceRef.current?.startTalking()) {
+                            setTalking(true);
+                            setSubtitle(null);
+                          }
+                        }
+                      : undefined
+                  }
+                  onPointerUp={
+                    hasMic
+                      ? () => {
+                          voiceRef.current?.stopTalking();
+                          setTalking(false);
+                        }
+                      : undefined
+                  }
+                  onPointerCancel={
+                    hasMic
+                      ? () => {
+                          voiceRef.current?.stopTalking();
+                          setTalking(false);
+                        }
+                      : undefined
+                  }
+                >
                   {hasMic ? <Mic size={12} /> : <MicOff size={12} />}
                   {hasMic ? (
-                    <>
-                      HOLD <kbd>E</kbd> {talking ? 'LISTENING…' : 'TO TALK'}
-                    </>
+                    isMobile ? (
+                      <>{talking ? 'LISTENING…' : 'HOLD TO TALK'}</>
+                    ) : (
+                      <>
+                        HOLD <kbd>E</kbd> {talking ? 'LISTENING…' : 'TO TALK'}
+                      </>
+                    )
+                  ) : isMobile ? (
+                    'NO MIC · TAP BUTTONS'
                   ) : (
                     'NO MIC · USE THE KEYS'
                   )}

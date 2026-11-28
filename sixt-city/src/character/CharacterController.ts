@@ -584,17 +584,23 @@ export class CharacterController {
   public stepPhysics(dt: number, input: InputManager, cameraYaw: number): void {
     if (!this.active) return;
 
-    // Camera-relative horizontal movement vector
-    const forwardInput =
+    // Camera-relative horizontal movement vector (keyboard + optional mobile analog joystick)
+    const analog = input.getAnalogMove();
+    const keyForward =
       (input.isAnyDown(['KeyW', 'ArrowUp']) ? 1 : 0) -
       (input.isAnyDown(['KeyS', 'ArrowDown']) ? 1 : 0);
-    const rightInput =
+    const keyRight =
       (input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0) -
       (input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0);
 
-    const hasMove = forwardInput !== 0 || rightInput !== 0;
+    const forwardInput = keyForward !== 0 ? keyForward : analog.y;
+    const rightInput = keyRight !== 0 ? keyRight : analog.x;
+    const analogMag = Math.min(1, Math.hypot(analog.x, analog.y));
+
+    const hasMove = Math.abs(forwardInput) > 0.05 || Math.abs(rightInput) > 0.05;
+    const moveScale = keyForward !== 0 || keyRight !== 0 ? 1 : analogMag;
     this.isSprinting = hasMove && (input.isDown('ShiftLeft') || input.isDown('ShiftRight'));
-    const targetSpeed = hasMove ? (this.isSprinting ? 8.4 : 4.7) : 0;
+    const targetSpeed = hasMove ? (this.isSprinting ? 8.4 : 4.7 * moveScale) : 0;
 
     // Camera looks in (-sin(yaw), -cos(yaw)); right is (cos(yaw), -sin(yaw))
     const camFwdX = -Math.sin(cameraYaw);

@@ -825,6 +825,26 @@ export class VehicleUpgradeVisuals {
   }
 
   /**
+   * Door-mirror renders in the cockpit view: the (otherwise hidden) driver shows up as a real
+   * reflection, head turned the way the player looks (yaw: + = left/+X, pitch: + = down, chassis
+   * space). `on = false` restores the cockpit state.
+   */
+  public setDriverReflection(on: boolean, yaw = 0, pitch = 0): void {
+    const d = this.driverObj;
+    if (!d) return;
+    d.group.visible = on || !this.hideDriverForCockpit;
+    const y = on ? THREE.MathUtils.clamp(yaw, -1.3, 1.3) : 0;
+    const p = on ? THREE.MathUtils.clamp(pitch, -0.5, 0.6) : 0;
+    if (d.headRest) {
+      d.headPivot.quaternion.copy(d.headRest).multiply(this.lookQuat.setFromEuler(this.lookEuler.set(p, y, 0)));
+    } else {
+      d.headPivot.rotation.set(p, y, 0);
+    }
+    // the mirror pass skips the scene-wide matrix update: refresh the driver (and the head bones)
+    if (on) d.group.updateMatrixWorld(true);
+  }
+
+  /**
    * Seats a person with their eyes at `eye` (chassis space): the player's character as the
    * driver, the woman as an additional driver; the simple figure stands in while a model loads.
    */

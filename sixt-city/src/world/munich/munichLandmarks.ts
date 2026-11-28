@@ -484,37 +484,46 @@ function buildFeldherrnhalle(mats: Materials, physics: PhysicsWorld): THREE.Grou
   const loggiaH = 13.8; // y = 2.6 .. 16.4
   const bayW = 9.6;
 
-  // 1. Rusticated podium
-  const pod = new THREE.Mesh(new THREE.BoxGeometry(W, podH, D), mats.limestoneDark);
-  pod.position.y = podH / 2;
+  // 1. Rusticated podium (body ends cleanly underneath the cornice cap to prevent floor z-fighting)
+  const corniceH = 0.28;
+  const podBodyH = podH - corniceH;
+  const pod = new THREE.Mesh(new THREE.BoxGeometry(W, podBodyH, D), mats.limestoneDark);
+  pod.position.y = podBodyH / 2;
   g.add(pod);
-  const podCornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.28, D + 0.5), mats.limestoneTrim);
-  podCornice.position.y = podH - 0.14;
+  const podCornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, corniceH, D + 0.5), mats.limestoneTrim);
+  podCornice.position.y = podH - corniceH / 2;
   g.add(podCornice);
 
   // 2. Grand Freitreppe (broad ceremonial stairs extending into Odeonsplatz, local +Z)
   const stairW = 12.0;
   const stairD = 5.8;
   const steps = 11;
-  for (let i = 0; i < steps; i++) {
+  const stairRunD = stairD - 0.25;
+  const treadSteps = steps - 1; // podCornice (y = podH) forms the top landing
+  for (let i = 0; i < treadSteps; i++) {
     const h = podH / steps;
-    const d = stairD * (1 - i / steps);
+    const d = 0.25 + stairRunD * (1 - i / treadSteps);
     const step = new THREE.Mesh(new THREE.BoxGeometry(stairW, h, d), mats.graniteLight);
     step.position.set(0, h * (i + 0.5), D / 2 + d / 2);
     g.add(step);
   }
   // Flanking cheek walls + Bavarian lions on sculpted pedestals
+  const pedZ = D / 2 + stairD - 1.1;
+  const pedD = 3.1;
+  const cheekStartZ = D / 2;
+  const cheekEndZ = pedZ - pedD / 2;
+  const cheekD = cheekEndZ - cheekStartZ;
   for (const sx of [-1, 1]) {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(1.8, podH * 0.72, stairD + 0.4), mats.limestone);
-    cheek.position.set(sx * (stairW / 2 + 0.9), podH * 0.36, D / 2 + stairD / 2);
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(1.8, podH * 0.72, cheekD), mats.limestone);
+    cheek.position.set(sx * (stairW / 2 + 0.9), podH * 0.36, (cheekStartZ + cheekEndZ) / 2);
     g.add(cheek);
 
-    const ped = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.35, 3.1), mats.limestoneTrim);
-    ped.position.set(sx * (stairW / 2 + 1.05), 1.175, D / 2 + stairD - 1.1);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.35, pedD), mats.limestoneTrim);
+    ped.position.set(sx * (stairW / 2 + 1.05), 1.175, pedZ);
     g.add(ped);
 
     const pedCap = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.24, 3.35), mats.limestone);
-    pedCap.position.set(sx * (stairW / 2 + 1.05), 2.42, D / 2 + stairD - 1.1);
+    pedCap.position.set(sx * (stairW / 2 + 1.05), 2.42, pedZ);
     g.add(pedCap);
 
     const lion = createLion(1.42, mats.marble, true);
@@ -571,21 +580,25 @@ function buildFeldherrnhalle(mats: Materials, physics: PhysicsWorld): THREE.Grou
   }
 
   // 5. Open side arches (east & west flanks, spanning flush between front piers and back wall)
+  const sideBackZ = -D / 2 + 1.35;
+  const sideFrontZ = frontZ - 1.75 / 2;
+  const sideSpan = sideFrontZ - sideBackZ;
+  const sideMidZ = (sideBackZ + sideFrontZ) / 2;
   for (const sx of [-1, 1]) {
-    const sideArch = createArchSpandrel(D - 1.4, loggiaH, 3.6, springY, 1.45, mats.limestone);
+    const sideArch = createArchSpandrel(sideSpan, loggiaH, 3.6, springY, 1.45, mats.limestone);
     sideArch.rotation.y = Math.PI / 2;
-    sideArch.position.set(sx * (W / 2 - 0.72), podH, 0);
+    sideArch.position.set(sx * (W / 2 - 0.725), podH, sideMidZ);
     g.add(sideArch);
 
     const sideMold = createArchivolt(3.6, 0.38, 1.66, mats.limestoneTrim);
     sideMold.rotation.y = Math.PI / 2;
-    sideMold.position.set(sx * (W / 2 - 0.72), podH + springY, 0);
+    sideMold.position.set(sx * (W / 2 - 0.725), podH + springY, sideMidZ);
     g.add(sideMold);
   }
 
   // 6. Vaulted ceiling slab + interior ribs
-  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, 0.7, D - 0.4), mats.limestoneDark);
-  ceiling.position.set(0, podH + loggiaH - 0.35, 0);
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(W - 2.9, 0.7, sideSpan), mats.limestoneDark);
+  ceiling.position.set(0, podH + loggiaH - 0.36, sideMidZ);
   g.add(ceiling);
   for (const rx of [-bayW / 2, bayW / 2]) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, D - 1.5), mats.limestoneTrim);
@@ -3202,34 +3215,39 @@ function buildMunichStreetIcons(
     opts.physics.addStaticCylinder(sx, 1.5, sz, 1.5, 0.16);
   }
 
-  // --- Classic German / Munich MVG "H" Haltestelle signs
+  // --- Classic German / Munich MVG "H" Haltestelle signs (Zeichen 224)
   const hTex = canvasTexture(
-    256,
+    512,
     (ctx, s) => {
-      ctx.fillStyle = '#f2c300';
+      ctx.fillStyle = '#f4c300';
       ctx.fillRect(0, 0, s, s);
+      // Outer crisp green ring (Zeichen 224)
       ctx.beginPath();
-      ctx.arc(s / 2, s / 2, s * 0.42, 0, Math.PI * 2);
+      ctx.arc(s / 2, s / 2, s * 0.435, 0, Math.PI * 2);
       ctx.strokeStyle = '#006b3c';
-      ctx.lineWidth = 22;
+      ctx.lineWidth = s * 0.085;
       ctx.stroke();
+      // Bold upright green "H"
       ctx.fillStyle = '#006b3c';
-      ctx.font = '900 144px Inter, Arial, sans-serif';
+      ctx.font = `900 ${Math.round(s * 0.56)}px Inter, Arial, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('H', s / 2, s / 2 + 8);
+      ctx.fillText('H', s / 2, s / 2 + s * 0.03);
     },
     false
   );
-  const hMat = new THREE.MeshStandardMaterial({ map: hTex, roughness: 0.35 });
-  const hRimMat = new THREE.MeshStandardMaterial({ color: '#f2c300', roughness: 0.35 });
+  const hFaceMat = new THREE.MeshStandardMaterial({ map: hTex, roughness: 0.35, metalness: 0.05 });
+  const hRimMat = new THREE.MeshStandardMaterial({ color: '#006b3c', roughness: 0.4, metalness: 0.25 });
   const mvgBlue = new THREE.MeshStandardMaterial({ color: '#004c97', roughness: 0.45 });
+  const timetablePaper = new THREE.MeshStandardMaterial({ color: '#f3f1ea', roughness: 0.7 });
 
   // Open rim cylinder + upright front/back CircleGeometry faces (CylinderGeometry cap UVs are rotated 90° when stood upright)
-  const hPoleGeo = new THREE.CylinderGeometry(0.045, 0.055, 3.25, 8);
-  const hRimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.06, 24, 1, true);
-  const hFaceGeo = new THREE.CircleGeometry(0.28, 24);
-  const hTimetableGeo = new THREE.BoxGeometry(0.42, 0.72, 0.08);
+  const hRimGeo = new THREE.CylinderGeometry(0.30, 0.30, 0.076, 28, 1, true);
+  hRimGeo.rotateX(Math.PI / 2);
+  const hFaceGeo = new THREE.CircleGeometry(0.296, 28);
+  const hPoleGeo = new THREE.CylinderGeometry(0.036, 0.046, 2.99, 10);
+  const timetableBoxGeo = new THREE.BoxGeometry(0.42, 0.72, 0.12);
+  const timetableFaceGeo = new THREE.PlaneGeometry(0.34, 0.54);
 
   const busStops: Array<{ x: number; z: number; yaw: number }> = [
     { x: -124.0, z: -565.0, yaw: -0.3 }, // Ludwigstraße south of BSB
@@ -3246,27 +3264,38 @@ function buildMunichStreetIcons(
     stop.position.set(sx, 0, sz);
     stop.rotation.y = bs.yaw;
 
+    // Pole seats cleanly into the bottom of the rim (top y = 2.99, radius 0.036 < rim half-depth 0.038)
     const pole = new THREE.Mesh(hPoleGeo, silverMat);
-    pole.position.y = 1.625;
+    pole.position.y = 1.495;
     stop.add(pole);
 
-    const discRim = new THREE.Mesh(hRimGeo, hRimMat);
-    discRim.rotation.x = Math.PI / 2;
-    discRim.position.y = 3.28;
-    stop.add(discRim);
+    // Clean green metallic rim + two upright CircleGeometry faces (front + back) so "H" is never rotated/smeared
+    const rim = new THREE.Mesh(hRimGeo, hRimMat);
+    rim.position.y = 3.28;
+    stop.add(rim);
 
-    const discFront = new THREE.Mesh(hFaceGeo, hMat);
-    discFront.position.set(0, 3.28, 0.03);
-    stop.add(discFront);
+    const frontFace = new THREE.Mesh(hFaceGeo, hFaceMat);
+    frontFace.position.set(0, 3.28, 0.038);
+    stop.add(frontFace);
 
-    const discBack = new THREE.Mesh(hFaceGeo, hMat);
-    discBack.rotation.y = Math.PI;
-    discBack.position.set(0, 3.28, -0.03);
-    stop.add(discBack);
+    const backFace = new THREE.Mesh(hFaceGeo, hFaceMat);
+    backFace.position.set(0, 3.28, -0.038);
+    backFace.rotation.y = Math.PI;
+    stop.add(backFace);
 
-    const timetable = new THREE.Mesh(hTimetableGeo, mvgBlue);
+    // MVG timetable housing (0.12 m deep > 0.09 m pole diameter so the pole never clips through)
+    const timetable = new THREE.Mesh(timetableBoxGeo, mvgBlue);
     timetable.position.y = 1.65;
     stop.add(timetable);
+
+    const ttFront = new THREE.Mesh(timetableFaceGeo, timetablePaper);
+    ttFront.position.set(0, 1.63, 0.062);
+    stop.add(ttFront);
+
+    const ttBack = new THREE.Mesh(timetableFaceGeo, timetablePaper);
+    ttBack.position.set(0, 1.63, -0.062);
+    ttBack.rotation.y = Math.PI;
+    stop.add(ttBack);
 
     castReceive(stop);
     g.add(stop);

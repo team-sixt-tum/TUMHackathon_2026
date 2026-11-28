@@ -28,7 +28,7 @@ import {
   getWorldItemDefinition,
 } from '../inventory/collectedItems';
 import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
-import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
+import { HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
@@ -37,11 +37,13 @@ import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersi
 interface HudProps {
   hud: HudSnapshot;
   mcpFleet: McpFleetState;
+  isMobile?: boolean;
   onOpenBooking: (vehicle: VehicleConfig) => void;
   onRetryMcp: () => void;
-  onChangeQuality: (quality: GraphicsQuality) => void;
   onToggleDebug: () => void;
   onToggleCamera: () => void;
+  onEnterVehicle?: () => void;
+  onClaimWasted?: () => void;
   onDebugCrash?: () => void;
   onDebugExplode?: () => void;
   onDebugRepair?: () => void;
@@ -61,17 +63,22 @@ function formatShortDateRange(pickupDate: string, returnDate: string): string {
 export const Hud: React.FC<HudProps> = ({
   hud,
   mcpFleet,
+  isMobile = false,
   onOpenBooking,
   onRetryMcp,
-  onChangeQuality,
   onToggleDebug,
   onToggleCamera,
+  onEnterVehicle,
+  onClaimWasted,
   onDebugCrash,
   onDebugExplode,
   onDebugRepair,
   finishing = false,
 }) => {
-  const [controlsOpen, setControlsOpen] = useState(true);
+  const [controlsOpen, setControlsOpen] = useState(!isMobile);
+  useEffect(() => {
+    if (isMobile) setControlsOpen(false);
+  }, [isMobile]);
   const [showCarInfo, setShowCarInfo] = useState(false);
   const [trunkOpen, setTrunkOpen] = useState(false);
   const [collectedItems, setCollectedItems] = useState<CollectedWorldItem[]>(() =>
@@ -85,16 +92,18 @@ export const Hud: React.FC<HudProps> = ({
   const equippedTrunkCount = collectedItems.filter((i) => i.equipped).length;
   const inVehicle = hud.mode === 'vehicle' && hud.activeVehicle !== null;
   const collectedUpgradesCount = hud.activeVehicle ? upsellStore.getItems(hud.activeVehicle.id).length : 0;
-  const runTotal = hud.upsell?.onRun ? hud.upsell.total : 0;
-  const runRemaining = hud.upsell?.onRun ? hud.upsell.remaining : 0;
-  const allItemsCollected = Boolean(hud.upsell?.onRun && runTotal > 0 && runRemaining === 0);
+  const runTotal = hud.upsell?.total ?? 0;
+  const runRemaining = hud.upsell?.remaining ?? 0;
+  const allItemsCollected = Boolean(hud.upsell && runTotal > 0 && runRemaining === 0);
   const currentLevel: 1 | 2 | 3 | 4 = !inVehicle
     ? 1
-    : hud.upsell?.itemDriveCompleted || allItemsCollected
+    : allItemsCollected
       ? 4
       : hud.upsell?.inItemDrive
         ? 3
-        : 2;
+        : hud.upsell?.itemDriveCompleted
+          ? 4
+          : 2;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
@@ -200,12 +209,21 @@ export const Hud: React.FC<HudProps> = ({
     <div className={`hud-root${finishing ? ' hud-finishing' : ''}`}>
       <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
       {hud.wasted && (
-        <div className="wasted-overlay">
+        <div
+          className="wasted-overlay"
+          onClick={isMobile ? () => onClaimWasted?.() : undefined}
+        >
           <div className="wasted-band">
             <div className="wasted-title">wasted</div>
           </div>
-          <div className="wasted-offer">
-            <span className="wasted-key">ENTER</span>
+          <div
+            className="wasted-offer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClaimWasted?.();
+            }}
+          >
+            <span className="wasted-key">{isMobile ? 'TAP' : 'ENTER'}</span>
             <span>Continue with <b>SIXT Insurance</b></span>
           </div>
         </div>
@@ -257,7 +275,13 @@ export const Hud: React.FC<HudProps> = ({
               <>
                 <div className="fx-level-title">CHOOSE A CAR</div>
                 <div className="fx-level-sub">
-                  Approach it and press <kbd>E</kbd> to enter
+                  {isMobile ? (
+                    'Approach a car and tap ENTER'
+                  ) : (
+                    <>
+                      Approach it and press <kbd>E</kbd> to enter
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -307,24 +331,9 @@ export const Hud: React.FC<HudProps> = ({
         </button>
       </div>
 
-      {/* TOP RIGHT: quality, fps, help */}
+      {/* TOP RIGHT: fps, help */}
       <div className="hud-top-right">
         <div className="fx-toolbar">
-          {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
-            <button
-              key={q}
-              type="button"
-              className={`fx-seg ${hud.quality === q ? 'active' : ''}`}
-              title={`Graphics: ${q}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onChangeQuality(q);
-              }}
-            >
-              {q[0].toUpperCase()}
-            </button>
-          ))}
-          <span className="fx-sep" />
           <button
             type="button"
             className={`fx-seg ${hud.debugMode ? 'active' : ''}`}
@@ -576,9 +585,22 @@ export const Hud: React.FC<HudProps> = ({
           )}
 
           <div className="fx-car-actions">
-            <span className="fx-action">
-              <kbd>E</kbd>ENTER
-            </span>
+            {isMobile ? (
+              <button
+                type="button"
+                className="fx-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEnterVehicle?.();
+                }}
+              >
+                ENTER
+              </button>
+            ) : (
+              <span className="fx-action">
+                <kbd>E</kbd>ENTER
+              </span>
+            )}
             <button
               type="button"
               className={`fx-action info ${showCarInfo ? 'on' : ''}`}
@@ -605,7 +627,7 @@ export const Hud: React.FC<HudProps> = ({
       )}
 
       {/* Subtle hint when pointer is unlocked while exploring */}
-      {!hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && (
+      {!isMobile && !hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && (
         <div className="look-hint fx-hint">CLICK TO LOOK AROUND</div>
       )}
 
@@ -630,9 +652,13 @@ export const Hud: React.FC<HudProps> = ({
             {activeCond && (activeCond.stage === 'critical_fire' || activeCond.isWrecked) && (
               <div className={`fx-danger-banner ${activeCond.isWrecked ? 'wrecked' : 'fire'}`}>
                 <span className="fx-danger-dot" />
-                {activeCond.isWrecked
-                  ? 'TOTALSCHADEN · [F] SIXT ERSATZ · [E] AUSSTEIGEN'
-                  : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
+                {isMobile
+                  ? activeCond.isWrecked
+                    ? 'WRECKED · TAP FIX OR EXIT'
+                    : 'ENGINE FIRE! · TAP FIX OR EXIT'
+                  : activeCond.isWrecked
+                    ? 'TOTALSCHADEN · [F] SIXT ERSATZ · [E] AUSSTEIGEN'
+                    : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
               </div>
             )}
 
@@ -653,7 +679,8 @@ export const Hud: React.FC<HudProps> = ({
             </div>
           </div>
 
-          {/* Radial Sport Speedometer */}
+          {/* Radial Sport Speedometer (chase view only: in the cockpit the car's own cluster shows it) */}
+          {hud.cameraPerspective !== 'cockpit' && (
           <div className="speedometer-card">
             <svg viewBox="0 0 110 110" className="speedo-svg">
               <circle
@@ -717,6 +744,7 @@ export const Hud: React.FC<HudProps> = ({
               {!hud.isDrifting && hud.isHandbraking && <span className="brake-badge">BRAKE</span>}
             </div>
           </div>
+          )}
         </div>
       )}
     </div>

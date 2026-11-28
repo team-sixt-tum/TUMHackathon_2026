@@ -126,6 +126,8 @@ export interface VehicleConfig {
   physics: VehiclePhysicsParams;
   /** Police patrol car: drivable when parked at the kerb, never part of the rentable fleet */
   isPolice?: boolean;
+  /** Spawned as ambient civilian traffic and claimed by the player */
+  isTraffic?: boolean;
 }
 
 export interface NearbyVehicleInfo {
@@ -177,9 +179,9 @@ export interface UpsellHud {
   /** tokens still on the road: x, z, kind index (0 extra, 1 protection, 2 voucher) */
   markers: number[];
   onRun: boolean;
-  /** true while driving between the Item Drive Start Gate and End Gate */
+  /** true strictly while the car is physically inside the invisible Item Drive box (Start Gate -> End Gate) */
   inItemDrive: boolean;
-  /** true once the car has driven past the end of the Ludwigstraße Item Drive (switches HUD from Level 2 to Level 3) */
+  /** true once the car has driven past the Item Drive End Gate into the north finish corridor (switches outside-box HUD from Level 2 to Level 4) */
   itemDriveCompleted: boolean;
   remaining: number;
   total: number;

@@ -12,6 +12,7 @@ import {
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
 import { createDashboardNaviDisplay } from './DashboardNavi';
+import { CabinInstruments } from './CabinInstruments';
 import { VehicleDamage } from './VehicleDamage';
 import { VehicleUpgradeVisuals } from './VehicleUpgradeVisuals';
 
@@ -49,6 +50,8 @@ export class VehicleController {
   public readonly visuals: BuiltVehicleVisuals;
   public readonly damage: VehicleDamage;
   public readonly upgrades: VehicleUpgradeVisuals;
+  /** live mirrors + instrument cluster (only shown on the driven car) */
+  public readonly cabin: CabinInstruments;
   public readonly chassisBody: RAPIER.RigidBody;
   public readonly chassisCollider: RAPIER.Collider;
   public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
@@ -112,6 +115,8 @@ export class VehicleController {
     this.visuals = visuals;
     this.damage = new VehicleDamage(config, visuals);
     this.upgrades = new VehicleUpgradeVisuals(config, visuals);
+    // not in interiorParts: the LOD would switch it on for parked cars; it is shown only when driven
+    this.cabin = new CabinInstruments(config, visuals);
     // Built-in in-car dashboard navigation screen snapped flush onto each model's center screen
     const dashNavi = createDashboardNaviDisplay(config, visuals);
     visuals.chassisMesh.add(dashNavi);
@@ -287,7 +292,8 @@ export class VehicleController {
         p.highSpeedSteerAngle,
         Math.pow(speedNorm, 1.65)
       );
-      const rawSteer = steerLeft - steerRight; // +left, -right
+      const analogSteer = !wrecked ? input.getAnalogSteer() : null;
+      const rawSteer = analogSteer !== null ? analogSteer : steerLeft - steerRight; // +left, -right
       const pullBias = totalSpeedMs > 3 ? this.damage.getSteeringPullBias() : 0;
       const targetSteer = rawSteer * dynamicMaxSteer + pullBias;
       const steerRate = rawSteer === 0 ? p.steerSpeed * 1.9 : p.steerSpeed;
@@ -804,8 +810,10 @@ export class VehicleController {
     const r = this.chassisBody.rotation();
     this.prevPos.set(t.x, t.y, t.z);
     this.currPos.set(t.x, t.y, t.z);
+    this.interpPos.copy(this.currPos);
     this.prevQuat.set(r.x, r.y, r.z, r.w);
     this.currQuat.set(r.x, r.y, r.z, r.w);
+    this.interpQuat.copy(this.currQuat);
     this.visuals.root.position.copy(this.currPos);
     this.visuals.root.quaternion.copy(this.currQuat);
   }

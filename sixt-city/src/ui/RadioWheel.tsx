@@ -8,6 +8,9 @@ interface RadioWheelProps {
   /** Song that is loaded right now */
   playingIndex: number;
   radioOn: boolean;
+  isMobile?: boolean;
+  onSelectSlot?: (slot: number) => void;
+  onClose?: () => void;
 }
 
 /** Distance of the slot centres from the wheel centre (px) */
@@ -18,12 +21,18 @@ const RADIUS = 205;
  * clockwise around the circle, each shown with its cover. Arrow keys move the highlight
  * (handled in GameEngine); the centre shows the highlighted song or "Radio off".
  */
-export const RadioWheel: React.FC<RadioWheelProps> = ({ selected, playingIndex, radioOn }) => {
+export const RadioWheel: React.FC<RadioWheelProps> = ({
+  selected,
+  playingIndex,
+  radioOn,
+  isMobile = false,
+  onSelectSlot,
+  onClose,
+}) => {
   const count = RADIO_TRACKS.length;
   if (count === 0) return null;
-  const slots = count + 1; // position 0 = Radio off, 1..count = songs
+  const slots = count + 1;
   const place = (pos: number) => {
-    // start at the bottom (pi/2) and go clockwise
     const angle = Math.PI / 2 + (pos / slots) * Math.PI * 2;
     return `translate(${Math.cos(angle) * RADIUS}px, ${Math.sin(angle) * RADIUS}px) translate(-50%, -50%)`;
   };
@@ -31,14 +40,20 @@ export const RadioWheel: React.FC<RadioWheelProps> = ({ selected, playingIndex, 
   const current = offSelected ? null : (RADIO_TRACKS[selected] ?? RADIO_TRACKS[0]);
 
   return (
-    <div className="radio-wheel-backdrop" role="dialog" aria-label="Radio">
-      <div className="radio-wheel">
+    <div
+      className="radio-wheel-backdrop"
+      role="dialog"
+      aria-label="Radio"
+      onClick={isMobile ? () => onClose?.() : undefined}
+    >
+      <div className="radio-wheel" onClick={(e) => e.stopPropagation()}>
         <div className="radio-wheel-ring" />
 
         <div
           className={`radio-slot radio-slot-off${offSelected ? ' selected' : ''}`}
           style={{ transform: place(0) }}
           title="Radio off"
+          onClick={() => onSelectSlot?.(RADIO_OFF)}
         >
           <Ban className="radio-off-icon" strokeWidth={2.6} />
         </div>
@@ -52,13 +67,14 @@ export const RadioWheel: React.FC<RadioWheelProps> = ({ selected, playingIndex, 
               className={`radio-slot${isSelected ? ' selected' : ''}${isPlaying ? ' playing' : ''}`}
               style={{ transform: place(i + 1) }}
               title={`${track.title} — ${track.artist}`}
+              onClick={() => onSelectSlot?.(i)}
             >
               <img className="radio-slot-cover" src={track.cover} alt="" draggable={false} />
             </div>
           );
         })}
 
-        <div className="radio-wheel-center">
+        <div className="radio-wheel-center" onClick={isMobile ? () => onClose?.() : undefined}>
           {current ? (
             <>
               <img className="radio-wheel-cover" src={current.cover} alt="" draggable={false} />
@@ -72,8 +88,14 @@ export const RadioWheel: React.FC<RadioWheelProps> = ({ selected, playingIndex, 
             <div className="radio-wheel-off-text">Radio off</div>
           )}
           <div className="radio-wheel-hint">
-            <kbd>←</kbd>
-            <kbd>→</kbd> Change · <kbd>R</kbd> Close
+            {isMobile ? (
+              'Tap track · Tap center to close'
+            ) : (
+              <>
+                <kbd>←</kbd>
+                <kbd>→</kbd> Change · <kbd>R</kbd> Close
+              </>
+            )}
           </div>
         </div>
       </div>

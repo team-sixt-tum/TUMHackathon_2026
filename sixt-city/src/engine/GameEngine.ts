@@ -19,8 +19,10 @@ import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
 import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
+import { TrafficSystem } from '../traffic/TrafficSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
 import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
+import { CabinMirrorRenderer, updateSharedCluster } from '../vehicles/CabinInstruments';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -69,6 +71,8 @@ export class GameEngine {
   private upsell: UpsellController | null = null;
   /** Police patrols (Munich only) */
   private police: PoliceSystem | null = null;
+  /** Lightweight civilian ambient / oncoming traffic (Munich only) */
+  private traffic: TrafficSystem | null = null;
   /** Civilian Munich NPCs strolling on pavements and pedestrian zones (Munich only) */
   private npcs: NpcSystem | null = null;
   private damageEffects!: DamageEffects;
@@ -134,6 +138,9 @@ export class GameEngine {
   private currentFps = 60;
 
   private readonly tempPlayerPos = new THREE.Vector3();
+  /** live mirrors + instrument cluster of the car being driven */
+  private readonly cabinMirrors = new CabinMirrorRenderer();
+  private cabinLiveCar: VehicleController | null = null;
   private readonly tempFocusPos = new THREE.Vector3();
   private readonly tempViewDir = new THREE.Vector3();
   private readonly tempImpactDelta = new THREE.Vector3();
@@ -274,9 +281,21 @@ export class GameEngine {
     ]);
     if (this.disposed) return;
 
+    if (this.gameMap.getTrafficRoads) {
+      this.traffic = new TrafficSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
+      await this.traffic.init(this.gameMap, this.gameMap.playerSpawn, this.police?.getNetwork() ?? null);
+      if (this.disposed) return;
+    }
+
+    this.police?.setExtraVehiclesSource(() => this.traffic?.getVehicleObstacles() ?? []);
+    this.traffic?.setExtraVehiclesSource(() => this.police?.getVehicleObstacles() ?? []);
     if (this.npcs) {
       this.police?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
-      this.npcs.setExtraObstacleSource(() => this.police?.getObstacleList() ?? []);
+      this.traffic?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
+      this.npcs.setExtraObstacleSource(() => [
+        ...(this.police?.getObstacleList() ?? []),
+        ...(this.traffic?.getObstacleList() ?? []),
+      ]);
     }
 
     finalizeFraction = 0.25;
@@ -328,21 +347,40 @@ export class GameEngine {
       playerMotionSnapshot.onFoot = onFoot;
       return playerMotionSnapshot;
     };
+    const playerHeading = { fx: 0, fz: 1 };
+    const getPlayerHeading = () => {
+      const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+      if (car && car.getSpeedMs() > 1.5) {
+        const yaw = car.getYaw();
+        playerHeading.fx = Math.sin(yaw);
+        playerHeading.fz = Math.cos(yaw);
+      } else {
+        this.rendererManager.camera.getWorldDirection(this.tempViewDir);
+        const len = Math.hypot(this.tempViewDir.x, this.tempViewDir.z) || 1;
+        playerHeading.fx = this.tempViewDir.x / len;
+        playerHeading.fz = this.tempViewDir.z / len;
+      }
+      return playerHeading;
+    };
     const onNpcBump = (ev: NpcBumpEvent) => this.handleNpcBump(ev);
     this.police?.setPlayerSource(getPlayerPos);
     this.police?.setPlayerMotionSource(getPlayerMotion);
     this.police?.setOnBump(onNpcBump);
+    this.traffic?.setPlayerSource(getPlayerPos);
+    this.traffic?.setPlayerHeadingSource(getPlayerHeading);
     this.npcs?.setPlayerSource(getPlayerPos);
     this.npcs?.setPlayerMotionSource(getPlayerMotion);
     this.npcs?.setOnBump(onNpcBump);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
-    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
+    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 3.4, 1.3);
     this.cabinLight.castShadow = false;
     this.rendererManager.scene.add(this.cabinLight);
     this.tireEffects = new TireEffects();
     this.rendererManager.scene.add(this.tireEffects.group);
 
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onResizeBound);
 
     // Warm up a few physics steps so cars settle smoothly on their suspension immediately
     for (let i = 0; i < 20; i++) {
@@ -428,6 +466,8 @@ export class GameEngine {
       getPolicePatrols: () => this.police?.getPatrols() ?? [],
       getFootPatrols: () => this.police?.getFootPatrols() ?? [],
       simulatePolice: (seconds?: number, cars?: number, seed?: number) => this.police?.simulate(seconds, cars, seed) ?? null,
+      getTrafficInfo: () => this.traffic?.getInfo() ?? null,
+      getTrafficCars: () => this.traffic?.getCars() ?? [],
       getNpcInfo: () => this.npcs?.getInfo() ?? null,
       getNpcs: () => this.npcs?.getNpcs() ?? [],
       simulateNpcs: (seconds?: number, count?: number, seed?: number) => this.npcs?.simulate(seconds, count, seed) ?? null,
@@ -706,6 +746,7 @@ export class GameEngine {
         }
         this.vehicleManager.stepPhysics(fixedDt, this.input);
         this.police?.stepPhysics(fixedDt);
+        this.traffic?.stepPhysics(fixedDt);
         this.physics.step();
 
         this.vehicleManager.capturePostStep();
@@ -720,6 +761,8 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
+      this.traffic?.updateVisuals(alpha);
+      this.traffic?.update(frameDt);
       this.npcs?.update(frameDt, this.rendererManager.camera.position);
       this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.vehicleManager.setCockpitDriverHidden(
@@ -806,7 +849,9 @@ export class GameEngine {
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
     this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
     if (!this.pausedForMenu) this.rendererManager.adaptResolution(frameDt);
+    this.updateCabinInstruments();
     this.rendererManager.render(this.elapsedTime);
+    this.renderCabinMirrors();
 
     // Throttled HUD update (~18 Hz) so React stays lightweight
     if (now - this.lastHudPublishTime >= 55) {
@@ -1000,9 +1045,18 @@ export class GameEngine {
   public tryToggleVehicle(): boolean {
     if (this.mode === 'character') {
       const charPos = this.character.getPosition(this.tempPlayerPos);
-      const nearest = this.vehicleManager.findNearestInteractable(charPos);
-      if (nearest) {
-        this.enterVehicle(nearest.controller);
+      const nearestFleet = this.vehicleManager.findNearestInteractable(charPos);
+      const nearestTraffic = this.traffic?.findNearestInteractable(charPos) ?? null;
+      if (
+        nearestTraffic &&
+        (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
+      ) {
+        const controller = this.traffic!.claimVehicle(nearestTraffic.car);
+        this.enterVehicle(controller);
+        return true;
+      }
+      if (nearestFleet) {
+        this.enterVehicle(nearestFleet.controller);
         return true;
       }
       return false;
@@ -1033,7 +1087,7 @@ export class GameEngine {
     this.rememberSafeSpot(vehicle, true);
     this.flipTimer = 0;
     this.mode = 'vehicle';
-    this.upsell?.setVehicle(vehicle.config);
+    this.upsell?.setVehicle(vehicle.config, vehicle.getPosition(this.tempFocusPos));
     setInventoryVehicle(vehicle.config.id);
     this.cameraController.onModeChanged('vehicle', vehicle);
     this.publishHudSnapshot(true);
@@ -1171,9 +1225,11 @@ export class GameEngine {
   /** Live 3D showroom camera orbiting the chosen car while the booking console is open */
   public startBookingShowroom(vehicleId: string): void {
     this.stopBookingShowroom();
+    const active = this.vehicleManager.getActiveVehicle();
     const vehicle =
+      (active?.config.id === vehicleId ? active : null) ??
       this.vehicleManager.vehicles.find((v) => v.config.id === vehicleId) ??
-      this.vehicleManager.getActiveVehicle() ??
+      active ??
       this.vehicleManager.vehicles[0];
     if (!vehicle) return;
     this.bookingShowroom = new BookingShowroomScene({
@@ -1206,9 +1262,11 @@ export class GameEngine {
   public startDriveOffCutscene(vehicleId: string): void {
     this.stopBookingShowroom();
     this.stopDriveOffCutscene(false);
+    const active = this.vehicleManager.getActiveVehicle();
     const vehicle =
+      (active?.config.id === vehicleId ? active : null) ??
       this.vehicleManager.vehicles.find((v) => v.config.id === vehicleId) ??
-      this.vehicleManager.getActiveVehicle() ??
+      active ??
       this.vehicleManager.vehicles[0];
     if (!vehicle) return;
 
@@ -1597,6 +1655,92 @@ export class GameEngine {
     }
   }
 
+  public setVirtualKey(code: string, down: boolean): void {
+    this.input?.setVirtualKey(code, down);
+  }
+
+  public pressVirtualKey(code: string): void {
+    this.input?.pressVirtualKey(code);
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    this.input?.addLookDelta(dx, dy);
+  }
+
+  public setAnalogMove(x: number, y: number): void {
+    this.input?.setAnalogMove(x, y);
+  }
+
+  public setAnalogSteer(value: number | null): void {
+    this.input?.setAnalogSteer(value);
+  }
+
+  public selectRadioWheelSlot(slot: number): void {
+    if (!this.radioWheelOpen) return;
+    this.radioWheelSelected = slot;
+    if (slot === RADIO_OFF) this.audio.turnRadioOff();
+    else this.audio.selectTrack(slot);
+    this.publishHudSnapshot(true);
+  }
+
+  public closeRadioWheel(): void {
+    this.setRadioWheelOpen(false);
+  }
+
+  public selectStickerWheelIndex(index: number): void {
+    if (!this.stickerWheelOpen || STICKER_CATALOG.length === 0) return;
+    const count = STICKER_CATALOG.length;
+    this.stickerWheelSelected = ((index % count) + count) % count;
+    this.publishHudSnapshot(true);
+  }
+
+  public placeStickerFromUi(): void {
+    if (!this.stickerWheelOpen) return;
+    if (this.placeSelectedSticker()) this.setStickerWheelOpen(false);
+    else this.showToast('Sticker', 'Hier passt er nicht drauf. Ziel auf eine andere Stelle.', 1.8);
+  }
+
+  public closeStickerWheel(): void {
+    this.setStickerWheelOpen(false);
+  }
+
+  public claimWastedInsurance(): void {
+    const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+    if (!this.wasted || !activeCar) return;
+    this.wasted = false;
+    this.audio.setWasted(false);
+    this.repairVehicleInstance(activeCar, false);
+    this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
+    this.publishHudSnapshot(true);
+  }
+
+  /**
+   * Shows the live cluster on the car being driven and, in the cockpit view, renders its real
+   * mirrors (rear-view mirror into the cabin and behind, both door mirrors) right before the frame.
+   */
+  private updateCabinInstruments(): void {
+    const inCutscene = !!(this.introCutscene || this.driveOffCutscene || this.bookingShowroom);
+    const active = this.mode === 'vehicle' && !inCutscene ? this.vehicleManager.getActiveVehicle() : null;
+    if (this.cabinLiveCar && this.cabinLiveCar !== active) this.cabinLiveCar.cabin.setLive(false, false);
+    this.cabinLiveCar = active;
+    if (!active) return;
+
+    const cockpit = this.cameraController.getPerspective() === 'cockpit';
+    active.cabin.setLive(true, cockpit);
+    const t = active.getTelemetry();
+    updateSharedCluster(t.speedKmh, t.rpm, t.rpmRatio, t.gearLabel, active.config, active.isElectric, this.elapsedTime);
+  }
+
+  /** after the main render: one live mirror per frame (shown next frame) */
+  private renderCabinMirrors(): void {
+    const active = this.cabinLiveCar;
+    if (!active || !active.cabin.mirrorsActive()) return;
+    const rm = this.rendererManager;
+    if (rm.isContextLost()) return;
+    this.cabinMirrors.setQuality(rm.getQuality());
+    this.cabinMirrors.render(rm.renderer, rm.scene, rm.camera, active.cabin, rm.skyMesh, rm.hemiLight, active.upgrades, this.cabinLight);
+  }
+
   public setQuality(quality: GraphicsQuality): void {
     this.rendererManager?.setQuality(quality);
     this.publishHudSnapshot(true);
@@ -1765,7 +1909,7 @@ export class GameEngine {
     const cockpit = vehicle !== null && this.cameraController.getPerspective() === 'cockpit';
     this.rendererManager.setDetailBoost(cockpit);
     if (cockpit && vehicle) this.sharpenVehicle(vehicle);
-    const target = cockpit ? 0.8 : 0;
+    const target = cockpit ? 1.5 : 0;
     this.cabinLight.intensity += (target - this.cabinLight.intensity) * Math.min(1, 6 * dt);
     if (vehicle && this.cabinLight.intensity > 0.01) {
       vehicle.getCockpitEyeWorldPosition(this.cabinPos);
@@ -2103,8 +2247,16 @@ export class GameEngine {
       px = this.tempPlayerPos.x;
       pz = this.tempPlayerPos.z;
       pyaw = this.character.getYaw();
-      const nearest = this.vehicleManager.findNearestInteractable(this.tempPlayerPos);
-      nearbyVehicle = nearest ? nearest.info : null;
+      const nearestFleet = this.vehicleManager.findNearestInteractable(this.tempPlayerPos);
+      const nearestTraffic = this.traffic?.findNearestInteractable(this.tempPlayerPos) ?? null;
+      if (
+        nearestTraffic &&
+        (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
+      ) {
+        nearbyVehicle = nearestTraffic.info;
+      } else {
+        nearbyVehicle = nearestFleet ? nearestFleet.info : null;
+      }
     }
 
     return {
@@ -2178,11 +2330,14 @@ export class GameEngine {
       this.rafId = null;
     }
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onResizeBound);
     this.input?.dispose();
     this.audio.dispose();
     this.tireEffects?.dispose();
     this.upsell?.dispose();
     this.police?.dispose();
+    this.traffic?.dispose();
     this.npcs?.dispose();
     this.damageEffects?.dispose();
     this.stickerSystem?.dispose();

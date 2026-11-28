@@ -139,15 +139,17 @@ export class UpsellController {
     this.run.setActive(false);
   }
 
-  public setVehicle(vehicle: VehicleConfig | null): void {
+  public setVehicle(vehicle: VehicleConfig | null, initialCarPos?: THREE.Vector3 | null): void {
     this.vehicle = vehicle;
     this.route = null;
     this.lastRouteFrom = null;
     this.approachCache = null;
     this.routeTimer = ROUTE_INTERVAL;
     this.finishedShown = false;
+    this.onRun = false;
     this.inItemDrive = false;
     this.itemDriveCompleted = false;
+    this.remainingCount = 0;
     this.armed = false;
     this.gateArmed = false;
     this.clearCover();
@@ -162,19 +164,56 @@ export class UpsellController {
       void upsellStore.prepare(vehicle.id);
     }
     this.refreshTokens();
+    if (vehicle && initialCarPos) {
+      this.syncZoneState(initialCarPos.x, initialCarPos.z);
+    }
   }
 
   private refreshTokens(): void {
     const v = this.vehicle;
     if (!v) {
       this.run.setCatalog(new Map(), () => true);
+      this.remainingCount = 0;
       return;
     }
     this.run.setCatalog(
       upsellStore.getCatalog(v.id),
       (id, key) => upsellStore.isCollected(v.id, id) || upsellStore.isCovered(v.id, key)
     );
+    this.remainingCount = this.run.remaining().length;
     this.routeTimer = ROUTE_INTERVAL;
+  }
+
+  /**
+   * Synchronizes the invisible Item Drive box state from the car's world position:
+   * - Inside the Item Box (Start Gate -> End Gate): Level 3 (inItemDrive = true)
+   * - Past the End Gate into the north finish corridor: marks Item Drive completed (Level 4)
+   * - Leaving the Item Box before the End Gate (backing out or turning onto a side street):
+   *   immediately drops back to Level 2 because inItemDrive is purely geometric.
+   */
+  private syncZoneState(x: number, z: number): { s: number; onRun: boolean } {
+    const loc = this.run.locate(x, z);
+    this.onRun = loc.onRun;
+    const inBox = this.run.isInItemBox(x, z);
+    const pastEnd = this.run.isPastItemBoxEnd(x, z);
+    this.inItemDrive = inBox;
+    if (pastEnd) {
+      this.itemDriveCompleted = true;
+    }
+    return loc;
+  }
+
+  private getTotalCount(): number {
+    const v = this.vehicle;
+    if (!v) return 0;
+    const cat = upsellStore.getCatalog(v.id);
+    return this.run.tokens.filter(
+      (t) => !t.secret && cat.has(t.key) && (t.available || upsellStore.isCollected(v.id, t.id))
+    ).length;
+  }
+
+  private isAllItemsCollected(): boolean {
+    return this.getTotalCount() > 0 && this.remainingCount === 0;
   }
 
   /** Q while driving: drop the latest upgrade (its token returns to the road) */
@@ -261,34 +300,8 @@ export class UpsellController {
       }
     }
 
-    const loc = this.run.locate(carPos.x, carPos.z);
-    this.onRun = loc.onRun;
+    const loc = this.syncZoneState(carPos.x, carPos.z);
     const fg = this.map.upsellRun?.finishGate;
-    // Level 2 -> Level 3 (crossing Start Gate at Rheinbergerstraße) -> Level 4 (crossing End Gate between LMU fountains)
-    const ep = this.run.itemDriveEndPlane;
-    const alongEnd = (carPos.x - ep.x) * ep.dx + (carPos.z - ep.z) * ep.dz;
-    const latEnd = Math.abs((carPos.x - ep.x) * -ep.dz + (carPos.z - ep.z) * ep.dx);
-    const pastItemDrive = (alongEnd >= 0 && latEnd < 55) || (loc.onRun && loc.s >= this.run.itemDriveEndS);
-    const backIntoItemDrive =
-      this.itemDriveCompleted &&
-      alongEnd < -18 &&
-      latEnd < 55 &&
-      loc.onRun &&
-      loc.s >= this.run.startS &&
-      this.remainingCount > 0;
-    if (pastItemDrive) {
-      this.itemDriveCompleted = true;
-      this.inItemDrive = false;
-    } else if (backIntoItemDrive) {
-      this.itemDriveCompleted = false;
-      this.inItemDrive = true;
-    } else if (!this.itemDriveCompleted) {
-      if (loc.onRun && loc.s >= this.run.startS) {
-        this.inItemDrive = true;
-      } else if (loc.onRun && loc.s < this.run.startS - 18) {
-        this.inItemDrive = false;
-      }
-    }
     if (fg) {
       // Allow entering the Siegestor finish gate cleanly from EITHER the front (south) OR the back (north)!
       const dx = carPos.x - fg.x;
@@ -341,8 +354,8 @@ export class UpsellController {
     if (this.coverPlaced && c.state === 'idle') m.push(c.x, c.z, KIND_INDEX.protection);
     this.markers = m;
     this.remainingCount = rem.length;
-    // Level 3: once past the Item Drive (or all items collected), guide straight to the Siegestor finish line
-    if (this.itemDriveCompleted || !rem.length) {
+    // Level 4: once past the Item Drive (and not currently back inside the Item Box) or all items collected, guide straight to the Siegestor finish line
+    if (!rem.length || (this.itemDriveCompleted && !this.inItemDrive)) {
       if (loc.onRun && loc.s < this.run.endS) {
         this.route = this.run.pathBetween(loc.s, this.run.endS);
       } else if (this.map.upsellRun?.finishGate) {
@@ -386,9 +399,7 @@ export class UpsellController {
       itemDriveCompleted: this.itemDriveCompleted,
       remaining: this.remainingCount,
       // options the car already has in a better form (not collected here) drop out of the count
-      total: this.run.tokens.filter(
-        (t) => !t.secret && upsellStore.getCatalog(this.vehicle!.id).has(t.key) && (t.available || upsellStore.isCollected(this.vehicle!.id, t.id))
-      ).length,
+      total: this.getTotalCount(),
       feed: this.feed.map(({ until: _u, ...f }) => f),
       finish: this.finishInfo ? { seq: this.finishInfo.seq, count: this.finishInfo.count } : null,
       cover: this.coverSnapshot(),
@@ -447,9 +458,9 @@ export class UpsellController {
 
   /**
    * Live navigation target for the in-car dashboard compass screen:
-   * - Before Item Drive Start Gate: points straight to the Item Drive Start Gate ("ITEM DRIVE")
-   * - Inside the Item Drive: points straight along Ludwigstraße to the Item Drive End Gate ("ITEM DRIVE")
-   * - Level 3 (after Item Drive End Gate): points straight to the Siegestor Finish Line ("FINISH LINE")
+   * - Level 2 (before Item Drive): points straight to the Item Drive Start Gate ("ITEM DRIVE")
+   * - Level 3 (inside the invisible Item Box): points straight along Ludwigstraße to the End Gate ("ITEM DRIVE END")
+   * - Level 4 (completed Item Drive or all items collected): points straight to the Siegestor Finish Line ("FINISH LINE")
    */
   public getDashboardNaviTarget(carX: number, carZ: number): {
     label: string;
@@ -458,7 +469,7 @@ export class UpsellController {
     phase: 'approach' | 'drive' | 'finish';
   } {
     const fg = this.map.upsellRun?.finishGate;
-    if (this.itemDriveCompleted && fg) {
+    if ((this.isAllItemsCollected() || (this.itemDriveCompleted && !this.inItemDrive)) && fg) {
       return { label: 'FINISH LINE', targetX: fg.x, targetZ: fg.z, phase: 'finish' };
     }
     if (this.inItemDrive) {
