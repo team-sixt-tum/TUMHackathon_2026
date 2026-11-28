@@ -32,7 +32,7 @@ import { addonImageUrl } from '../upsell/upsellIcons';
 interface BookingSuccessOutroProps {
   payload: BookingSuccessPayload;
   onReplay: () => void;
-  onKeepCruising: () => void;
+  onBookAnother: () => void;
 }
 
 function renderItemIcon(key: WorldItemIconKey, size = 15): React.ReactNode {
@@ -73,7 +73,7 @@ function formatAmount(amount: number, currency: string): string {
 export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
   payload,
   onReplay,
-  onKeepCruising,
+  onBookAnother,
 }) => {
   // Phase 0: initial flash + GTA "MISSION PASSED" slam over the launching car
   // Phase 1 (2.5s+): Final Booking Overview Dossier glides in cleanly on the right
@@ -385,7 +385,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
           )}
         </div>
 
-        {/* Sticky Footer: Final Total ALWAYS visible above the fold + Continue CTA */}
+        {/* Sticky Footer: Final Total ALWAYS visible above the fold + Book-another CTA */}
         <footer className="outro-dossier-foot">
           <div className="outro-total-bar sticky">
             <div>
@@ -397,18 +397,18 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
             <strong className="outro-grand-total">{payload.totalPriceLabel}</strong>
           </div>
 
-          <button type="button" className="outro-continue-btn" onClick={onKeepCruising}>
-            <span>KEEP CRUISING MUNICH</span>
+          <button type="button" className="outro-continue-btn" onClick={onBookAnother}>
+            <span>BOOK ANOTHER CAR</span>
             <ChevronRight size={17} />
           </button>
         </footer>
       </aside>
 
-      {/* Floating button to resume cruising when in Cinema View */}
+      {/* Floating button to book another car when in Cinema View */}
       {cinemaOnly && (
         <div className="outro-cinema-cta">
-          <button type="button" className="outro-continue-btn" onClick={onKeepCruising}>
-            <span>TAKE THE WHEEL</span>
+          <button type="button" className="outro-continue-btn" onClick={onBookAnother}>
+            <span>BOOK ANOTHER CAR</span>
             <ChevronRight size={17} />
           </button>
         </div>

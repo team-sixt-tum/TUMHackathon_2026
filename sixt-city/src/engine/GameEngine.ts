@@ -21,7 +21,7 @@ import { DamageEffects } from '../vehicles/DamageEffects';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
-import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource } from '../world/GameMap';
+import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
 import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
@@ -1044,6 +1044,74 @@ export class GameEngine {
     }
   }
 
+  /**
+   * After the booking finale: the booked car stays behind and the player starts over in a
+   * different fleet car, parked on a road somewhere else on the map.
+   */
+  public bookAnotherCar(): void {
+    const booked = this.driveOffCutscene?.getVehicle() ?? this.vehicleManager.getActiveVehicle();
+    this.stopDriveOffCutscene(false);
+
+    const usable = this.vehicleManager.vehicles.filter((v) => !v.config.isPolice && !v.damage.isWrecked());
+    const others = usable.filter((v) => v !== booked);
+    const pool = others.length > 0 ? others : usable;
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    if (!next) {
+      this.setPausedForMenu(false);
+      return;
+    }
+
+    const from = booked ? booked.getPosition(new THREE.Vector3()) : this.character.getPosition(new THREE.Vector3());
+    const spot = this.pickFreshRoadSpot(from, next);
+    if (this.mode === 'vehicle') this.vehicleManager.exitActiveVehicle();
+    if (spot) {
+      next.teleportTo(spot.x, next.config.spawnPosition[1] + 0.3, spot.z, spot.yaw);
+      // the camera and the HUD read the interpolated pose: bring it to the new place right away
+      next.updateVisuals(1);
+    }
+    this.enterVehicle(next);
+    this.rescueTimer = 0;
+    this.fade = false;
+    const pos = next.getPosition(new THREE.Vector3());
+    this.vehicleManager.updateLod(pos);
+    this.setPausedForMenu(false);
+    this.showToast('NEXT BOOKING', `${next.config.displayName} · ${this.gameMap.getLocationName(pos.x, pos.z)}`, 4);
+  }
+
+  /** A kerb-side lane position on a random road, well away from `from` and clear of other cars */
+  private pickFreshRoadSpot(from: THREE.Vector3, self: VehicleController): SpawnPose | null {
+    const roads = this.gameMap.getTrafficRoads?.(70) ?? [];
+    if (roads.length === 0) return null;
+    const main = roads.filter((r) => r.c >= 2);
+    const tmp = new THREE.Vector3();
+    const cars = this.vehicleManager.vehicles.filter((v) => v !== self).map((v) => v.getPosition(tmp).clone());
+    for (let attempt = 0; attempt < 400; attempt++) {
+      // the distance demand relaxes if the map turns out to be too small for it
+      const minDist = attempt < 200 ? 260 : attempt < 320 ? 140 : 60;
+      const list = main.length > 0 && attempt < 300 ? main : roads;
+      const road = list[Math.floor(Math.random() * list.length)];
+      const seg = Math.floor(Math.random() * (road.p.length / 2 - 1)) * 2;
+      const ax = road.p[seg];
+      const az = road.p[seg + 1];
+      const dx = road.p[seg + 2] - ax;
+      const dz = road.p[seg + 3] - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 12) continue;
+      const t = 0.3 + Math.random() * 0.4;
+      const fx = dx / len;
+      const fz = dz / len;
+      // right-hand lane in drive direction
+      const side = Math.min(road.w * 0.22, 3);
+      const x = ax + dx * t - fz * side;
+      const z = az + dz * t + fx * side;
+      if (Math.hypot(x - from.x, z - from.z) < minDist) continue;
+      if (!this.gameMap.isOnRoadSurface(x, z) || this.gameMap.isInWater(x, 0, z)) continue;
+      if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 9)) continue;
+      return { x, z, yaw: Math.atan2(fx, fz) };
+    }
+    return null;
+  }
+
   /** Opening cutscene: the engine stays paused while a scripted camera films the seated player */
   private stageIntroCutscene(): void {
     if (this.introCutscene) return;
@@ -1099,6 +1167,11 @@ export class GameEngine {
 
   public playPhoneRing(): void {
     this.audio.phoneRing();
+  }
+
+  /** Cara rings or is on the line: these keys belong to the phone, not to the car / radio */
+  public setCallKeys(codes: string[]): void {
+    this.input?.setCallKeys(codes);
   }
 
   /** Drive the 3D phone-to-ear pose (on foot), reserve Space for push-to-talk, and duck city audio */

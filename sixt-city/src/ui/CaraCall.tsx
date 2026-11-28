@@ -13,7 +13,7 @@ import { Incident, carReport, incidentSince, lastEventNumber, pitchRules, readCo
 
 /**
  * Cara, the SIXT concierge: a live voice call (OpenAI Realtime) while you are in the world.
- * She rings at random moments inside fixed time windows while you drive, or you ring her.
+ * She rings at random moments inside fixed time windows while you drive. You cannot ring her.
  * She asks about your trip ("bringing your dog?"); a yes books the matching option straight
  * into the car's SIXT MCP draft, and you drive through its token.
  * She sees the car live (caraContext): its health and damage, how you drive, what just happened.
@@ -21,10 +21,13 @@ import { Incident, carReport, incidentSince, lastEventNumber, pitchRules, readCo
  * during the call and rings shortly after one.
  */
 
-/** Pick up / call Cara / hold to talk. Not used by any other control. */
-export const CARA_CALL_KEY = 'KeyT';
-/** Decline / "no" / hang up */
-export const CARA_HANGUP_KEY = 'KeyG';
+/**
+ * Pick up / tap yes / hold to talk. Outside a call E enters / leaves the car and R is the radio:
+ * while Cara rings or is on the line both keys belong to the phone (engine.setCallKeys).
+ */
+export const CARA_CALL_KEY = 'KeyE';
+/** Decline the ring / hang up: Cara stops at once */
+export const CARA_HANGUP_KEY = 'KeyR';
 
 const CALLER_NAME = 'CARA';
 const SESSION_URL = '/api/cara/realtime-session';
@@ -34,14 +37,14 @@ const SESSION_URL = '/api/cara/realtime-session';
  * last call ended. ?cara=<seconds> in the URL sets the first call (demo).
  */
 const CALL_WINDOWS: Record<'first' | 'next' | 'afterDecline' | 'afterIncident', [number, number]> = {
-  first: [5, 10],
-  next: [40, 70],
-  afterDecline: [70, 110],
+  first: [60, 90],
+  next: [150, 210],
+  afterDecline: [240, 330],
   /** a major crash, a rollover, a swim: she rings while it still hurts */
-  afterIncident: [4, 8],
+  afterIncident: [10, 16],
 };
 /** no second ring right after a call, incident or not */
-const INCIDENT_CALL_GAP_S = 25;
+const INCIDENT_CALL_GAP_S = 90;
 /** a crash during the call is old news after this long */
 const INCIDENT_NOTE_MAX_AGE_MS = 8000;
 /** questions that take over the call when the car just got hurt */
@@ -498,7 +501,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
     [clearCallerText, pushCallerText]
   );
 
-  /** T tapped (yes) or G pressed (no) on the question on the phone */
+  /** E tapped (yes) on the question on the phone (a no comes by voice; R hangs up) */
   const answerPitch = useCallback(
     async (yes: boolean) => {
       const p = pitchRef.current;
@@ -767,7 +770,15 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
     []
   );
 
-  // ---- keys: T answers / calls / holds to talk / taps yes, G declines / says no / hangs up
+  // ---- while the phone is up, E and R are taken away from the game (leave car / radio)
+  const phoneUp = phase !== 'idle';
+  useEffect(() => {
+    if (!engine || !phoneUp) return;
+    engine.setCallKeys([CARA_CALL_KEY, CARA_HANGUP_KEY]);
+    return () => engine.setCallKeys([]);
+  }, [engine, phoneUp]);
+
+  // ---- keys: E answers / holds to talk / taps yes, R declines the ring / hangs up
   useEffect(() => {
     let holdTimer: number | null = null;
     let micOpen = false;
@@ -778,7 +789,6 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       const p = phaseRef.current;
       if (e.code === CARA_CALL_KEY) {
         if (p === 'ringing') startCall('incoming');
-        else if (p === 'idle') startCall('outgoing');
         else if (p === 'live' && holdTimer === null) {
           holdTimer = window.setTimeout(() => {
             holdTimer = null;
@@ -794,8 +804,13 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
         if (p === 'ringing') {
           nextCallIn.current = randomIn(CALL_WINDOWS.afterDecline);
           setPhase('idle');
-        } else if (p === 'live' && pitchRef.current) void answerPitch(false);
-        else if (p === 'live' || p === 'connecting') hangUp();
+        } else if (p === 'live' || p === 'connecting') {
+          // R means "leave me alone": the open question counts as a no and the call ends
+          const open = pitchRef.current;
+          const v = hudRef.current.mode === 'vehicle' ? hudRef.current.activeVehicle : null;
+          if (open && v && open.id !== CHECKOUT) declined.current.add(`${v.id}:${open.group ?? open.id}`);
+          hangUp(CALL_WINDOWS.afterDecline);
+        }
       }
     };
     const up = (e: KeyboardEvent) => {
@@ -902,7 +917,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
                   <Phone size={15} />
                 </span>
                 <span className="fx-action primary">
-                  <kbd>T</kbd>
+                  <kbd>E</kbd>
                 </span>
               </span>
               <span className="cara-ring-key">
@@ -910,14 +925,14 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
                   <PhoneOff size={15} />
                 </span>
                 <span className="fx-action">
-                  <kbd>G</kbd>
+                  <kbd>R</kbd>
                 </span>
               </span>
             </>
           )}
           {phase === 'connecting' && (
             <span className="fx-action">
-              <kbd>G</kbd>CANCEL
+              <kbd>R</kbd>CANCEL
             </span>
           )}
           {phase === 'live' && (
@@ -925,16 +940,16 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
               {pitch ? (
                 <div className="cara-answer">
                   <span className="fx-action primary">
-                    <kbd>T</kbd>YEAH
+                    <kbd>E</kbd>YEAH
                   </span>
                   <span className="fx-action">
-                    <kbd>G</kbd>NAH
+                    <kbd>R</kbd>HANG UP
                   </span>
                 </div>
               ) : (
                 <div className="cara-answer">
                   <span className="fx-action">
-                    <kbd>G</kbd>HANG UP
+                    <kbd>R</kbd>HANG UP
                   </span>
                 </div>
               )}
@@ -943,7 +958,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
                   {hasMic ? <Mic size={12} /> : <MicOff size={12} />}
                   {hasMic ? (
                     <>
-                      HOLD <kbd>T</kbd> {talking ? 'LISTENING…' : 'TO TALK'}
+                      HOLD <kbd>E</kbd> {talking ? 'LISTENING…' : 'TO TALK'}
                     </>
                   ) : (
                     'NO MIC · USE THE KEYS'
@@ -964,10 +979,10 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
           </div>
           <div className="cara-prompt-actions">
             <span className="fx-action primary">
-              <kbd>T</kbd>ANSWER
+              <kbd>E</kbd>ANSWER
             </span>
             <span className="fx-action">
-              <kbd>G</kbd>DECLINE
+              <kbd>R</kbd>DECLINE
             </span>
           </div>
         </div>
