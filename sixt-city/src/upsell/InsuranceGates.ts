@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
-const SPACING = 5.3;
+const SPACING = 6.0;
 const PANEL_W = 4.7;
-const PANEL_H = 5.7;
+const PANEL_H = 6.3;
 /** height of the card centre above the middle of the screen (metres at card distance) */
-const PANEL_Y = -0.85;
+const PANEL_Y = 0;
 const FADE_IN = 0.8;
 const FADE_OUT = 0.7;
 /** seconds before a key counts: the offer is read first */
@@ -109,42 +109,42 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   const current = opt.badge === 'current';
   glass(ctx, W, H, 30);
 
-  const pad = 64;
+  const pad = 70;
   const inner = W - pad * 2;
   ctx.textBaseline = 'alphabetic';
 
   // eyebrow + tier pills
   const tag = best ? 'BEST FIT' : current ? 'YOUR CURRENT' : 'PROTECTION';
-  eyebrow(ctx, tag, pad, 98, best ? ORANGE : current ? GREEN : 'rgba(255,255,255,0.7)');
-  if (opt.tier > 0) pills(ctx, opt.tier, 3, W - pad, 80, best ? ORANGE : 'rgba(255,255,255,0.85)');
+  eyebrow(ctx, tag, pad, 112, best ? ORANGE : current ? GREEN : 'rgba(255,255,255,0.7)');
+  if (opt.tier > 0) pills(ctx, opt.tier, 3, W - pad, 94, best ? ORANGE : 'rgba(255,255,255,0.85)');
 
   // name + price
   const name = opt.title.toUpperCase();
   fit(ctx, name, inner, 100, DISPLAY);
-  text(ctx, name, pad, 212, '#f3f5f2');
+  text(ctx, name, pad, 246, '#f3f5f2');
   fit(ctx, opt.price, inner, 50, BODY, '500');
   spaced(ctx, 3);
-  text(ctx, opt.price.toUpperCase(), pad, 276, GREY);
+  text(ctx, opt.price.toUpperCase(), pad, 314, GREY);
   spaced(ctx, 0);
 
   // the one number that matters
   const zero = opt.yourCost === 0;
   ctx.font = `500 38px ${BODY}`;
   spaced(ctx, 5);
-  text(ctx, req.hasRealDamage ? 'YOU WOULD PAY' : 'A CRASH COSTS YOU', pad, 394, GREY);
+  text(ctx, req.hasRealDamage ? 'YOU WOULD PAY' : 'A CRASH COSTS YOU', pad, 460, GREY);
   spaced(ctx, 0);
   const val = euro(opt.yourCost);
   fit(ctx, val, inner, 190, DISPLAY);
-  text(ctx, val, pad, 556, zero ? GREEN : '#f3f5f2');
+  text(ctx, val, pad, 628, zero ? GREEN : '#f3f5f2');
   if (opt.savings > 0) {
     ctx.font = `600 44px ${BODY}`;
     spaced(ctx, 2);
-    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 616, GREEN);
+    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 694, GREEN);
     spaced(ctx, 0);
   }
 
   // at most two useful points
-  let fy = 704;
+  let fy = 800;
   for (const f of opt.features.filter(Boolean).slice(0, 2)) {
     ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.55)';
     ctx.beginPath();
@@ -160,40 +160,14 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
       }
     }
     text(ctx, t, pad + 30, fy, 'rgba(255,255,255,0.86)');
-    fy += 50;
+    fy += 58;
   }
 
   // what Enter does
   ctx.font = `600 40px ${BODY}`;
   spaced(ctx, 5);
-  text(ctx, opt.action, pad, H - 70, best ? ORANGE : 'rgba(255,255,255,0.78)');
+  text(ctx, opt.action, pad, H - 84, best ? ORANGE : 'rgba(255,255,255,0.78)');
   spaced(ctx, 0);
-  return canvas;
-}
-
-/** The numbers of this drive: the same glass, three things at most */
-function drawStats(req: InsuranceGateRequest, widthRatio: number): HTMLCanvasElement {
-  const W = 1920;
-  const H = Math.round(W / widthRatio);
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  glass(ctx, W, H, 28);
-
-  const stats = req.stats && req.stats.length ? req.stats : [];
-  const n = Math.max(1, stats.length);
-  const pad = 64;
-  const cell = (W - pad * 2) / n;
-  stats.forEach((st, i) => {
-    const x = pad + i * cell;
-    ctx.font = `500 32px ${BODY}`;
-    spaced(ctx, 5);
-    text(ctx, st.label, x, H * 0.38, GREY);
-    spaced(ctx, 0);
-    fit(ctx, st.value, cell - 60, 92, DISPLAY);
-    text(ctx, st.value, x, H * 0.82, st.tone === 'warn' ? RED : st.tone === 'good' ? GREEN : '#f3f5f2');
-  });
   return canvas;
 }
 
@@ -276,7 +250,6 @@ export class InsuranceGates {
   private placed = false;
   private time = 0;
   private selected = -1;
-  private statsMat: THREE.MeshBasicMaterial | null = null;
   private readonly mats: THREE.Material[] = [];
   private confirmedIndex: number | null = null;
   private doneAt = 0;
@@ -297,21 +270,6 @@ export class InsuranceGates {
     request.options.forEach((option, i) => {
       this.gates.push(this.buildGate(option, i, (i - (n - 1) / 2) * SPACING, glowTex, confirmTex));
     });
-    // the numbers of this drive on a bar above the cards
-    const barW = (n - 1) * SPACING + PANEL_W;
-    const barH = 1.6;
-    const barTex = new THREE.CanvasTexture(drawStats(request, barW / barH));
-    barTex.colorSpace = THREE.SRGBColorSpace;
-    barTex.anisotropy = 8;
-    this.textures.push(barTex);
-    this.statsMat = new THREE.MeshBasicMaterial({ map: barTex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
-    const barGeo = new THREE.PlaneGeometry(barW, barH);
-    this.geoms.push(barGeo);
-    const bar = new THREE.Mesh(barGeo, this.statsMat);
-    bar.position.set(0, PANEL_Y + PANEL_H * 0.59 + 1.45, -0.4);
-    bar.renderOrder = 21;
-    this.group.add(bar);
-    this.mats.push(this.statsMat);
     // start on the package the numbers recommend, so Enter alone is a sensible answer
     const best = this.gates.findIndex((g) => g.option.badge === 'best');
     this.selected =
@@ -422,8 +380,8 @@ export class InsuranceGates {
     const halfV = Math.tan((camera.fov * Math.PI) / 360);
     const halfH = halfV * camera.aspect;
     const n = this.gates.length;
-    const spanW = (n - 1) * SPACING + PANEL_W * 1.2;
-    const spanH = PANEL_H * 1.2 + 3.3;
+    const spanW = (n - 1) * SPACING + PANEL_W * 1.15;
+    const spanH = PANEL_H * 1.2;
     // the cards take up about 60 % of the width / 56 % of the height: the world stays visible
     const dist = Math.max(spanW / 2 / (halfH * (n > 3 ? 0.74 : 0.6)), spanH / 2 / (halfV * 0.56), 9);
     if (!this.placed) {
@@ -449,8 +407,7 @@ export class InsuranceGates {
     const leaving = this.finished || this.confirmedIndex !== null;
     const outT = leaving ? Math.min(1, (this.time - this.doneAt) / FADE_OUT) : 0;
 
-        if (this.statsMat) this.statsMat.opacity = easeIn * (leaving ? Math.max(0, 1 - outT * 2) : 1);
-    this.gates.forEach((gate, i) => {
+        this.gates.forEach((gate, i) => {
       const chosen = this.confirmedIndex === i;
       const isSel = this.selected === i && !this.finished;
       gate.hot += ((isSel ? 1 : 0) - gate.hot) * Math.min(1, dt * 7);

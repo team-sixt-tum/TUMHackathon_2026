@@ -214,7 +214,7 @@ export const Hud: React.FC<HudProps> = ({
       )}
 
       {/* TOP CENTER: 5-LEVEL OBJECTIVE HUD */}
-      {!hud.wasted && (
+      {!hud.wasted && !hud.insuranceGates && (
         <div
           key={`lvl-${currentLevel}`}
           className={`fx-level-hud single${currentLevel === 4 ? ' insurance' : ''}`}

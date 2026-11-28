@@ -1,30 +1,28 @@
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
 
 interface InsuranceGateHintProps {
-  /** what this drive would have cost (one line), shown above the key hints */
+  /** what this drive cost, one line: "3 crashes · damage €15.470 · you pay €15.470 today" */
   summary: string | null;
 }
 
-/** Where the choice is made while the insurance cards hover above the road (see InsuranceGates) */
+/**
+ * While the insurance cards hover in the view this replaces the level card at the top: the task,
+ * the facts of the drive and the keys, in the same glass as the level card.
+ */
 export const InsuranceGateHint: React.FC<InsuranceGateHintProps> = ({ summary }) => (
-  <div className="ins-gate-hint" aria-live="polite">
-    {summary && <div className="ins-gate-summary">{summary}</div>}
-    <div className="ins-gate-tip">
-      <ShieldCheck size={16} />
-      <span className="ins-gate-tip-title">PROTECTION</span>
-      <span className="ins-gate-tip-sep" />
-      <span>
-        <kbd>←</kbd> <kbd>→</kbd> choose
-      </span>
-      <span className="ins-gate-tip-sep" />
-      <span>
-        <kbd>Enter</kbd> confirm
-      </span>
-      <span className="ins-gate-tip-sep" />
-      <span>
-        <kbd>X</kbd> skip
-      </span>
+  <div className="fx-level-hud single insurance ins-task" aria-live="polite">
+    <div className="fx-level-step active">
+      <div className="fx-level-eyebrow">
+        <span className="fx-level-tag">
+          <span className="fx-dot insurance" />
+          INSURANCE POINT
+        </span>
+      </div>
+      <div className="fx-level-title">CHOOSE YOUR PROTECTION</div>
+      {summary && <div className="fx-level-sub ins-task-facts">{summary}</div>}
+      <div className="fx-level-sub ins-task-keys">
+        <kbd>←</kbd> <kbd>→</kbd> choose <i>·</i> <kbd>Enter</kbd> confirm <i>·</i> <kbd>X</kbd> skip
+      </div>
     </div>
   </div>
 );

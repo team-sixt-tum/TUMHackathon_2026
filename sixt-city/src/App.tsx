@@ -215,8 +215,8 @@ export const App: React.FC = () => {
         const eur = (v: number) => `€${Math.round(v).toLocaleString('de-DE')}`;
         setInsuranceSummary(
           request.hasRealDamage
-            ? `THIS DRIVE · ${request.crashes} ${request.crashes === 1 ? 'crash' : 'crashes'} · damage ${eur(request.compareDamageEur)} · today you would pay ${eur(request.currentCostEur)}`
-            : `EXAMPLE CRASH ${eur(request.compareDamageEur)} · today you would pay ${eur(request.currentCostEur)}`
+            ? `${request.crashes} ${request.crashes === 1 ? 'crash' : 'crashes'} · damage ${eur(request.compareDamageEur)} · you pay ${eur(request.currentCostEur)} today`
+            : `Example crash ${eur(request.compareDamageEur)} · you pay ${eur(request.currentCostEur)} today`
         );
         engineRef.current?.startInsuranceGates(request);
       });

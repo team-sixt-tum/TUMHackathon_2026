@@ -8116,30 +8116,12 @@ body,
   line-height: 1.2;
 }
 
-/* ---- insurance cards: one hint line while they hover above the road ---- */
-.ins-gate-hint { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
-@keyframes ins-gate-fade { from { opacity: 0; } to { opacity: 1; } }
-.ins-gate-tip {
-  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 12px; padding: 9px 18px;
-  border: 1px solid rgba(56, 212, 255, 0.45); border-radius: 999px;
-  background: rgba(4, 14, 28, 0.72); color: #cfeaff; backdrop-filter: blur(10px);
-  font: 500 13px/1 var(--fx-mono); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap;
-  animation: ins-gate-fade 600ms 1000ms ease both;
-}
-.ins-gate-tip svg { color: #38d4ff; }
-.ins-gate-tip-title { color: #38d4ff; font-weight: 700; }
-.ins-gate-tip-sep { width: 1px; height: 14px; background: rgba(120, 200, 235, 0.3); }
-.ins-gate-tip i { font-style: normal; opacity: 0.6; }
-.ins-gate-tip kbd {
-  display: inline-block; min-width: 20px; padding: 3px 6px; margin: 0 1px; text-align: center;
-  border: 1px solid rgba(56, 212, 255, 0.55); border-radius: 5px; color: #38d4ff; font: inherit;
-}
-
-.ins-gate-summary {
-  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%);
-  padding: 8px 18px; border-radius: 10px; background: rgba(4, 14, 28, 0.78); color: #ffd9a0;
-  border: 1px solid rgba(255, 179, 71, 0.4); backdrop-filter: blur(10px);
-  font: 600 14px/1.2 var(--fx-mono); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
-  animation: ins-gate-fade 600ms 1000ms ease both;
+/* ---- insurance task card: takes the place of the level card while the cards hover ---- */
+.ins-task { pointer-events: none; }
+.ins-task .ins-task-facts { color: rgba(255, 255, 255, 0.82); }
+.ins-task .ins-task-keys { margin-top: 6px; opacity: 0.8; }
+.ins-task .ins-task-keys i { font-style: normal; opacity: 0.5; margin: 0 4px; }
+.ins-task kbd {
+  display: inline-block; min-width: 18px; padding: 1px 6px; margin: 0 1px; text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 5px; font: inherit; font-size: 0.92em;
 }
