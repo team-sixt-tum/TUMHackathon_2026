@@ -11,6 +11,10 @@ export interface UpsellRunPath {
   /** carriageway width per path segment */
   widths?: number[];
   name: string;
+  /** Optional exact start point of the Item Drive gate (Munich: Ludwigstraße / Rheinbergerstraße) */
+  itemDriveStart?: { x: number; z: number };
+  /** Optional exact end gate of the Item Drive (Munich: between the two LMU fountains, spanning full boulevard width) */
+  itemDriveEnd?: { x: number; z: number; width?: number; dx?: number; dz?: number };
   /**
    * The finish line sits in a gateway the path drives through (Munich: the Siegestor's centre
    * arch) instead of under a free-standing arch. yaw: the gateway's local +Z points back down the run.
@@ -28,8 +32,8 @@ interface Branch {
   sMerge: number;
 }
 
-/** gates stay on the straight road: the last one this far before a gateway finish */
-const GATE_FINISH_RUNOUT = 62;
+/** Item Drive ends this far before the Siegestor gateway, giving a clean Level 3 sprint to the finish line */
+const GATE_FINISH_RUNOUT = 140;
 
 export interface UpsellToken {
   id: number;
@@ -461,7 +465,13 @@ export class UpsellRun {
   public readonly group = new THREE.Group();
   public readonly tokens: UpsellToken[] = [];
   public readonly startS: number;
+  public readonly itemDriveEndS: number;
+  /** Exact world position & forward direction of the Item Drive end gate (used for crisp Level 2 -> 3 crossing) */
+  public readonly itemDriveEndPlane: { x: number; z: number; dx: number; dz: number };
   public readonly endS: number;
+  private readonly firstGateS: number;
+  private readonly lastGateS: number;
+  private layoutSig = '';
   private readonly sampler: PathSampler;
   private readonly path: UpsellRunPath;
 
@@ -500,29 +510,38 @@ export class UpsellRun {
 
     const L = this.sampler.length;
     const gates = RUN_LAYOUT.length;
-    this.startS = Math.min(30, L * 0.08);
+    this.startS = path.itemDriveStart
+      ? this.sampler.project(path.itemDriveStart.x, path.itemDriveStart.z).s
+      : Math.min(30, L * 0.08);
     const fg = path.finishGate;
     // finish line at the gateway's front face
     const finishFront = fg ? { x: fg.x + Math.sin(fg.yaw) * (fg.depth / 2 + 0.75), z: fg.z + Math.cos(fg.yaw) * (fg.depth / 2 + 0.75) } : null;
     this.endS = finishFront ? this.sampler.project(finishFront.x, finishFront.z).s : L - Math.min(20, L * 0.05);
-    const lastGateS = this.endS - (fg ? GATE_FINISH_RUNOUT : 0);
+    const defaultLastGateS = this.endS - (fg ? GATE_FINISH_RUNOUT : 0);
+    let maxBranchMerge = defaultLastGateS;
     for (const b of path.branches ?? []) {
       const sampler = new PathSampler(b.pts);
       const a = this.sampler.project(b.pts[0], b.pts[1]).s;
       const z = this.sampler.project(b.pts[b.pts.length - 2], b.pts[b.pts.length - 1]).s;
-      this.branches.push({ sampler, side: b.side, sFork: Math.min(a, z), sMerge: Math.max(a, z) });
+      const sMerge = Math.max(a, z);
+      maxBranchMerge = Math.max(maxBranchMerge, sMerge);
+      this.branches.push({ sampler, side: b.side, sFork: Math.min(a, z), sMerge });
     }
-    // rows over the whole run, the stretch with the side loops included (left / straight / right
-    // all have something to pick up)
-    const firstGateS = this.startS + 30;
-    const spacing = (lastGateS - firstGateS) / Math.max(1, gates - 1);
-    // deterministic scatter (the same layout every session): 0..1 per row and channel
-    const rnd = (gate: number, ch: number) => {
-      const v = Math.sin(gate * 127.1 + ch * 311.7 + 4.2) * 43758.5453;
-      return v - Math.floor(v);
+    this.itemDriveEndS = path.itemDriveEnd
+      ? Math.min(this.endS - 35, this.sampler.project(path.itemDriveEnd.x, path.itemDriveEnd.z).s)
+      : Math.min(this.endS - 35, Math.max(defaultLastGateS + 14, maxBranchMerge + 8));
+    const endSample = this.sampler.at(this.itemDriveEndS);
+    this.itemDriveEndPlane = {
+      x: path.itemDriveEnd?.x ?? endSample.x,
+      z: path.itemDriveEnd?.z ?? endSample.z,
+      dx: path.itemDriveEnd?.dx ?? endSample.dx,
+      dz: path.itemDriveEnd?.dz ?? endSample.dz,
     };
-    // shifted along the road by up to 0.3 rows: uneven gaps, the order of the rows stays
-    const gateS = (gate: number, jitter = 0) => firstGateS + Math.min(gates - 1, Math.max(0, gate + jitter * 0.6)) * spacing;
+    // Distribute all extras evenly between the Start Gate (Rheinbergerstraße) and End Gate (behind LMU)
+    this.firstGateS = this.startS + 26;
+    this.lastGateS = Math.max(this.firstGateS + 80, this.itemDriveEndS - 26);
+    const spacing = (this.lastGateS - this.firstGateS) / Math.max(1, gates - 1);
+    const gateS = (gate: number) => this.firstGateS + gate * spacing;
 
     for (const kind of ['extra', 'protection', 'voucher'] as UpsellKind[]) {
       const c = new THREE.Color(KIND_COLORS[kind]);
@@ -547,20 +566,32 @@ export class UpsellRun {
         if (!key) return;
         const side: -1 | 1 = li === 0 ? -1 : 1;
         const pairRow = !!pair[0] && !!pair[1];
-        const s = gateS(gate, pairRow ? 0 : rnd(gate, 1) - 0.5);
+        const s = gateS(gate);
         const p = this.sampler.at(s);
         const half = (path.widths?.[p.seg] ?? path.width) / 2;
-        // an either-or pair: centre of each half of the carriageway. Single items: anywhere
-        // between the centre line and the kerb of their half
-        const outer = Math.max(1.2, Math.min(6.4, half - 1.7));
-        const lane = pairRow ? Math.min(5.2, Math.max(2.2, half / 2)) : 0.7 + (outer - 0.7) * rnd(gate, 2);
+        const lane = pairRow ? Math.min(4.6, Math.max(2.1, half * 0.5)) : Math.min(3.4, Math.max(1.4, half * 0.38));
         const x = p.x + -p.dz * side * lane;
         const z = p.z + p.dx * side * lane;
         this.tokens.push(this.createToken(gate * 2 + li, key, gate, side, s, x, z));
       });
     });
 
-    this.buildArch(this.startS, 'SIXT UPGRADE RUN', 'DRIVE THROUGH TO ADD  •  Q TO DROP', physics);
+    this.buildArch(this.startS, 'ITEM DRIVE', 'SELECT YOUR ITEMS  •  Q TO DROP', physics);
+    this.buildArch(
+      this.itemDriveEndS,
+      'ITEM DRIVE END',
+      'GO TO THE FINISH LINE',
+      physics,
+      path.itemDriveEnd
+        ? {
+            x: path.itemDriveEnd.x,
+            z: path.itemDriveEnd.z,
+            width: path.itemDriveEnd.width,
+            dx: path.itemDriveEnd.dx,
+            dz: path.itemDriveEnd.dz,
+          }
+        : undefined
+    );
     // side-loop tokens on the loop's centre line, spread evenly
     this.branches.forEach((b, bi) => {
       const items = RUN_BRANCHES[b.side < 0 ? 'left' : 'right'];
@@ -629,14 +660,24 @@ export class UpsellRun {
     };
   }
 
-  private buildArch(s: number, title: string, sub: string, physics?: PhysicsWorld): void {
+  private buildArch(
+    s: number,
+    title: string,
+    sub: string,
+    physics?: PhysicsWorld,
+    override?: { x: number; z: number; width?: number; dx?: number; dz?: number }
+  ): void {
     const p = this.sampler.at(s);
-    const half = (this.path.widths?.[p.seg] ?? this.path.width) / 2 + 0.6;
+    const ax = override?.x ?? p.x;
+    const az = override?.z ?? p.z;
+    const adx = override?.dx ?? p.dx;
+    const adz = override?.dz ?? p.dz;
+    const half = (override?.width ?? this.path.widths?.[p.seg] ?? this.path.width) / 2 + 0.6;
     const arch = new THREE.Group();
-    arch.position.set(p.x, 0, p.z);
-    arch.rotation.y = Math.atan2(p.dx, p.dz);
+    arch.position.set(ax, 0, az);
+    arch.rotation.y = Math.atan2(adx, adz);
     const metal = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.7, roughness: 0.35 });
-    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(2.2), toneMapped: false });
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(1.4), toneMapped: false });
     const pylonGeo = new THREE.BoxGeometry(0.5, 6, 0.5);
     const stripGeo = new THREE.BoxGeometry(0.08, 5.6, 0.52);
     for (const sx of [-1, 1]) {
@@ -647,8 +688,8 @@ export class UpsellRun {
       const strip = new THREE.Mesh(stripGeo, glow);
       strip.position.set(sx * (half - 0.27), 3, 0);
       arch.add(strip);
-      const wx = p.x + -p.dz * sx * half;
-      const wz = p.z + p.dx * sx * half;
+      const wx = ax + -adz * sx * half;
+      const wz = az + adx * sx * half;
       physics?.addStaticCylinder(wx, 3, wz, 3, 0.35);
     }
     const beamGeo = new THREE.BoxGeometry(half * 2 + 0.5, 0.35, 0.5);
@@ -657,7 +698,7 @@ export class UpsellRun {
     arch.add(top);
     const tex = bannerTexture(title, sub);
     this.textures.push(tex);
-    const bannerMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(1.15, 1.15, 1.15) });
+    const bannerMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color('#d2d4dc') });
     const bw = Math.min(half * 2 - 1.2, 14);
     const bannerGeo = new THREE.PlaneGeometry(bw, bw * (160 / 1024));
     for (const dir of [1, -1]) {
@@ -666,10 +707,10 @@ export class UpsellRun {
       banner.rotation.y = dir === 1 ? Math.PI : 0;
       arch.add(banner);
     }
-    // glowing start line across the road
+    // glowing threshold line across the road
     const line = new THREE.Mesh(
       new THREE.PlaneGeometry(half * 2 - 1.2, 0.5),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(1.6), toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(1.35), toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
     );
     line.rotation.x = -Math.PI / 2;
     line.position.y = 0.03;
@@ -832,6 +873,7 @@ export class UpsellRun {
   /** isTaken: collected from this token, or the car already has this option (or a better one) */
   public setCatalog(catalog: Map<string, UpsellItemDef>, isTaken: (tokenId: number, key: string) => boolean): void {
     this.catalog = catalog;
+    this.layoutForCatalog(catalog);
     for (const t of this.tokens) {
       const def = catalog.get(t.key);
       const wasAvailable = t.available;
@@ -849,6 +891,48 @@ export class UpsellRun {
       // collected, not offered for this car (it may already have it built in) or no car: off the road
       if (!t.available && t.state === 'idle') t.state = 'hidden';
     }
+  }
+
+  /**
+   * Evenly spaces all items available for the current car along the Ludwigstraße Item Drive
+   * (Rheinbergerstraße -> behind LMU), so there are no duplicates and no empty gaps.
+   * Keyed by catalog membership (not collection state) so items never shift mid-drive.
+   */
+  private layoutForCatalog(catalog: Map<string, UpsellItemDef>): void {
+    if (!catalog.size) return;
+    const activeByGate = new Map<number, UpsellToken[]>();
+    for (const t of this.tokens) {
+      if (!catalog.has(t.key)) continue;
+      let list = activeByGate.get(t.gate);
+      if (!list) activeByGate.set(t.gate, (list = []));
+      list.push(t);
+    }
+    const gates = [...activeByGate.keys()].sort((a, b) => a - b);
+    const sig = gates.map((g) => `${g}:${activeByGate.get(g)!.map((t) => t.key).join('+')}`).join('|');
+    if (sig === this.layoutSig || !gates.length) return;
+    this.layoutSig = sig;
+
+    const n = gates.length;
+    const span = this.lastGateS - this.firstGateS;
+    const step = n > 1 ? span / (n - 1) : 0;
+
+    gates.forEach((gate, idx) => {
+      const row = activeByGate.get(gate)!;
+      const s = n > 1 ? this.firstGateS + idx * step : this.firstGateS + span * 0.5;
+      const p = this.sampler.at(s);
+      const half = (this.path.widths?.[p.seg] ?? this.path.width) / 2;
+      const isPair = row.length >= 2;
+      row.forEach((tk, i) => {
+        const side: -1 | 1 = isPair ? (i === 0 ? -1 : 1) : idx % 2 === 0 ? -1 : 1;
+        const lane = isPair ? Math.min(4.6, Math.max(2.1, half * 0.5)) : Math.min(3.4, Math.max(1.4, half * 0.38));
+        tk.s = s;
+        tk.side = side;
+        tk.x = p.x + -p.dz * side * lane;
+        tk.z = p.z + p.dx * side * lane;
+        tk.root.position.set(tk.x, 0, tk.z);
+        tk.label.center.set(side < 0 ? 0.62 : 0.38, 0.5);
+      });
+    });
   }
 
   private applyDef(t: UpsellToken, def: UpsellItemDef, sub?: string, title?: string): void {

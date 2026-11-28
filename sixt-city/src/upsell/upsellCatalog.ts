@@ -86,11 +86,10 @@ const PACKAGES: Record<number, { title: string; id: string; price: string }> = {
 const VOUCHERS = [5, 10];
 
 /**
- * The upgrade run: rows along the road, [left half, right half]. Every option can be collected.
- * Single items are scattered by UpsellRun (across the carriageway and along the road); two items
- * share a row only when they exclude each other (one protection package; All Inclusive already
- * contains the interior cover). Options with a quantity (seats, ski rack, extra driver) show up
- * more than once.
+ * The Item Drive: every unique SIXT upgrade appears ONCE along Ludwigstraße (no duplicates,
+ * no off-road courtyard items). Two items share a row only when they exclude each other
+ * (protection tiers; All Inclusive already contains the interior cover).
+ * UpsellRun distributes whichever rows are available for the current car evenly from Start Gate to End Gate.
  */
 export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   ['addon:CS', null],
@@ -100,26 +99,20 @@ export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   [null, 'addon:AD'],
   ['voucher:5', null],
   [null, 'addon:SR'],
-  [null, 'addon:BS'],
   ['addon:SC', null],
   [null, 'addon:C2'],
   ['addon:BO', null],
-  ['addon:SR', null],
   [null, 'addon:VB'],
-  ['addon:CS', null],
+  ['addon:BC', null],
   [null, 'addon:UF'],
   ['pkg:3', 'addon:BQ'],
   ['addon:FF', null],
-  [null, 'addon:BO'],
-  ['addon:AD', null],
-  [null, 'addon:M1'],
+  [null, 'voucher:10'],
+  ['addon:M1', null],
 ];
 
 /**
- * Side loops that leave the run and rejoin it (Munich: the two half-circles around the university
- * fountains). Right: +10 € protection, visible from the road. Left: a hidden -10 € voucher at the
- * far end of the loop, an easter egg without light beam, map marker or counter entry.
- * at: position along the loop (0..1, default: just after the turn-off).
+ * Side loops off the main boulevard (kept empty so every item sits clearly on Ludwigstraße).
  */
 export interface BranchItem {
   key: string;
@@ -128,8 +121,8 @@ export interface BranchItem {
 }
 
 export const RUN_BRANCHES: Record<'left' | 'right', BranchItem[]> = {
-  left: [{ key: 'voucher:10', at: 0.52, secret: true }, { key: 'addon:BS', at: 0.24 }, { key: 'addon:CS', at: 0.8 }],
-  right: [{ key: 'addon:BC' }, { key: 'addon:SR', at: 0.55 }],
+  left: [],
+  right: [],
 };
 
 function voucherDef(value: number): UpsellItemDef {

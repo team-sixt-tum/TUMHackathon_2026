@@ -114,9 +114,13 @@ const BACKDROP = 340;
 /** Wall height of the building collision mesh (cars and people never get higher) */
 const COLLISION_WALL_HEIGHT = 10;
 
-/** Where the SIXT pop-up station and the fleet stand */
-const SIXT_STREET = 'Ludwigstraße';
-const SIXT_NEAR = { x: -128, z: -520 };
+/** Where the SIXT pop-up station and the fleet stand (Odeonsplatz, right between Bazargebäude & Reiterstandbild König Ludwig I.) */
+const SIXT_STREET = 'Odeonsplatz';
+const ITEM_DRIVE_STREET = 'Ludwigstraße';
+const SIXT_NEAR = { x: -202, z: -286 };
+/** Fixed Item Drive along Ludwigstraße: Start Gate at Rheinbergerstraße -> End Gate right between the two LMU fountains */
+const ITEM_DRIVE_START = { x: -116.4, z: -558.6 };
+const ITEM_DRIVE_END = { x: 42.3, z: -1067.2, width: 14.2, dx: 0.3, dz: -0.954 };
 
 /**
  * Inner-city Munich (Altstadt, Maxvorstadt, Lehel, Isarvorstadt; ~2.6 x 2.8 km) built from
@@ -846,7 +850,7 @@ export class MunichMap implements GameMap {
     const totalLen = polylineLength(pts);
     const archSpan = Math.max(15.5, road.road.w + 2.4);
     for (const dir of [1, -1]) {
-      const targetS = s0 + 36 * dir * north;
+      const targetS = s0 + 34 * dir * north;
       let ax: number;
       let az: number;
       let adx: number;
@@ -894,7 +898,7 @@ export class MunichMap implements GameMap {
     const laneOff = 3.1;
     const routePts: Array<{ x: number; z: number }> = [];
     for (const r of this.map.roads) {
-      if (r.n !== SIXT_STREET || r.c > 2 || r.w < 16) continue;
+      if ((r.n !== ITEM_DRIVE_STREET && r.n !== SIXT_STREET) || r.c > 2 || r.w < 14) continue;
       for (let i = 0; i < r.p.length; i += 2) {
         const px = r.p[i];
         const pz = r.p[i + 1];
@@ -1398,8 +1402,10 @@ export class MunichMap implements GameMap {
   }
 
   private buildUpsellRunPath(): UpsellRunPath | null {
-    // the boulevard plus its one-way carriageways up to the Siegestor (the run continues on the northbound one)
-    const roads = this.map.roads.filter((r) => r.n === SIXT_STREET && r.c === 2 && r.w >= 7);
+    // Odeonsplatz pickup corridor + Ludwigstraße northbound up to the Siegestor
+    const roads = this.map.roads.filter(
+      (r) => (r.n === ITEM_DRIVE_STREET || r.n === SIXT_STREET) && r.c === 2 && r.w >= 7
+    );
     const pieces = roads.map((r) => r.p.slice());
     if (!pieces.length) return null;
     const rev = (p: number[]) => {
@@ -1451,28 +1457,29 @@ export class MunichMap implements GameMap {
       path = path.concat(next.slice(2));
       segW = segW.concat(new Array(next.length / 2 - 1).fill(roads[found].w));
     }
-    // cut from 55 m past the station (the fleet is parked there) to the end
+    // Cut from right before Ludwigstraße / Rheinbergerstraße (Item Drive Start Gate) to the Siegestor
     const total = polylineLength(path);
-    let s0 = 0;
-    {
-      // arc length of the station's projection onto the line
+    const projectAlong = (tx: number, tz: number) => {
       let acc = 0;
       let best = Infinity;
+      let sBest = 0;
       for (let i = 0; i < path.length - 2; i += 2) {
         const dx = path[i + 2] - path[i];
         const dz = path[i + 3] - path[i + 1];
         const l2 = dx * dx + dz * dz;
         const len = Math.sqrt(l2);
-        const t = l2 > 0 ? Math.max(0, Math.min(1, ((SIXT_NEAR.x - path[i]) * dx + (SIXT_NEAR.z - path[i + 1]) * dz) / l2)) : 0;
-        const d = Math.hypot(path[i] + dx * t - SIXT_NEAR.x, path[i + 1] + dz * t - SIXT_NEAR.z);
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((tx - path[i]) * dx + (tz - path[i + 1]) * dz) / l2)) : 0;
+        const d = Math.hypot(path[i] + dx * t - tx, path[i + 1] + dz * t - tz);
         if (d < best) {
           best = d;
-          s0 = acc + len * t;
+          sBest = acc + len * t;
         }
         acc += len;
       }
-    }
-    const from = s0 + 55;
+      return sBest;
+    };
+    const sStart = projectAlong(ITEM_DRIVE_START.x, ITEM_DRIVE_START.z);
+    const from = Math.max(0, sStart - 8);
     // leave the northbound carriageway in a smooth curve onto the Siegestor's axis and finish in
     // its open centre arch
     const G = SIEGESTOR;
@@ -1513,7 +1520,7 @@ export class MunichMap implements GameMap {
     }
     const b = samplePolyline(path, to);
     out.push(b.x, b.z);
-    if (!gateway) return { pts: out, width: Math.min(...widths), widths, name: SIXT_STREET };
+    if (!gateway) return { pts: out, width: Math.min(...widths), widths, name: ITEM_DRIVE_STREET };
 
     // cubic curve from the carriageway onto the arch axis, then straight through the gate
     const lane = 7.2;
@@ -1544,11 +1551,24 @@ export class MunichMap implements GameMap {
       const loop = this.runLoop(name, out);
       if (loop) branches.push(loop);
     }
+    // Keep lamps/palms clear of both Item Drive gates (Rheinbergerstraße start + behind-LMU end)
+    this.landmarkKeepClear.push(
+      { x: ITEM_DRIVE_START.x, z: ITEM_DRIVE_START.z, r: 10 },
+      { x: ITEM_DRIVE_END.x, z: ITEM_DRIVE_END.z, r: 10 }
+    );
     return {
       pts: out,
       width: Math.min(...widths),
       widths,
-      name: SIXT_STREET,
+      name: ITEM_DRIVE_STREET,
+      itemDriveStart: { x: ITEM_DRIVE_START.x, z: ITEM_DRIVE_START.z },
+      itemDriveEnd: {
+        x: ITEM_DRIVE_END.x,
+        z: ITEM_DRIVE_END.z,
+        width: ITEM_DRIVE_END.width,
+        dx: ITEM_DRIVE_END.dx,
+        dz: ITEM_DRIVE_END.dz,
+      },
       finishGate: { x: G.x, z: G.z, yaw: G.yaw, depth: G.depth, width: G.archWidth, height: G.archHeight },
       branches,
     };
@@ -1772,7 +1792,7 @@ export class MunichMap implements GameMap {
 
         const distSpawn = Math.hypot(mx - sx, mz - sz);
         // Prefer prominent streets: Ludwigstraße near SIXT station, LMU/Siegestor corridor, and Altstadt
-        const onLudwig = rd.road.n === SIXT_STREET || rd.road.n === 'Leopoldstraße';
+        const onLudwig = rd.road.n === ITEM_DRIVE_STREET || rd.road.n === SIXT_STREET || rd.road.n === 'Leopoldstraße';
         const score =
           (distSpawn < 95 ? 100 - distSpawn * 0.5 : 0) +
           (onLudwig ? 35 : 0) +

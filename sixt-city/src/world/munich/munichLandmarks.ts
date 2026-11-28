@@ -50,6 +50,7 @@ export const REPLACED_BUILDING_IDS = new Set<number>([
   98344459,
   286825217,
   25503947,
+  373507647, // Floating OSM U-Bahn entrance roof slab hovering in front of Café Tambosi / Odeonsplatz
 ]);
 
 interface FountainParticleSpec {

@@ -69,6 +69,7 @@ export class UpsellController {
   private lastRouteFrom: { x: number; z: number } | null = null;
   private approachCache: { key: string; pts: number[] | null } | null = null;
   private onRun = false;
+  private itemDriveCompleted = false;
   private finishedShown = false;
   /** the car has really driven the run (non-gate fallback) */
   private armed = false;
@@ -138,6 +139,7 @@ export class UpsellController {
     this.approachCache = null;
     this.routeTimer = ROUTE_INTERVAL;
     this.finishedShown = false;
+    this.itemDriveCompleted = false;
     this.armed = false;
     this.gateArmed = false;
     this.clearCover();
@@ -252,6 +254,17 @@ export class UpsellController {
     const loc = this.run.locate(carPos.x, carPos.z);
     this.onRun = loc.onRun;
     const fg = this.map.upsellRun?.finishGate;
+    // Level 2 -> Level 3 transition: triggers the exact moment you pass through the Item Drive End Gate behind LMU
+    const ep = this.run.itemDriveEndPlane;
+    const alongEnd = (carPos.x - ep.x) * ep.dx + (carPos.z - ep.z) * ep.dz;
+    const latEnd = Math.abs((carPos.x - ep.x) * -ep.dz + (carPos.z - ep.z) * ep.dx);
+    const pastItemDrive = (alongEnd >= 0 && latEnd < 55) || (loc.onRun && loc.s >= this.run.itemDriveEndS);
+    const backOnItemDrive = alongEnd < -18 && latEnd < 55 && this.remainingCount > 0;
+    if (pastItemDrive) {
+      this.itemDriveCompleted = true;
+    } else if (backOnItemDrive) {
+      this.itemDriveCompleted = false;
+    }
     if (fg) {
       // Allow entering the Siegestor finish gate cleanly from EITHER the front (south) OR the back (north)!
       const dx = carPos.x - fg.x;
@@ -303,8 +316,17 @@ export class UpsellController {
     if (this.coverPlaced && c.state === 'idle') m.push(c.x, c.z, KIND_INDEX.protection);
     this.markers = m;
     this.remainingCount = rem.length;
-    if (!rem.length) {
-      this.route = null;
+    // Level 3: once past the Item Drive (or all items collected), guide straight to the Siegestor finish line
+    if (this.itemDriveCompleted || !rem.length) {
+      if (loc.onRun && loc.s < this.run.endS) {
+        this.route = this.run.pathBetween(loc.s, this.run.endS);
+      } else if (this.map.upsellRun?.finishGate) {
+        const fg = this.map.upsellRun.finishGate;
+        const approach = this.map.findRoute?.(x, z, fg.x, fg.z) ?? null;
+        this.route = approach ? [x, z, ...approach] : [x, z, fg.x, fg.z];
+      } else {
+        this.route = null;
+      }
       return;
     }
     const last = rem[rem.length - 1];
@@ -335,6 +357,7 @@ export class UpsellController {
       route: this.route,
       markers: this.markers,
       onRun: this.onRun,
+      itemDriveCompleted: this.itemDriveCompleted,
       remaining: this.remainingCount,
       // options the car already has in a better form (not collected here) drop out of the count
       total: this.run.tokens.filter(

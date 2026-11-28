@@ -1337,7 +1337,7 @@ body,
 
 .hud-toast {
   position: fixed;
-  top: 92px;
+  top: 112px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -5877,7 +5877,7 @@ body,
 /* ==================== DAMAGE COVER NUDGE ==================== */
 .ux-cover {
   position: absolute;
-  top: 58px;
+  top: 112px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -6502,3 +6502,212 @@ body,
 @keyframes wasted-band { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes wasted-title { from { opacity: 0; transform: scale(1.6); } to { opacity: 1; transform: scale(1); } }
 @keyframes wasted-pulse { 50% { box-shadow: 0 0 18px rgba(255, 95, 0, 0.7); } }
+
+/* ==================== TOP-CENTER 3-LEVEL OBJECTIVE HUD ==================== */
+
+.fx-level-hud {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.68), rgba(8, 10, 14, 0.5));
+  border: 1px solid var(--fx-line);
+  border-top: 2px solid var(--fx-accent);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+  z-index: 12;
+  animation: fx-level-in 0.24s ease-out;
+}
+
+@keyframes fx-level-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.fx-level-hud.single {
+  min-width: 280px;
+}
+
+.fx-level-hud.dual {
+  max-width: calc(100vw - 360px);
+}
+
+.fx-level-step {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 18px 11px;
+  min-width: 210px;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.fx-level-hud.single .fx-level-step {
+  width: 100%;
+  padding: 10px 20px 11px;
+}
+
+.fx-level-step.done {
+  opacity: 0.62;
+}
+
+.fx-level-step.focus {
+  background: linear-gradient(180deg, rgba(255, 95, 0, 0.14), rgba(255, 95, 0, 0.03));
+  border-radius: 0 8px 8px 0;
+}
+
+.fx-level-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--fx-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--fx-accent);
+}
+
+.fx-level-step.done .fx-level-eyebrow {
+  color: #34d399;
+}
+
+.fx-level-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.fx-level-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-dot.accent {
+  background: var(--fx-accent);
+  box-shadow: 0 0 8px var(--fx-accent);
+}
+
+.fx-level-check {
+  color: #34d399;
+  flex-shrink: 0;
+}
+
+.fx-level-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fx-level-pips .pip {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.fx-level-pips .pip.active {
+  background: var(--fx-accent);
+  box-shadow: 0 0 6px rgba(255, 95, 0, 0.7);
+}
+
+.fx-level-pips .pip.done {
+  background: #34d399;
+}
+
+.fx-level-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 95, 0, 0.18);
+  border: 1px solid rgba(255, 95, 0, 0.45);
+  color: #ffb380;
+  font-family: var(--fx-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.fx-level-badge.done {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+}
+
+.fx-level-title {
+  font-family: var(--fx-display);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.05;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--fx-text);
+  white-space: nowrap;
+}
+
+.fx-level-hud.dual .fx-level-title {
+  font-size: 19px;
+}
+
+.fx-level-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--fx-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.66);
+  white-space: nowrap;
+}
+
+.fx-level-sub kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  color: var(--fx-text);
+  font-family: var(--fx-mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.fx-level-divider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  color: rgba(255, 255, 255, 0.42);
+  flex-shrink: 0;
+}
+
+.fx-level-divider::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 50%;
+  width: 1px;
+  background: var(--fx-line);
+  transform: translateX(-50%);
+}
+
+.fx-level-divider svg {
+  position: relative;
+  z-index: 1;
+  background: rgba(12, 14, 19, 0.9);
+  border-radius: 50%;
+  padding: 1px;
+}

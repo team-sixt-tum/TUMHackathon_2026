@@ -30,8 +30,9 @@ import {
 import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
+import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
-import { DamageCoverCard, UpsellFeed, UpsellTray } from './UpsellHud';
+import { DamageCoverCard, UpsellFeed, UpsellTray, useUpsellVersion } from './UpsellHud';
 
 interface HudProps {
   hud: HudSnapshot;
@@ -80,7 +81,18 @@ export const Hud: React.FC<HudProps> = ({
   const [nearbyDraftLoading, setNearbyDraftLoading] = useState(false);
 
   useEffect(() => collectedItemsStore.subscribe(setCollectedItems), []);
+  useUpsellVersion();
   const equippedTrunkCount = collectedItems.filter((i) => i.equipped).length;
+  const inVehicle = hud.mode === 'vehicle' && hud.activeVehicle !== null;
+  const collectedUpgradesCount = hud.activeVehicle ? upsellStore.getItems(hud.activeVehicle.id).length : 0;
+  const runTotal = hud.upsell?.onRun ? hud.upsell.total : 0;
+  const runRemaining = hud.upsell?.onRun ? hud.upsell.remaining : 0;
+  const allItemsCollected = Boolean(hud.upsell?.onRun && runTotal > 0 && runRemaining === 0);
+  const currentLevel: 1 | 2 | 3 = !inVehicle
+    ? 1
+    : hud.upsell?.itemDriveCompleted || allItemsCollected
+      ? 3
+      : 2;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
@@ -210,6 +222,65 @@ export const Hud: React.FC<HudProps> = ({
         <div key={hud.toast.id} className="hud-toast">
           <span className="hud-toast-title">{hud.toast.title}</span>
           <span className="hud-toast-text">{hud.toast.text}</span>
+        </div>
+      )}
+
+      {/* TOP CENTER: 3-LEVEL OBJECTIVE HUD */}
+      {!hud.wasted && (
+        <div key={`lvl-${currentLevel}`} className="fx-level-hud single">
+          <div className="fx-level-step active">
+            <div className="fx-level-eyebrow">
+              <span className="fx-level-tag">
+                <span className="fx-dot accent" />
+                LEVEL {currentLevel}
+              </span>
+              <span className="fx-level-right">
+                {currentLevel === 2 && collectedUpgradesCount > 0 && (
+                  <span className="fx-level-badge">
+                    {runTotal > 0
+                      ? `${Math.min(collectedUpgradesCount, runTotal)}/${runTotal}`
+                      : `${collectedUpgradesCount}`}
+                  </span>
+                )}
+                <span className="fx-level-pips" aria-hidden="true">
+                  <span className={`pip ${currentLevel === 1 ? 'active' : 'done'}`} />
+                  <span className={`pip ${currentLevel === 2 ? 'active' : currentLevel > 2 ? 'done' : ''}`} />
+                  <span className={`pip ${currentLevel === 3 ? 'active' : ''}`} />
+                </span>
+              </span>
+            </div>
+
+            {currentLevel === 1 && (
+              <>
+                <div className="fx-level-title">SELECT A CAR</div>
+                <div className="fx-level-sub">
+                  {hud.nearbyVehicle ? (
+                    <>
+                      Press <kbd>E</kbd> to enter {hud.nearbyVehicle.displayName}
+                    </>
+                  ) : (
+                    <>
+                      Walk up to a car &amp; press <kbd>E</kbd> to enter
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+
+            {currentLevel === 2 && (
+              <>
+                <div className="fx-level-title">SELECT ITEMS</div>
+                <div className="fx-level-sub">Follow the Item Drive up Ludwigstraße</div>
+              </>
+            )}
+
+            {currentLevel === 3 && (
+              <>
+                <div className="fx-level-title">GO TO THE FINISH LINE</div>
+                <div className="fx-level-sub">Drive through the Siegestor to book</div>
+              </>
+            )}
+          </div>
         </div>
       )}
 

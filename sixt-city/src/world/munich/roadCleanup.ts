@@ -84,7 +84,8 @@ export function normalizeMunichRoads(roads: MunichRoad[], greenPolys: MunichPoly
       drivable.push(r.w <= 5.6 && (!r.l || r.l <= 1) ? { ...r, w: 5.0, l: 1 } : { ...r, w: 7.4, l: 2 });
     } else {
       const refW = (r.n ? boulevardMaxW.get(r.n) : undefined) ?? r.w;
-      drivable.push(refW >= 14.5 ? { ...r, w: 15.6, l: 4 } : { ...r, w: 9.6, l: 2 });
+      const wideBoulevard = refW >= 14.5 || (r.n === 'Odeonsplatz' && r.w >= 13);
+      drivable.push(wideBoulevard ? { ...r, w: 15.6, l: 4 } : { ...r, w: 9.6, l: 2 });
     }
   }
 
