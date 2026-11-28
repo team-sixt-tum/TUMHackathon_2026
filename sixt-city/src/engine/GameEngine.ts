@@ -1101,6 +1101,11 @@ export class GameEngine {
     this.audio.phoneRing();
   }
 
+  /** Cara rings or is on the line: these keys belong to the phone, not to the car / radio */
+  public setCallKeys(codes: string[]): void {
+    this.input?.setCallKeys(codes);
+  }
+
   /** Drive the 3D phone-to-ear pose (on foot), reserve Space for push-to-talk, and duck city audio */
   public setAdvisorCallState(active: boolean, voiceLevel = 0, playerTalking = false): void {
     this.character?.setPhoneCallState(active && this.mode === 'character', voiceLevel, playerTalking);

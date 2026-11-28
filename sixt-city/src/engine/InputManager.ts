@@ -8,6 +8,7 @@ export class InputManager {
   private uiBlocked = false;
   private suppressedKeys = new Set<string>();
   private blockedKeys = new Set<string>();
+  private callKeys = new Set<string>();
   private readonly targetElement: HTMLElement;
 
   private readonly onKeyDown: (e: KeyboardEvent) => void;
@@ -141,21 +142,32 @@ export class InputManager {
     }
   }
 
+  /**
+   * Same as setBlockedKeys, but a separate set owned by the Cara phone call: while she rings
+   * or is on the line, E / R answer the phone instead of leaving the car / opening the radio.
+   */
+  public setCallKeys(codes: string[]): void {
+    this.callKeys = new Set(codes);
+    for (const c of codes) {
+      this.justPressed.delete(c);
+    }
+  }
+
   public isDown(code: string): boolean {
-    if (this.uiBlocked || this.suppressedKeys.has(code) || this.blockedKeys.has(code)) return false;
+    if (this.uiBlocked || this.suppressedKeys.has(code) || this.blockedKeys.has(code) || this.callKeys.has(code)) return false;
     return this.keysDown.has(code);
   }
 
   public isAnyDown(codes: string[]): boolean {
     if (this.uiBlocked) return false;
     for (const c of codes) {
-      if (this.keysDown.has(c) && !this.suppressedKeys.has(c) && !this.blockedKeys.has(c)) return true;
+      if (this.keysDown.has(c) && !this.suppressedKeys.has(c) && !this.blockedKeys.has(c) && !this.callKeys.has(c)) return true;
     }
     return false;
   }
 
   public consumePress(code: string): boolean {
-    if (this.uiBlocked || this.blockedKeys.has(code)) return false;
+    if (this.uiBlocked || this.blockedKeys.has(code) || this.callKeys.has(code)) return false;
     if (this.justPressed.has(code)) {
       this.justPressed.delete(code);
       return true;
