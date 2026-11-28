@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam' | 'newyork' | 'hamburg';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam' | 'newyork' | 'hamburg' | 'frankfurt';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -80,6 +80,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Ballindamm',
     finishGate: 'Hamburger Rathaus',
     outroRoute: 'BALLINDAMM → HAMBURGER RATHAUS · HAMBURG',
+  },
+  frankfurt: {
+    name: 'Frankfurt',
+    city: 'Frankfurt',
+    subtitle: 'FRANKFURT AM MAIN • OPEN WORLD',
+    runStreet: 'Neue Mainzer Straße',
+    finishGate: 'Eschenheimer Turm',
+    outroRoute: 'NEUE MAINZER STRASSE → ESCHENHEIMER TURM · FRANKFURT',
   },
 };
 

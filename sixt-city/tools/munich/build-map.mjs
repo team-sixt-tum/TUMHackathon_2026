@@ -2,6 +2,7 @@
 // usage: node tools/munich/build-map.mjs [munich|berlin|paris]
 // usage: node tools/munich/build-map.mjs [munich|berlin|barcelona]
 // usage: node tools/munich/build-map.mjs [munich|berlin|hamburg]
+// usage: node tools/munich/build-map.mjs [munich|berlin|frankfurt]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -53,6 +54,11 @@ const CITIES = {
     dir: 'hamburg', raw: 'hamburg.json',
     bbox: { s: 53.543, w: 9.976, n: 53.559, e: 10.008 },
     lat0: 53.5505243, lon0: 9.9925989,
+  // Innenstadt / Bankenviertel down to the Main (origin = the Eschenheimer Turm)
+  frankfurt: {
+    dir: 'frankfurt', raw: 'frankfurt.json',
+    bbox: { s: 50.101, w: 8.661, n: 50.1225, e: 8.697 },
+    lat0: 50.116942, lon0: 8.679753,
   },
 };
 const cfg = CITIES[CITY];
