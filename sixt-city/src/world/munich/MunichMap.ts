@@ -18,6 +18,7 @@ import {
   triangulate,
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
+import { normalizeMunichRoads } from './roadCleanup';
 import { buildSixtPopup } from './SixtPopup';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
@@ -135,6 +136,7 @@ export class MunichMap implements GameMap {
       maxZ: Math.min(v.maxZ, data.maxZ),
     };
     this.map = cropToView(map, this.view);
+    this.map.roads = normalizeMunichRoads(this.map.roads, this.map.green);
     this.buildings = repairBuildings(this.map.buildings);
     this.physics = physics;
     this.vehicleCount = vehicleCount;
@@ -243,11 +245,11 @@ export class MunichMap implements GameMap {
       }
     });
 
-    // 1 – base ground (pavement everywhere)
+    // 1 – base ground (clean Munich granite sidewalk pavement everywhere)
     const size = 6000;
     const base = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
-      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xd9d6cf, roughness: 0.96, depthWrite: false })
+      new THREE.MeshStandardMaterial({ map: paveTex, color: 0xdddad3, roughness: 0.94, depthWrite: false })
     );
     base.geometry.rotateX(-Math.PI / 2);
     const buv = base.geometry.attributes.uv as THREE.BufferAttribute;
@@ -261,7 +263,7 @@ export class MunichMap implements GameMap {
     const green = new Flat(7);
     const gcol = [null, new THREE.Color('#ffffff'), new THREE.Color('#cfe0c4'), new THREE.Color('#e8d9b0')];
     for (const g of map.green) green.poly(g.o, g.hs, gcol[g.k ?? 1] ?? gcol[1]!);
-    this.group.add(green.mesh(stdMat(grassTex), 2));
+    this.group.add(green.mesh(stdMat(grassTex), 2, 0.002));
 
     // 3 – water (Isar, fountains, ponds)
     const water = new Flat(30);
@@ -277,36 +279,41 @@ export class MunichMap implements GameMap {
       depthWrite: false,
       vertexColors: true,
     });
-    this.group.add(water.mesh(waterMat, 3));
+    this.group.add(water.mesh(waterMat, 3, 0.003));
 
-    // 4 – footpaths, plazas, pedestrian streets, kerbs
+    // 4 – plazas, pedestrian zones, park paths, and crisp raised-look granite kerbs
     const pave = new Flat(5);
-    const cPath = new THREE.Color('#d9cfb8');
-    const cPathHard = new THREE.Color('#c4c1ba');
-    const cPlaza = new THREE.Color('#e4dfd4');
-    const cKerb = new THREE.Color('#a9a8a4');
-    const cPed = new THREE.Color('#d6d0c4');
+    const cPath = new THREE.Color('#dcd2bc');
+    const cPathHard = new THREE.Color('#cbc7be');
+    const cPlaza = new THREE.Color('#e6e2d8');
+    const cKerb = new THREE.Color('#c2bfb8');
+    const cGutter = new THREE.Color('#27292e');
+    const cPed = new THREE.Color('#dbd6ca');
     for (const r of map.roads) if (r.c === 4) pave.ribbon(r.p, r.w, r.s ? cPathHard : cPath, 0, false);
     for (const a of map.areas) pave.poly(a.o, a.hs, cPlaza);
     for (const r of map.roads) if (r.c === 3) pave.ribbon(r.p, r.w, cPed);
-    for (const r of map.roads) if (r.c <= 2) pave.ribbon(r.p, r.w + 0.7, cKerb);
-    this.group.add(pave.mesh(stdMat(cobbleTex), 4));
+    // Clean wide granite kerb framing all drivable roads, with crisp dark curb-lip gutter shadow
+    for (const r of map.roads) {
+      if (r.c === 1 || r.c === 2) pave.ribbon(r.p, r.w + 1.25, cKerb);
+      else if (r.c === 0) pave.ribbon(r.p, r.w + 0.55, cKerb);
+    }
+    for (const r of map.roads) {
+      if (r.c <= 2) pave.ribbon(r.p, r.w + 0.28, cGutter);
+    }
+    this.group.add(pave.mesh(stdMat(cobbleTex), 4, 0.006));
 
-    // 5 – asphalt + tram beds
+    // 5 – unified seamless dark charcoal asphalt (no jagged width jumps or tram-bed scars!)
     const asph = new Flat(9);
-    const cMain = new THREE.Color('#ffffff');
-    const cRes = new THREE.Color('#f2f0ec');
-    const cSvc = new THREE.Color('#e3dfd8');
+    const cAsphalt = new THREE.Color('#ffffff');
+    const cSvc = new THREE.Color('#e5e3de');
     for (const cls of [0, 1, 2]) {
       for (const r of map.roads) {
-        if (r.c === cls) asph.ribbon(r.p, r.w, cls === 2 ? cMain : cls === 1 ? cRes : cSvc);
+        if (r.c === cls) asph.ribbon(r.p, r.w, cls === 0 ? cSvc : cAsphalt);
       }
     }
-    const cBed = new THREE.Color('#cfcac0');
-    for (const t of map.rails) asph.ribbon(t, 2.5, cBed, 0, false);
-    this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.9 }), 5));
+    this.group.add(asph.mesh(stdMat(asphaltTex, { roughness: 0.88 }), 5, 0.012));
 
-    // 6 – lane markings (stop at junctions), edge lines, stop lines, zebra crossings, rails
+    // 6 – clean StVO lane markings, directional arrows, crosswalks, stop bars & flush tram rails
     this.junctions = findJunctions(map.roads);
     this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY));
 
