@@ -261,12 +261,6 @@ export class VehicleController {
       const steerRight = !wrecked && input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
       handbrake = wrecked || input.isDown('Space');
 
-      // X resets the car upright (and replaces it if wrecked)
-      if (input.consumePress('KeyX')) {
-        if (wrecked) this.repair();
-        else this.resetUpright();
-      }
-
       // Speed-sensitive steering (nimble at low speed, rock-steady on Ocean Drive at high speed)
       const speedNorm = Math.min(1, this.speedKmh / 110);
       const dynamicMaxSteer = THREE.MathUtils.lerp(

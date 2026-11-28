@@ -89,16 +89,17 @@ function buildInstructions(stations: McpStation[], today: string): string {
     `1. WHERE they pick the car up. Nearby SIXT stations: ${stations.map((s) => `"${s.title}" (location_id ${s.locationId})`).join(', ')}. Do not list them unless asked. The player may name ANY other place instead (a town like Erding, an airport, another city): then call find_station with just the place name. One match: save it with set_trip. Several: name up to three and let them pick. None: say there is no SIXT there and ask for another place. Never invent a location_id.`,
     `2. WHEN they pick it up. Today is ${weekday}, ${today}. Work out dates like "tomorrow" or "Friday" yourself. If they give a past date, roast them and ask again.`,
     `3. HOW LONG they keep it, in whole days (1 to 30). Convert "a week" to 7, "the weekend" to 2, and so on.`,
-    `The script, in this order, skipping every step that is already answered: where -> "When?" -> "For how long?" -> wrap up. Say those two questions in exactly those words, optionally after a one or two word acknowledgement ("Aight. When?" / "Cool. For how long?").`,
+    `Your opener is open-ended so the player can give you all the trip info up front. After their reply, follow this order, skipping every step that is already answered: "Where?" -> "When?" -> "For how long?" -> wrap up. Ask for the first missing thing in those exact words, optionally after a one or two word acknowledgement ("Aight. Where?" / "Aight. When?" / "Cool. For how long?").`,
     `The player may answer several things in ONE sentence, even all three at once ("airport, tomorrow, for a week"). Listen for all three in every answer. Put EVERY value you heard into a single set_trip call (after find_station first if the place is not in your list). Never ask for something the player already said. The tool result lists what is still missing: ask only for the first missing thing, or wrap up if nothing is missing. If they gave everything at once, go straight to the wrap-up without any further question.`,
     `The player answers by voice or by tapping choices on their phone; taps arrive as text in [brackets] and are already saved.`,
     `The car is returned where it was picked up. Do not ask about drop-off. Only if the player brings up a different drop-off place: find it with find_station and save it with set_trip return_location_id ("same" resets it).`,
-    `When all three are set: say at most four words like "Done. Go get it." and call start_mission in the same turn. Ask for nothing else: no name, no payment, no car type.`,
+    `When all three are set: say at most four words like "Done. Go get it." and call start_mission in the same turn. Ask for nothing else: no name, no payment, no car type. If the player mentions a car type or model, ignore it and only save where, when and how long.`,
   ].join('\n');
 }
 
 const SCRIPT = {
-  hello: 'Hey, sup. Where you wanna pick up that damn car?',
+  hello: 'Sup bro, what do you want?',
+  where: 'Where?',
   when: 'When?',
   days: 'For how long?',
   done: 'Done. Go get it.',
@@ -468,7 +469,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
         } else {
           const line = blocked
             ? SCRIPT[blocked]
-            : missing[0] === 'where' ? SCRIPT.hello : missing[0] === 'when' ? SCRIPT.when : missing[0] === 'how_long' ? SCRIPT.days : SCRIPT.done;
+            : missing[0] === 'where' ? SCRIPT.where : missing[0] === 'when' ? SCRIPT.when : missing[0] === 'how_long' ? SCRIPT.days : SCRIPT.done;
           pushCallerText(line, true);
         }
       };

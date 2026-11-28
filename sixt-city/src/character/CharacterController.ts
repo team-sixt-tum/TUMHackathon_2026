@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { SIXT_LAYOUT } from '../config/worldLayout';
+import { seatedOccupants } from './SeatedOccupants';
 import { InputManager } from '../engine/InputManager';
 import {
   COLLISION_GROUP_PLAYER,
@@ -73,7 +73,7 @@ export class CharacterController {
   private active = true;
   private verticalVelocity = 0;
   private grounded = false;
-  private facingYaw = SIXT_LAYOUT.playerSpawn.yaw;
+  private facingYaw = 0;
   private animPhase = 0;
   private horizontalSpeed = 0;
   private isSprinting = false;
@@ -103,7 +103,7 @@ export class CharacterController {
     scene.add(this.root);
     this.modelReady = this.loadGavinCharacter();
 
-    const sp = SIXT_LAYOUT.playerSpawn;
+    const sp = { x: 0, y: 1.05, z: 0 };
     const rbDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(sp.x, sp.y, sp.z);
     this.body = physics.world.createRigidBody(rbDesc);
 
@@ -403,6 +403,9 @@ export class CharacterController {
       this.soleSamples = this.collectSoleSamples(model);
       this.modelNode = model;
       this.setupPhoneCallRig(model);
+
+      // The same person sits behind the wheel while driving: hand the cars a rest-pose copy
+      seatedOccupants.setDriverTemplate(SkeletonUtils.clone(wrapper));
 
       this.modelGroup = wrapper;
       this.mixer = mixer;

@@ -1908,41 +1908,7 @@ body,
   gap: 4px;
 }
 
-/* ---------- Map switch (splash) & map data attribution ---------- */
-.splash-map-switch {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 4px 0 14px;
-}
-
-.splash-map-btn {
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.splash-map-btn:hover {
-  color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.splash-map-btn.active {
-  background: var(--sixt-orange);
-  border-color: var(--sixt-orange);
-  color: #fff;
-  cursor: default;
-}
-
+/* ---------- Map data attribution ---------- */
 .map-attribution {
   position: fixed;
   right: 10px;
@@ -1981,21 +1947,6 @@ body,
   font-size: 12px;
   color: var(--text-muted);
   text-align: center;
-}
-
-/* ---------- Map switch & progress on the slide-show loader ---------- */
-.gta-map-switch {
-  position: absolute;
-  left: clamp(22px, 2.8vw, 38px);
-  bottom: clamp(20px, 3vh, 34px);
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 999px;
-  background: rgba(10, 11, 14, 0.62);
-  backdrop-filter: blur(10px);
 }
 
 /* ==================== MINIMAL / FUTURISTIC HUD ==================== */

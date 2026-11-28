@@ -15,10 +15,6 @@ import { LoadingScreen } from './ui/LoadingScreen';
 import { RadioWheel } from './ui/RadioWheel';
 import { AdvisorCallMode, VoiceAdvisorOverlay } from './ui/VoiceAdvisorOverlay';
 import { AdvisorHandoffPayload } from './advisor/advisorBookingController';
-import { getMapIdFromUrl } from './world/GameMap';
-
-/** Map chosen via ?map=munich|miami (Munich is the default) */
-const MAP_ID = getMapIdFromUrl();
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -131,7 +127,7 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     engine
-      .init('high', MAP_ID)
+      .init('high')
       .then(() => {
         if (!cancelled) {
           engine.setPausedForMenu(true);
@@ -326,10 +322,6 @@ export const App: React.FC = () => {
     engineRef.current?.toggleCameraPerspective();
   }, []);
 
-  const handleResetVehicle = useCallback(() => {
-    engineRef.current?.resetActiveVehicle();
-  }, []);
-
   const handleDebugCrash = useCallback(() => {
     engineRef.current?.simulateCrashOnActiveVehicle(36);
   }, []);
@@ -357,7 +349,6 @@ export const App: React.FC = () => {
       {!hasEnteredWorld && !introActive && (
         <LoadingScreen
           ready={hud.ready}
-          mapId={MAP_ID}
           progress={hud.loadProgress}
           stage={hud.loadStage}
           onStart={handlePlay}
@@ -375,7 +366,6 @@ export const App: React.FC = () => {
           onChangeQuality={handleChangeQuality}
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
-          onResetVehicle={handleResetVehicle}
           onDebugCrash={handleDebugCrash}
           onDebugExplode={handleDebugExplode}
           onDebugRepair={handleDebugRepair}

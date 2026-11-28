@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
+import { seatedOccupants, SeatRole } from '../character/SeatedOccupants';
+
+/** Someone sitting in the car: a real rigged character, or the simple figure until it has loaded */
+interface Occupant {
+  group: THREE.Group;
+  headPivot: THREE.Object3D;
+  /** rigged characters: the head bone's seated rotation, which the idle look-around builds on */
+  headRest?: THREE.Quaternion;
+  dispose?: () => void;
+}
+
+/** the simple figure's origin is its seat cushion, this far below and behind the eye point */
+const EYE_ABOVE_SEAT = new THREE.Vector3(0, 0.54, 0.04);
 
 export interface VehicleUpgradeVisualState {
   addons: Record<string, number>;
@@ -389,7 +402,7 @@ function buildBoosterSeat(): THREE.Group {
   return g;
 }
 
-/** Seated adult person (used for Additional Driver co-pilot & optional driver silhouette) */
+/** Simple seated figure: stands in for a driver / additional driver until the real character has loaded */
 function buildSeatedPerson(style: 'driver' | 'copilot' | 'copilot2'): { group: THREE.Group; headPivot: THREE.Group } {
   const m = getMaterials();
   const g = new THREE.Group();
@@ -714,7 +727,7 @@ function buildMirrorPass(color: 'gold' | 'eu'): THREE.Group {
 
 /**
  * Renders real 3D models of equipped SIXT upgrades directly inside & onto any fleet vehicle:
- * - Extra driver person sitting right next to the main driver
+ * - The player's character behind the wheel while driving, and the additional driver (a woman) beside them
  * - Baby seat / Child seat / Booster seat mounted in the rear seats
  * - Golden Retriever dog sitting on the seat looking out the window
  * - Glowing Apple CarPlay / GPS widescreen on the center dashboard
@@ -733,9 +746,9 @@ export class VehicleUpgradeVisuals {
   }
   private readonly wheelChains: THREE.Group[] = [];
 
-  private driverObj: { group: THREE.Group; headPivot: THREE.Group } | null = null;
-  private copilotObj: { group: THREE.Group; headPivot: THREE.Group } | null = null;
-  private copilot2Obj: { group: THREE.Group; headPivot: THREE.Group } | null = null;
+  private driverObj: Occupant | null = null;
+  private copilotObj: Occupant | null = null;
+  private copilot2Obj: Occupant | null = null;
   private petObj: { group: THREE.Group; headPivot: THREE.Group } | null = null;
 
   private readonly seatSlots: Array<{ pos: THREE.Vector3; rotY: number }> = [];
@@ -750,6 +763,8 @@ export class VehicleUpgradeVisuals {
   private lastSignature = '';
   private hideDriverForCockpit = false;
   private animTime = 0;
+  private readonly lookEuler = new THREE.Euler();
+  private readonly lookQuat = new THREE.Quaternion();
 
   constructor(config: VehicleConfig, visuals: BuiltVehicleVisuals) {
     this.config = config;
@@ -809,14 +824,37 @@ export class VehicleUpgradeVisuals {
     if (this.driverObj) this.driverObj.group.visible = !hide;
   }
 
+  /**
+   * Seats a person with their eyes at `eye` (chassis space): the player's character as the
+   * driver, the woman as an additional driver; the simple figure stands in while a model loads.
+   */
+  private seatPerson(role: SeatRole, fallbackStyle: 'driver' | 'copilot' | 'copilot2', eye: THREE.Vector3): Occupant {
+    const real = seatedOccupants.create(role);
+    let occupant: Occupant;
+    if (real?.head) {
+      occupant = { group: real.group, headPivot: real.head, headRest: real.headRest, dispose: real.dispose };
+      occupant.group.position.copy(eye);
+    } else {
+      real?.dispose();
+      occupant = buildSeatedPerson(fallbackStyle);
+      occupant.group.position.copy(eye).sub(EYE_ABOVE_SEAT);
+    }
+    this.root.add(occupant.group);
+    return occupant;
+  }
+
   public sync(state: VehicleUpgradeVisualState): void {
-    const sig = JSON.stringify(state);
+    // the model version is part of the signature: a figure is swapped for the real character once it is in
+    const sig = `${JSON.stringify(state)}|${seatedOccupants.version}`;
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
     this.rebuild(state);
   }
 
   private clear(): void {
+    this.driverObj?.dispose?.();
+    this.copilotObj?.dispose?.();
+    this.copilot2Obj?.dispose?.();
     while (this.root.children.length > 0) {
       this.root.remove(this.root.children[0]);
     }
@@ -835,12 +873,11 @@ export class VehicleUpgradeVisuals {
     const addons = state.addons;
     const adQty = addons.AD ?? 0;
 
-    // Show seated main driver whenever car is being driven OR has an Extra Driver sitting beside them
-    if (state.hasDriver || adQty > 0) {
-      this.driverObj = buildSeatedPerson('driver');
-      this.driverObj.group.position.copy(this.driverPos);
+    // The player's character sits behind the wheel only while the car is being driven:
+    // once the player gets out, the driver's seat is empty
+    if (state.hasDriver) {
+      this.driverObj = this.seatPerson('driver', 'driver', this.driverPos.clone().add(EYE_ABOVE_SEAT));
       this.driverObj.group.visible = !this.hideDriverForCockpit;
-      this.root.add(this.driverObj.group);
     }
 
     // Track used rear seat slots so Baby Seat, Child Seat, Booster, Pet & 2nd Extra Driver never overlap
@@ -854,18 +891,14 @@ export class VehicleUpgradeVisuals {
 
     // Additional Driver (AD): co-driver sits right next to the main driver in front passenger seat!
     if (adQty >= 1) {
-      this.copilotObj = buildSeatedPerson('copilot');
-      this.copilotObj.group.position.copy(this.frontPassengerPos);
-      this.root.add(this.copilotObj.group);
+      this.copilotObj = this.seatPerson('passenger', 'copilot', this.frontPassengerPos.clone().add(EYE_ABOVE_SEAT));
       // On 2-seaters, front passenger slot is now occupied
       if (this.config.specs.seats < 4) nextSlot = 1;
     }
     if (adQty >= 2) {
       const slot = takeSlot();
       if (slot) {
-        this.copilot2Obj = buildSeatedPerson('copilot2');
-        this.copilot2Obj.group.position.copy(slot);
-        this.root.add(this.copilot2Obj.group);
+        this.copilot2Obj = this.seatPerson('passenger', 'copilot2', slot.add(EYE_ABOVE_SEAT));
       }
     }
 
@@ -955,13 +988,16 @@ export class VehicleUpgradeVisuals {
   /** Subtle alive animations for the co-driver & Golden Retriever while cruising/showroom */
   public update(dt: number): void {
     this.animTime += dt;
-    if (this.copilotObj) {
-      this.copilotObj.headPivot.rotation.y = Math.sin(this.animTime * 0.85) * 0.24;
-      this.copilotObj.headPivot.rotation.x = Math.sin(this.animTime * 1.4) * 0.04;
-    }
-    if (this.copilot2Obj) {
-      this.copilot2Obj.headPivot.rotation.y = Math.sin(this.animTime * 0.7 + 1.5) * 0.22;
-    }
+    const look = (o: Occupant | null, yaw: number, pitch: number) => {
+      if (!o) return;
+      if (o.headRest) {
+        o.headPivot.quaternion.copy(o.headRest).multiply(this.lookQuat.setFromEuler(this.lookEuler.set(pitch, yaw, 0)));
+      } else {
+        o.headPivot.rotation.set(pitch, yaw, 0);
+      }
+    };
+    look(this.copilotObj, Math.sin(this.animTime * 0.85) * 0.24, Math.sin(this.animTime * 1.4) * 0.04);
+    look(this.copilot2Obj, Math.sin(this.animTime * 0.7 + 1.5) * 0.22, 0);
     if (this.petObj) {
       this.petObj.headPivot.rotation.z = Math.sin(this.animTime * 1.8) * 0.14;
       this.petObj.headPivot.rotation.y = Math.sin(this.animTime * 1.1) * 0.26;

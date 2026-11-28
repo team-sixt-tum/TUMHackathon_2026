@@ -1,22 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Map as MapIcon, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
-import { MAP_IDS, MAP_LABELS, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
-  mapId: MapId;
   /** 0..1 */
   progress: number;
   stage: string;
   onStart: () => void;
-}
-
-/** Switching maps reloads the page with ?map=… (the world is built once per page load) */
-function switchMap(id: MapId): void {
-  const url = new URL(window.location.href);
-  url.searchParams.set('map', id);
-  window.location.assign(url.toString());
 }
 
 interface LoadingSlide {
@@ -50,7 +41,7 @@ const SLIDES: LoadingSlide[] = [
 
 const SLIDE_DURATION_MS = 5600;
 
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, progress, onStart }) => {
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, onStart }) => {
   const [slideState, setSlideState] = useState<{ active: number; prev: number | null }>({
     active: 0,
     prev: null,
@@ -132,21 +123,6 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
       {/* Fixed GTA SIXT VI logo always locked at exact top-center across all slides */}
       <div className="gta-top-logo" aria-hidden="true">
         <img src="/loading/gta-sixt-logo.png" alt="GTA SIXT VI" draggable={false} />
-      </div>
-
-      {/* Map choice */}
-      <div className="gta-map-switch" role="group" aria-label="Map">
-        <MapIcon size={14} color="#ff5f00" />
-        {MAP_IDS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            className={`splash-map-btn ${id === mapId ? 'active' : ''}`}
-            onClick={() => id !== mapId && switchMap(id)}
-          >
-            {MAP_LABELS[id].name}
-          </button>
-        ))}
       </div>
 
       {/* Minimal loader when loading, SIXT orange PLAY button when ready */}

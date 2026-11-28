@@ -1,8 +1,8 @@
 # SIXT City — Interactive Open-World Car Rental Experience
 
-A playable, GTA Vice City / Miami Beach-inspired open-world 3D web game built for the SIXT hackathon using **Three.js**, **TypeScript**, **Rapier (`@dimforge/rapier3d-compat`)**, **React**, and **Vite**.
+A playable, GTA-inspired open-world 3D web game built for the SIXT hackathon using **Three.js**, **TypeScript**, **Rapier (`@dimforge/rapier3d-compat`)**, **React**, and **Vite**.
 
-Explore a sunlit golden-hour coastal city on foot, walk up to any vehicle in the SIXT Flagship rental lot, test-drive it across interconnected Miami Beach streets with real physics, and complete a mock SIXT booking directly from the driver's seat.
+Explore Munich on foot, walk up to any vehicle in the SIXT fleet, test-drive it across Munich's Altstadt streets with real physics, and complete a SIXT booking directly from the driver's seat.
 
 ---
 
@@ -44,14 +44,11 @@ headers, and the OpenAI key has to stay on the server.
 - **Not on serverless**: the driving-telemetry and protection routes (`/api/telemetry`,
   `/api/protection`) store files on disk and only run in dev and preview. The game works without them.
 
-## Maps
+## Map
 
-| Map | URL | What it is |
-| --- | --- | --- |
-| **München Altstadt** (default) | `http://localhost:3000/` or `?map=munich` | Detailed playable Altstadt inside the Altstadtring (Stachus, Marienplatz, Frauenkirche, Odeonsplatz, Isartor, Sendlinger Tor, south end of Ludwigstraße; ~1.6 × 1.5 km) built from OpenStreetMap: every building with facades and roofs, lane markings that stop at junctions, edge and stop lines, zebra crossings, street lamps, traffic lights, tram tracks, trees. The surrounding city is a non-collidable backdrop fading into haze; barriers mark where the playable area ends. SIXT pop-up station with the fleet on Ludwigstraße. GTA-style afternoon sky and colour grade. |
-| **Miami Beach** | `?map=miami` | The original hand-built golden-hour Miami block with the SIXT flagship lot. |
+**München Altstadt** — Detailed playable Altstadt inside the Altstadtring (Stachus, Marienplatz, Frauenkirche, Odeonsplatz, Isartor, Sendlinger Tor, south end of Ludwigstraße; ~1.6 × 1.5 km) built from OpenStreetMap: every building with facades and roofs, lane markings that stop at junctions, edge and stop lines, zebra crossings, street lamps, traffic lights, tram tracks, trees. The surrounding city is a non-collidable backdrop fading into haze; barriers mark where the playable area ends. SIXT pop-up station with the fleet on Ludwigstraße. GTA-style afternoon sky and colour grade.
 
-The start screen has a switch for both maps. Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
+Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
 
 ## Controls
 
@@ -72,7 +69,6 @@ The start screen has a switch for both maps. Munich map data © OpenStreetMap co
 | `A` `D` / `Left` `Right` | Steer (speed-sensitive) |
 | `Space` | Handbrake & controlled drifting |
 | `C` | Switch camera perspective (Chase / Cockpit) |
-| `X` | Reset vehicle upright |
 | `E` | Exit vehicle safely |
 | `B` | Open "Book this car" overlay |
 
@@ -96,22 +92,17 @@ The codebase separates 3D simulation, physics, procedural world generation, flee
 src/
 ├── types/game.ts                 # Shared domain types & HUD snapshot contracts
 ├── config/
-│   ├── worldLayout.ts            # Single source of truth for streets, blocks, bays & minimap
 │   ├── vehicleRegistry.ts        # Configurable SIXT fleet + GLB/glTF & physics profiles
 │   └── graphicsPresets.ts        # Low / Medium / High render presets
 ├── engine/
 │   ├── GameEngine.ts             # Fixed-timestep (60Hz) physics + interpolated render loop
-│   ├── RendererManager.ts        # Sunset sky shader, PMREM reflections, shadows & bloom
+│   ├── RendererManager.ts        # Sky shader, PMREM reflections, shadows & bloom
 │   ├── PhysicsWorld.ts           # Rapier3D-compat world, collision groups & raycasting
-│   ├── ProceduralTextures.ts     # Cached canvas textures (asphalt, stucco, sand, SIXT signs)
 │   └── InputManager.ts           # Keyboard & pointer-lock / drag mouse input
 ├── world/
-│   ├── WorldBuilder.ts           # Deterministic city orchestrator & animation updates
-│   ├── RoadNetwork.ts            # 3x3 continuous street loop, lane lines, crosswalks & curbs
-│   ├── Buildings.ts              # Art Deco & Miami Modern hotels + outer skyline
-│   ├── SixtStation.ts            # SIXT Flagship showroom, canopy, pylon, lot & dynamic cones
-│   ├── BeachAndOcean.ts          # Boardwalk, sandy beach, lifeguard tower & GLSL ocean shader
-│   └── VegetationAndProps.ts     # Instanced wind-swaying palms, streetlights, benches & signs
+│   ├── GameMap.ts                # Map contract & minimap source
+│   ├── RoadRouter.ts             # A* routing over the road network
+│   └── munich/                   # OpenStreetMap-based Munich Altstadt map & landmarks
 ├── vehicles/
 │   ├── VehicleAssetLoader.ts     # GLB/glTF loader with automatic procedural fallback
 │   ├── ProceduralVehicleBuilder.ts # Clearcoat multi-part procedural cars (5 body styles)
@@ -125,7 +116,7 @@ src/
 │   └── bookingService.ts         # Isolated mock SIXT booking calculator (ready for real API)
 └── ui/
     ├── Hud.tsx                   # SIXT-branded HUD, radial speedometer & interaction prompts
-    ├── Minimap.tsx               # Live HTML5 Canvas minimap synced to worldLayout.ts
+    ├── Minimap.tsx               # Live HTML5 Canvas minimap
     ├── BookingModal.tsx          # Mock reservation flow with extras & confirmation code
     └── LoadingScreen.tsx         # Splash / launch screen
 ```

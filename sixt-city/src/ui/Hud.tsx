@@ -41,7 +41,6 @@ interface HudProps {
   onChangeQuality: (quality: GraphicsQuality) => void;
   onToggleDebug: () => void;
   onToggleCamera: () => void;
-  onResetVehicle: () => void;
   onDebugCrash?: () => void;
   onDebugExplode?: () => void;
   onDebugRepair?: () => void;
@@ -68,7 +67,6 @@ export const Hud: React.FC<HudProps> = ({
   onChangeQuality,
   onToggleDebug,
   onToggleCamera,
-  onResetVehicle,
   onDebugCrash,
   onDebugExplode,
   onDebugRepair,
@@ -284,7 +282,6 @@ export const Hud: React.FC<HudProps> = ({
                   ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
                   ['E', 'Aussteigen'],
                   ['F', 'SIXT Reparatur'],
-                  ['X', 'Auto zurücksetzen'],
                   ['Q', 'Upgrade abwerfen'],
                   ['B', 'Buchen'],
                   ['T', 'Cara anrufen'],
