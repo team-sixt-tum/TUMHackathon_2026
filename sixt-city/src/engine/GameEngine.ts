@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
-import { IntroCutsceneScene } from '../intro/IntroCutsceneScene';
+import { IntroCutsceneScene, EXIT_SECONDS as INTRO_EXIT_SECONDS } from '../intro/IntroCutsceneScene';
 import { DonutCircle, DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
 import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
@@ -360,7 +360,17 @@ export class GameEngine {
 
     // Stage the opening cutscene while the loading screen still covers the canvas: the seated
     // character, the phone and their shaders are all in place before PLAY can be pressed.
+    // The intro plays far outside the city: draw the city once from the player's spawn first, so
+    // its textures and shaders are on the GPU when the call ends and the player lands in it.
+    this.rendererManager.render(this.elapsedTime);
     this.stageIntroCutscene();
+    // the traffic on the intro road is baked from the fleet models: wait for it (briefly) so the
+    // prewarm below also covers it and nothing pops in after PLAY
+    if (this.introCutscene) {
+      updateProgress('Putting traffic on the Autobahn');
+      await Promise.race([this.introCutscene.trafficReady, new Promise((r) => setTimeout(r, 6000))]);
+      if (this.disposed) return;
+    }
 
     // Batched GPU prewarm using representative roots per shared template (avoids 20+ redundant renders)
     const prewarmRoots: THREE.Object3D[] = [
@@ -379,6 +389,8 @@ export class GameEngine {
     });
     if (this.disposed) return;
     this.upsell?.endPrewarm();
+    // everything is compiled: the city stays out of the picture until the intro call is over
+    if (this.introCutscene) this.gameMap.group.visible = false;
 
     // Release raw GLTF / template caches once all startup instances are cloned into the scene
     clearGltfCache();
@@ -418,6 +430,8 @@ export class GameEngine {
       simulateNpcs: (seconds?: number, count?: number, seed?: number) => this.npcs?.simulate(seconds, count, seed) ?? null,
       toggleNpcHeatmap: () => this.npcs?.toggleHeatmap() ?? false,
       introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
+      introCity: (cityId: string | null) => this.setIntroCity(cityId),
+      getIntroTraffic: () => this.introCutscene?.getTrafficInfo() ?? [],
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
       bookAnotherCar: () => this.bookAnotherCar(),
@@ -1458,6 +1472,8 @@ export class GameEngine {
   private stageIntroCutscene(): void {
     if (this.introCutscene) return;
     this.introCutscene = new IntroCutsceneScene({
+      scene: this.rendererManager.scene,
+      sunDirection: this.rendererManager.sunLight.position.clone().sub(this.rendererManager.sunLight.target.position).normalize(),
       camera: this.rendererManager.camera,
       vehicles: this.vehicleManager.vehicles,
       near: this.character.getPosition(new THREE.Vector3()),
@@ -1467,12 +1483,16 @@ export class GameEngine {
         if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
       },
     });
+    // the borrowed car now stands on the intro set: full detail there, the city cars are out of range
+    this.vehicleManager.updateLod(this.introCutscene.getFocus());
     this.introCutscene.update(0);
   }
 
   /** Roll the opening cutscene from its first shot (it is already staged during loading) */
   public startIntroCutscene(): void {
     if (!this.introCutscene) this.stageIntroCutscene();
+    // the intro location belongs to no city: the city map (and its camera-following horizon) is hidden
+    this.gameMap.group.visible = false;
     this.introCutscene?.restart();
   }
 
@@ -1484,9 +1504,28 @@ export class GameEngine {
     this.introCutscene?.setPlayerTalking(talking);
   }
 
+  /** City picked on the intro call (cities.ts id, null = none yet): lights its gantry sign */
+  public setIntroCity(cityId: string | null): void {
+    this.introCutscene?.setCity(cityId);
+  }
+
+  /** How long startIntroExit() runs, in seconds */
+  public readonly introExitSeconds = INTRO_EXIT_SECONDS;
+
+  /** Closing shot of the intro: the camera dives into the tunnel towards the chosen city */
+  public startIntroExit(): void {
+    this.introCutscene?.startExit();
+  }
+
   public stopIntroCutscene(): void {
-    this.introCutscene?.dispose();
+    if (!this.introCutscene) return;
+    this.introCutscene.dispose();
     this.introCutscene = null;
+    this.gameMap.group.visible = true;
+    // the borrowed car is back in its bay: level of detail and shadows return to the player
+    const at = this.character.getPosition(new THREE.Vector3());
+    this.vehicleManager.updateLod(at);
+    if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(at.x, at.z);
   }
 
   /** Cara (voice concierge) books an option for the car you drive; see UpsellController.addByVoice */

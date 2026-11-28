@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { CITIES } from '../config/cities';
 import { VehicleController } from '../vehicles/VehicleController';
+import { IntroLocationSet } from './IntroLocationSet';
+import { TrafficCarModel } from './TrafficCarModel';
 
 /** Cars with an open roof read best on camera; first match that is loaded wins */
 const PREFERRED_CAR_IDS = ['bmw-m8-convertible', 'mazda-mx5'];
@@ -31,13 +34,27 @@ const SHOTS: Shot[] = [
   { from: [1.35, 0.1, 0.95], to: [1.2, 0.08, 0.62], look: [0, -0.14, 0.16], fov: 36, seconds: 8 },
   // head-on over the bonnet
   { from: [0.35, 0.34, 2.9], to: [0.1, 0.32, 2.45], look: [0, -0.1, 0], fov: 30, seconds: 8 },
-  // wide rear quarter: the car in the city
-  { from: [-3.2, 0.9, -4.6], to: [-2.4, 0.7, -4.1], look: [-0.4, -0.3, 0.4], fov: 42, seconds: 7 },
+  // low behind the car: the road ahead, the city signs on the gantry, the tunnel
+  { from: [-3.8, -0.72, -7.0], to: [-3.2, -0.66, -5.8], look: [0.2, 1.75, 8], fov: 46, seconds: 7 },
 ];
+/** Length of the closing shot (see startExit) */
+export const EXIT_SECONDS = 1.35;
+
+/** The wide shot that shows the gantry: follows the close-up of a freshly picked sign */
+const SIGN_SHOT = 3;
 
 /**
- * Opening cutscene staged inside the live game world: the player character sits in a
- * parked SIXT car, on the phone, while the camera cuts between a few slow dolly shots.
+ * Where the intro location stands in the world: far outside every city map, so nothing of a
+ * city is in view (the far plane ends long before) and the set needs no room inside one.
+ */
+const SET_ORIGIN = new THREE.Vector3(0, 0, 5200);
+/** Heading of the parked car / the set (0 = looking down +Z) */
+const SET_YAW = 0;
+
+/**
+ * Opening cutscene: the player character sits in a parked SIXT car on a motorway lay-by
+ * (IntroLocationSet), on the phone, while the camera cuts between a few slow dolly shots.
+ * The car is one of the real fleet cars, borrowed from its parking bay for the call.
  * Driven by the GameEngine loop while the game itself is paused.
  */
 export class IntroCutsceneScene {
@@ -46,6 +63,12 @@ export class IntroCutsceneScene {
   private readonly setShadowFocus: (x: number, z: number) => void;
   private readonly car: VehicleController | null;
   private readonly fallbackFocus: THREE.Vector3;
+  private readonly set: IntroLocationSet;
+  private disposed = false;
+  /** resolves once the passing traffic has been swapped for real fleet models (or that failed) */
+  public readonly trafficReady: Promise<void>;
+  /** where the borrowed car is parked in the city: it goes back there after the call */
+  private readonly carHome: { x: number; y: number; z: number; yaw: number } | null = null;
 
   private readonly savedFov: number;
   private readonly savedNear: number;
@@ -69,6 +92,11 @@ export class IntroCutsceneScene {
 
   private shotIndex = 0;
   private shotTime = 0;
+  /** seconds into the closing shot (the dive into the tunnel), null while the call is on */
+  private exitTime: number | null = null;
+  private cityId: string | null = null;
+  /** one-off shot of the sign that was just picked; the regular rotation resumes after it */
+  private signCut: { shot: Shot; time: number } | null = null;
   private time = 0;
   private voiceLevel = 0;
 
@@ -81,6 +109,9 @@ export class IntroCutsceneScene {
   private readonly tmpEuler = new THREE.Euler();
 
   constructor(opts: {
+    scene: THREE.Scene;
+    /** direction to the sun, world space */
+    sunDirection: THREE.Vector3;
     camera: THREE.PerspectiveCamera;
     vehicles: VehicleController[];
     near: THREE.Vector3;
@@ -98,6 +129,110 @@ export class IntroCutsceneScene {
     this.savedNear = this.camera.near;
     this.car = this.pickCar(opts.vehicles, opts.near);
     this.camera.near = 0.08;
+
+    const sunLocal = opts.sunDirection.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -SET_YAW);
+    this.set = new IntroLocationSet(CITIES, sunLocal);
+    this.set.group.position.copy(SET_ORIGIN);
+    this.set.group.rotation.y = SET_YAW;
+    this.set.group.updateMatrixWorld(true);
+    opts.scene.add(this.set.group);
+    this.fallbackFocus.copy(SET_ORIGIN);
+
+    if (this.car) {
+      const p = this.car.getPosition(new THREE.Vector3());
+      this.carHome = { x: p.x, y: p.y, z: p.z, yaw: this.car.getYaw() };
+      this.car.teleportTo(SET_ORIGIN.x, p.y, SET_ORIGIN.z, SET_YAW);
+      // the game is paused: nothing else carries the new pose over to the visuals
+      this.car.updateVisuals(1);
+      this.car.visuals.root.updateMatrixWorld(true);
+    }
+
+    this.trafficReady = this.buildTraffic(opts.vehicles).catch((err) => {
+      console.warn('[intro] traffic keeps its stand-in cars:', err);
+    });
+  }
+
+  /**
+   * The cars driving past are the rental fleet itself: every loaded fleet car except the one
+   * the player sits in becomes a traffic model with distance-based levels of detail.
+   */
+  private async buildTraffic(vehicles: VehicleController[]): Promise<void> {
+    const models: TrafficCarModel[] = [];
+    const t0 = performance.now();
+    for (const v of vehicles) {
+      if (v === this.car || v.config.isPolice) continue;
+      const skip = new Set<THREE.Object3D>(v.visuals.interiorParts ?? []);
+      if (v.visuals.shadowProxy) skip.add(v.visuals.shadowProxy);
+      if (v.visuals.steeringWheelNode) skip.add(v.visuals.steeringWheelNode);
+      skip.add(v.upgrades.object);
+      const stickers = v.visuals.root.userData.stickerGroup as THREE.Object3D | undefined;
+      if (stickers) skip.add(stickers);
+      const model = await TrafficCarModel.build(v.config.id, v.visuals.root, skip, v.visuals.shadowProxy ?? null, () => this.disposed);
+      if (this.disposed) {
+        model?.dispose();
+        for (const m of models) m.dispose();
+        return;
+      }
+      if (model) models.push(model);
+    }
+    this.set.useTrafficModels(models);
+    console.info(
+      `[intro] traffic: ${models.length} fleet models in ${Math.round(performance.now() - t0)} ms (triangles near/mid/far)`,
+      models.map((m) => `${m.id} ${m.triangles.join('/')}`)
+    );
+  }
+
+  /** Passing traffic: model and current detail level per car (debug) */
+  public getTrafficInfo(): ReturnType<IntroLocationSet['getTrafficInfo']> {
+    return this.set.getTrafficInfo();
+  }
+
+  /**
+   * Closing shot: the camera takes off down the road, under the sign of the chosen city and
+   * into the tunnel that leads there. Lasts EXIT_SECONDS; the screen fades to black on top.
+   */
+  public startExit(): void {
+    if (this.exitTime !== null) return;
+    this.exitTime = 0;
+    this.set.clearLane(this.exitLane());
+  }
+
+  /** The lane under the chosen city's sign, kept inside the tunnel tube */
+  private exitLane(): number {
+    return THREE.MathUtils.clamp(this.set.getSignPosition(this.cityId, this.tmpB).x, 4, 11.5);
+  }
+
+  /** Where the scene plays: the engine points its level-of-detail and shadows here */
+  public getFocus(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.copy(SET_ORIGIN);
+  }
+
+  /** The city picked on the phone: its gantry sign lights up and the camera cuts to it */
+  public setCity(cityId: string | null): void {
+    this.cityId = cityId;
+    this.set.setSelectedCity(cityId);
+    if (!cityId) {
+      this.signCut = null;
+      return;
+    }
+    // Close-up from over the bonnet up at the gantry, pushing in. The chosen sign sits left of
+    // centre: the phone covers the right of the frame.
+    const sign = this.set.group.localToWorld(this.set.getSignPosition(cityId, new THREE.Vector3()));
+    const carQuat = this.car ? this.car.visuals.root.quaternion : this.tmpIdQuat;
+    if (this.car) this.car.getCockpitEyeWorldPosition(this.eye);
+    else this.eye.copy(this.fallbackFocus).setY(1.6);
+    const rel = sign.sub(this.eye).applyQuaternion(carQuat.clone().invert());
+    const camX = rel.x * 0.2 - 0.4;
+    this.signCut = {
+      time: 0,
+      shot: {
+        from: [camX, 0.75, 2.6],
+        to: [camX, 0.95, 5.4],
+        look: [rel.x - 2.7, rel.y - 0.35, rel.z],
+        fov: 27,
+        seconds: 3.4,
+      },
+    };
   }
 
   private pickCar(vehicles: VehicleController[], near: THREE.Vector3): VehicleController | null {
@@ -121,6 +256,8 @@ export class IntroCutsceneScene {
   public restart(): void {
     this.shotIndex = 0;
     this.shotTime = 0;
+    this.signCut = null;
+    this.exitTime = null;
     this.playerTalking = false;
   }
 
@@ -438,6 +575,7 @@ export class IntroCutsceneScene {
   public update(dt: number): void {
     this.time += dt;
     if (!this.seated) this.trySeatCharacter();
+    this.set.update(dt, this.time);
 
     if (this.car) {
       this.car.getCockpitEyeWorldPosition(this.eye);
@@ -487,10 +625,30 @@ export class IntroCutsceneScene {
       shot = SHOTS[this.shotIndex];
     }
     let t = this.shotTime / shot.seconds;
+    if (this.signCut) {
+      this.signCut.time += dt;
+      if (this.signCut.time < this.signCut.shot.seconds) {
+        shot = this.signCut.shot;
+        t = this.signCut.time / shot.seconds;
+      } else {
+        // then the wide shot: the car under the gantry
+        this.signCut = null;
+        this.shotIndex = SIGN_SHOT;
+        this.shotTime = 0;
+        shot = SHOTS[SIGN_SHOT];
+        t = 0;
+      }
+    }
     // dev aid: `window.__INTRO_SHOT__ = 2` holds one shot for framing checks
     const held = (window as unknown as { __INTRO_SHOT__?: number }).__INTRO_SHOT__;
     if (typeof held === 'number' && SHOTS[held]) {
       shot = SHOTS[held];
+      t = 0.5;
+    }
+    // dev aid: `window.__INTRO_SHOT_DEF__ = { from, to, look, fov }` tries a framing without a rebuild
+    const custom = (window as unknown as { __INTRO_SHOT_DEF__?: Shot }).__INTRO_SHOT_DEF__;
+    if (custom?.from && custom.look) {
+      shot = { ...custom, to: custom.to ?? custom.from, seconds: 1 };
       t = 0.5;
     }
     // dev aid: `window.__INTRO_CAM__ = [x, y, z, fov]` orbits the phone (offset in the phone's own frame: +z is in front of the screen)
@@ -511,6 +669,18 @@ export class IntroCutsceneScene {
       this.tmpA.set(orbit[0], orbit[1], orbit[2]).applyQuaternion(this.phone.getWorldQuaternion(new THREE.Quaternion())).add(this.tmpB);
       fov = orbit[3] ?? 30;
     }
+    if (this.exitTime !== null) {
+      this.exitTime += dt;
+      const k = Math.min(1, this.exitTime / EXIT_SECONDS);
+      const lane = this.exitLane();
+      const run = k * k * (3 - 2 * k) * 0.35 + k * k * k * 0.65; // slow roll-off, then flat out
+      const z = THREE.MathUtils.lerp(3, 196, run);
+      this.tmpA.set(lane, 1.25 + Math.sin(this.time * 31) * 0.012 * k, z);
+      this.tmpB.set(lane, 1.7, z + 45);
+      this.set.group.localToWorld(this.tmpA);
+      this.set.group.localToWorld(this.tmpB);
+      fov = THREE.MathUtils.lerp(48, 82, k * k);
+    }
     this.camera.position.copy(this.tmpA);
     this.camera.lookAt(this.tmpB);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
@@ -521,6 +691,7 @@ export class IntroCutsceneScene {
   }
 
   public dispose(): void {
+    this.disposed = true;
     if (this.phone) {
       this.phone.traverse((o) => {
         if (o instanceof THREE.Mesh) {
@@ -542,6 +713,11 @@ export class IntroCutsceneScene {
     }
     const source = this.getCharacterModel();
     if (source) source.visible = true;
+    this.set.dispose();
+    if (this.car && this.carHome) {
+      this.car.teleportTo(this.carHome.x, this.carHome.y, this.carHome.z, this.carHome.yaw);
+      this.car.updateVisuals(1);
+    }
     if (this.phoneLight) {
       this.phoneLight.intensity = 0;
       this.phoneLight.color.copy(this.savedLightColor);
