@@ -1,8 +1,5 @@
 // Converts raw Overpass JSON (tools/<city>/raw/*.json) into a compact game map (public/data/<city>.json).
-// usage: node tools/munich/build-map.mjs [munich|berlin|paris]
-// usage: node tools/munich/build-map.mjs [munich|berlin|barcelona]
-// usage: node tools/munich/build-map.mjs [munich|berlin|hamburg]
-// usage: node tools/munich/build-map.mjs [munich|berlin|frankfurt]
+// usage: node tools/munich/build-map.mjs [munich|berlin|mallorca|paris|barcelona|rome|amsterdam|newyork|hamburg|frankfurt]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -27,6 +24,7 @@ const CITIES = {
     dir: 'paris', raw: 'paris.json',
     bbox: { s: 48.8643, w: 2.2852, n: 48.8802, e: 2.3158 },
     lat0: 48.873792, lon0: 2.295028,
+  },
   // Arc de Triomf / Passeig de Lluís Companys / Ciutadella / Eixample (origin = the arch's centre)
   barcelona: {
     dir: 'barcelona', raw: 'barcelona.json',
@@ -34,26 +32,31 @@ const CITIES = {
     lat0: 41.391047, lon0: 2.180648,
     // the Eixample is mapped in many building:parts: keep them (and footways) only around the playable box
     detailBox: { minX: -620, maxX: 760, minZ: -580, maxZ: 500 },
+  },
   // Via dei Fori Imperiali between Piazza Venezia and the Colosseum (origin = Arco di Costantino)
   rome: {
     dir: 'rome', raw: 'rome.json',
     bbox: { s: 41.883, w: 12.474, n: 41.901, e: 12.502 },
     lat0: 41.88976, lon0: 12.49067,
+  },
   // Museumplein / canal ring around the Rijksmuseum (origin = the Rijksmuseum passage)
   amsterdam: {
     dir: 'amsterdam', raw: 'amsterdam-merged.json',
     bbox: { s: 52.3526, w: 4.8726, n: 52.3683, e: 4.8958 },
     lat0: 52.359996, lon0: 4.885239,
+  },
   // Lower Fifth Avenue / Greenwich Village (origin = Washington Square Arch)
   newyork: {
     dir: 'newyork', raw: 'newyork.json',
     bbox: { s: 40.7258, w: -74.0068, n: 40.7432, e: -73.9854 },
     lat0: 40.73116, lon0: -73.99707,
+  },
   // Altstadt around the Rathaus and the Binnenalster (origin = the Rathaus tower's centre)
   hamburg: {
     dir: 'hamburg', raw: 'hamburg.json',
     bbox: { s: 53.543, w: 9.976, n: 53.559, e: 10.008 },
     lat0: 53.5505243, lon0: 9.9925989,
+  },
   // Innenstadt / Bankenviertel down to the Main (origin = the Eschenheimer Turm)
   frankfurt: {
     dir: 'frankfurt', raw: 'frankfurt.json',
@@ -91,11 +94,14 @@ const gkey = (g) => g.lat.toFixed(7) + ',' + g.lon.toFixed(7);
  * removed carriageways are moved onto the new centre line, so the street network stays connected.
  * `ids` optionally restricts the merge to these OSM ways (e.g. leave junction fragments alone).
  */
-function mergeDualCarriageway(elements, name, xSplit, box) {
-  const inBox = (w) => !box || w.geometry.every((g) => { const x = (g.lon - LON0) * MX, z = -(g.lat - LAT0) * MZ; return x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ; });
+function mergeDualCarriageway(elements, name, xSplit, filter) {
+  // `filter`: a Set of way ids to merge, or a { minX, maxX, minZ, maxZ } box the ways must lie in
+  const inBox = (w) => {
+    if (!filter) return true;
+    if (filter instanceof Set) return filter.has(w.id);
+    return w.geometry.every((g) => { const x = (g.lon - LON0) * MX, z = -(g.lat - LAT0) * MZ; return x >= filter.minX && x <= filter.maxX && z >= filter.minZ && z <= filter.maxZ; });
+  };
   const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes' && inBox(e));
-function mergeDualCarriageway(elements, name, xSplit, ids) {
-  const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes' && (!ids || ids.has(e.id)));
   if (!ways.length) return;
   const toXZ = (g) => [(g.lon - LON0) * MX, -(g.lat - LAT0) * MZ];
   const dirOf = (w) => toXZ(w.geometry[w.geometry.length - 1])[0] - toXZ(w.geometry[0])[0];
@@ -370,6 +376,7 @@ if (CITY === 'rome') {
     [-243, -350], [-212, -329], [-181, -309], [-146, -280], [-118, -258], [-90, -236], [-58, -210],
     [-24, -186], [2, -176], [20, -168], [32, -156], [44, -136],
   ], { lanes: '6', width: '22' });
+}
 // Hamburg: Ballindamm's two carriageways along the Binnenalster become one boulevard up to the
 // Glockengießerwall junction
 if (CITY === 'hamburg') {
