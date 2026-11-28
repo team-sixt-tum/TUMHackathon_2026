@@ -1,3 +1,4 @@
+import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { canvasTexture, Ring } from './geometry';
@@ -9,6 +10,8 @@ export interface MunichLandmarksResult {
   landmarks: Array<{ n: string; x: number; z: number }>;
   /** Circular zones (x, z, r) to keep clear of generic street lamps/trees */
   keepClearZones: Array<{ x: number; z: number; r: number }>;
+  /** meshes moved by update() every frame (their matrices must stay live) */
+  animated: Set<THREE.Object3D>;
 }
 
 export interface MunichLandmarksOptions {
@@ -3465,7 +3468,12 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
   // (fountain particles are THREE.Points: the baker only merges meshes)
   // ?nobake keeps the original primitives (A/B comparisons)
   const noBake = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nobake');
-  if (!noBake) for (const lm of group.children) ParkedCarBatch.bakeStatic(lm, animated);
+  // One mesh per material and 200 m cell across all landmarks (neighbouring monuments share the
+  // limestone, bronze, ... materials), still frustum-culled per cell.
+  if (!noBake) {
+    if (perfOff('lmcell')) for (const lm of [...group.children]) ParkedCarBatch.bakeStatic(lm, animated);
+    else ParkedCarBatch.bakeStatic(group, animated, 200);
+  }
 
-  return { group, update, landmarks, keepClearZones };
+  return { group, update, landmarks, keepClearZones, animated };
 }

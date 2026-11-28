@@ -1,3 +1,4 @@
+import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
@@ -26,6 +27,7 @@ import { buildChunkedInstances } from './chunkedInstances';
 import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
 import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
+import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
 import {
@@ -251,6 +253,7 @@ export class MunichMap implements GameMap {
     });
     this.group.add(bespoke.group);
     this.updateLandmarks = bespoke.update;
+    const animated = bespoke.animated;
     this.landmarkKeepClear.push(...bespoke.keepClearZones);
     // keep the upgrade run's way through the Siegestor square free of street furniture
     for (let i = 0; i + 3 < this.upsellCorridor.length; i += 2) {
@@ -298,10 +301,30 @@ export class MunichMap implements GameMap {
     this.updateViceProps = viceProps.update;
     this.buildHorizon();
     this.buildPhysicsBounds();
+    if (!perfOff('freeze')) this.freezeStatic(animated);
     report(0.95, 'Drawing the map');
     await yieldToBrowser();
     this.minimap = this.buildMinimap();
     report(1, 'City ready');
+  }
+
+  /**
+   * The city never moves: compute every world matrix once and stop three.js from recomposing and
+   * re-multiplying them each frame (the scene root forces a world-matrix update of the whole tree
+   * every frame). The horizon follows the camera and the fountain water is animated: those stay live.
+   */
+  private freezeStatic(animated: Set<THREE.Object3D>): void {
+    this.group.updateMatrixWorld(true);
+    const live = new Set<THREE.Object3D>(animated);
+    if (this.horizon) live.add(this.horizon);
+    const walk = (o: THREE.Object3D) => {
+      if (live.has(o)) return; // animated subtree keeps its automatic updates
+      o.matrixAutoUpdate = false;
+      o.matrixWorldAutoUpdate = false;
+      for (const c of o.children) walk(c);
+    };
+    // the map group itself stays live (one node) so moving / re-parenting the whole map still works
+    for (const c of this.group.children) walk(c);
   }
 
   /* ================================================================ ground, roads */
@@ -830,6 +853,9 @@ export class MunichMap implements GameMap {
       along: { x: c.dx, z: c.dz },
       bays: this.vehicleSpawns,
     });
+    // static stand: one mesh per material (same geometry and look, ~50 fewer draw calls)
+    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, new Set());
+    // tagged after baking so the merged meshes carry the flag (sticker raycasts)
     this.sixtPopup.traverse((o) => {
       if (o instanceof THREE.Mesh) o.userData.isSixtPopup = true;
     });

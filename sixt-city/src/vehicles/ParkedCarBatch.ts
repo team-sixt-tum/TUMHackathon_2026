@@ -30,8 +30,8 @@ export class ParkedCarBatch {
    * Static scenery: bakes `root` at once and removes the merged originals from the scene graph
    * for good (nothing ever restores them). Shadow casting is kept per mesh.
    */
-  public static bakeStatic(root: THREE.Object3D, exclude: Set<THREE.Object3D>): number {
-    const res = new ParkedCarBuilder(root, exclude, 'static', { shadows: true }).step(Infinity);
+  public static bakeStatic(root: THREE.Object3D, exclude: Set<THREE.Object3D>, cellSize = 0): number {
+    const res = new ParkedCarBuilder(root, exclude, 'static', { shadows: true, cellSize }).step(Infinity);
     if (!res || res === 'pending') return 0;
     const n = res.hidden.length;
     for (const mesh of res.hidden) mesh.removeFromParent();
@@ -76,6 +76,8 @@ export class ParkedCarBatch {
 export interface BakeOptions {
   /** keep each mesh's own shadow casting (static scenery); cars cast through their shadow proxy */
   shadows?: boolean;
+  /** > 0: merge per material and per square cell of this size (world x/z), so cells stay cullable */
+  cellSize?: number;
 }
 
 interface BakeGroup {
@@ -105,13 +107,21 @@ export class ParkedCarBuilder {
     root.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
     const byKey = new Map<string, BakeGroup>();
+    const cell = opts.cellSize ?? 0;
+    const centre = new THREE.Vector3();
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       // excluded objects and everything under them (shadow proxy, animated add-on models)
       for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (exclude.has(p)) return;
       const base = batchKey(o, root);
       if (!base) return;
-      const key = this.shadows ? `${base}|${o.castShadow ? 1 : 0}` : base;
+      let key = this.shadows ? `${base}|${o.castShadow ? 1 : 0}` : base;
+      if (cell > 0) {
+        const g = o.geometry;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        centre.copy(g.boundingSphere!.center).applyMatrix4(o.matrixWorld);
+        key += `|${Math.floor(centre.x / cell)},${Math.floor(centre.z / cell)}`;
+      }
       let g = byKey.get(key);
       if (!g) {
         g = { material: o.material as THREE.Material, castShadow: this.shadows && o.castShadow, receiveShadow: o.receiveShadow, renderOrder: o.renderOrder, layers: o.layers.mask, meshes: [] };
