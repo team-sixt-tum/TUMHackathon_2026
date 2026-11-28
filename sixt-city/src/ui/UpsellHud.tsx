@@ -69,32 +69,27 @@ export const DamageCoverCard: React.FC<{ state: UpsellHudState; vehicleId: strin
 
   const urgent = c.left !== null && c.left < 4;
   const covered = c.claim || c.currentCost === 0;
+  const where = c.ahead ? `▲ ${c.dist} m` : `▼ ${c.dist} m behind`;
   return (
     <div
       key={`offer-${c.reason}-${c.seq}`}
-      className={`ux-cover accident${covered ? ' claim' : ''}${urgent ? ' urgent' : ''}`}
+      className={`fx-level-hud single insurance ux-cover-card${covered ? ' claim' : ''}${urgent ? ' urgent' : ''}`}
     >
-      <div className={`ux-cover-loss${covered ? ' covered' : ''}`}>
-        Such an accident costs you <strong>{euro(c.currentCost)}</strong> with your current insurance
-      </div>
-      {!covered && (
-        <>
-          <div className="ux-cover-cta">Check out other options for better tariffs</div>
-          <div className="ux-cover-meta">
-            <span>
-              {c.ahead
-                ? `Drive through blue bubble · ▲ ${c.dist} m`
-                : `Blue bubble · ▼ ${c.dist} m behind`}
-            </span>
-            {c.left !== null && <span className="ux-cover-timer">{Math.ceil(c.left)}s</span>}
-          </div>
-          {c.left !== null && (
-            <span
-              className="ux-cover-bar"
-              style={{ transform: `scaleX(${Math.max(0, c.left / c.total)})` }}
-            />
+      <div className="fx-level-step active">
+        <div className="fx-level-title">
+          {covered ? (
+            <>COVERED · <span className="ux-cover-ok">€0</span></>
+          ) : (
+            <>ACCIDENT COSTS YOU <span className="ux-cover-amount">{euro(c.currentCost)}</span></>
           )}
-        </>
+        </div>
+        <div className="fx-level-sub">
+          {covered ? 'Blue bubble repairs it for free' : 'Blue bubble for better cover'} · {where}
+          {c.left !== null && <span className="ux-cover-timer"> · {Math.ceil(c.left)}s</span>}
+        </div>
+      </div>
+      {c.left !== null && !covered && (
+        <span className="ux-cover-bar" style={{ transform: `scaleX(${Math.max(0, c.left / c.total)})` }} />
       )}
     </div>
   );

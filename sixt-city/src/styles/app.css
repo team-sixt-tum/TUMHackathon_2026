@@ -8125,3 +8125,10 @@ body,
   display: inline-block; min-width: 18px; padding: 1px 6px; margin: 0 1px; text-align: center;
   border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 5px; font: inherit; font-size: 0.92em;
 }
+
+/* insurance offer: the level card's glass, two lines */
+.ux-cover-card { overflow: hidden; }
+.ux-cover-card .ux-cover-amount { color: #ff6b76; }
+.ux-cover-card .ux-cover-ok { color: #7ef2b0; }
+.ux-cover-card .ux-cover-timer { color: #ff6b76; font-weight: 700; }
+.ux-cover-card .ux-cover-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #ff6b76; transform-origin: left; }
