@@ -340,13 +340,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                     ? 'SIXT Munich Reservation Confirmed'
                     : 'Offline Demo Reservation Confirmed'
                   : mcpOffer
-                    ? `Live SIXT Munich Offer • ${mcpOffer.title}`
-                    : `Book ${vehicle.displayName}`}
+                    ? mcpOffer.title
+                    : vehicle.displayName}
               </h2>
               <p>
-                {mcpOffer
-                  ? `Connected live to SIXT Customer MCP (hackaTUM 2026 Stage) • ${mcpOffer.pickupLocation}`
-                  : 'SIXT City Munich • Offline fallback pricing'}
+                {mcpOffer ? mcpOffer.pickupLocation : 'Offline pricing'}
               </p>
             </div>
           </div>
@@ -422,12 +420,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                       {mcpOffer ? mcpOffer.bodyStyle : vehicle.category}
                     </span>
                     {mcpOffer && <span className="mcp-acriss-pill">{mcpOffer.acrissCode}</span>}
-                    {mcpOffer && <span className="mcp-live-pill-inline">● LIVE MCP</span>}
+                    {mcpOffer && <span className="mcp-live-pill-inline">● LIVE</span>}
                   </div>
                   <h3>{mcpOffer ? mcpOffer.title : vehicle.displayName}</h3>
                   <p>
                     {mcpOffer
-                      ? `${mcpOffer.subtitle} • 3D Model: ${vehicle.displayName}`
+                      ? mcpOffer.subtitle
                       : vehicle.tagline}
                   </p>
                   <div className="vehicle-specs-row">
@@ -473,7 +471,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
               <div className="form-section-grid">
                 <label className="form-field">
                   <span>
-                    <Calendar size={13} /> Pickup Date
+                    <Calendar size={13} /> Pickup
                   </span>
                   <input
                     type="date"
@@ -489,7 +487,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
 
                 <label className="form-field">
                   <span>
-                    <Calendar size={13} /> Return Date
+                    <Calendar size={13} /> Return
                   </span>
                   <input
                     type="date"
@@ -502,7 +500,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
 
                 <label className="form-field form-field-wide">
                   <span>
-                    <MapPin size={13} /> Munich Pickup & Return Station
+                    <MapPin size={13} /> Station
                   </span>
                   <select
                     value={stationId}
@@ -548,7 +546,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                 </label>
 
                 <label className="form-field">
-                  <span>Phone (with country code)</span>
+                  <span>Phone (+49…)</span>
                   <input
                     type="tel"
                     value={phoneNumber}
@@ -574,14 +572,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                 draftLoading ? (
                   <div className="mcp-loading-box">
                     <Loader2 size={16} className="spin-icon" />
-                    <span>Loading live mileage plans, protection & add-ons from SIXT Munich MCP...</span>
+                    <span>Loading options…</span>
                   </div>
                 ) : draft ? (
                   <>
                     {draft.mileagePlans.length > 0 && (
                       <div className="extras-section">
                         <div className="extras-heading">
-                          <Gauge size={15} color="#ff5f00" /> Mileage Plan (Live SIXT MCP)
+                          <Gauge size={15} color="#ff5f00" /> Mileage
                         </div>
                         <div className="extras-grid">
                           {draft.mileagePlans.map((plan) => (
@@ -610,7 +608,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                     {draft.packages.length > 0 && (
                       <div className="extras-section" style={{ marginTop: 14 }}>
                         <div className="extras-heading">
-                          <ShieldCheck size={15} color="#ff5f00" /> Protection Packages (Live SIXT MCP)
+                          <ShieldCheck size={15} color="#ff5f00" /> Protection
                         </div>
                         <div className="extras-grid">
                           {draft.packages.map((pkg) => (
@@ -637,7 +635,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                     {nonProtectionAddons.length > 0 && (
                       <div className="extras-section" style={{ marginTop: 14 }}>
                         <div className="extras-heading">
-                          <Sparkles size={15} color="#ff5f00" /> Optional Extras (Live SIXT MCP)
+                          <Sparkles size={15} color="#ff5f00" /> Extras
                         </div>
                         <div className="extras-grid">
                           {nonProtectionAddons.map((addon) => (
@@ -667,7 +665,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
               ) : (
                 <div className="extras-section">
                   <div className="extras-heading">
-                    <ShieldCheck size={15} color="#ff5f00" /> Offline Fallback Extras
+                    <ShieldCheck size={15} color="#ff5f00" /> Extras
                   </div>
                   <div className="extras-grid">
                     {BOOKING_EXTRAS.map((extra) => {
@@ -701,7 +699,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
             {/* Right Column: Live Price Breakdown & Confirm */}
             <div className="booking-right">
               <div className="price-summary-card">
-                <h4>{mcpOffer ? 'Live Munich MCP Price' : 'Estimated Price'}</h4>
+                <h4>{mcpOffer ? 'Price' : 'Estimated price'}</h4>
 
                 {mcpOffer ? (
                   <>
@@ -735,7 +733,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
 
                     <div className="price-divider" />
                     <div className="price-total-row">
-                      <span>Live Total</span>
+                      <span>Total</span>
                       <strong>
                         {updatingConfig ? (
                           <Loader2 size={20} className="spin-icon" />
@@ -750,7 +748,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                     <div className="mock-badge live-mcp">
                       {mcpFleet.source === 'snapshot'
                         ? '● MUNICH MCP SNAPSHOT (116 REAL OFFERS) • STAGE'
-                        : '● LIVE SIXT MUNICH MCP • PAY ON PICKUP (STAGE)'}
+                        : '● LIVE · PAY ON PICKUP'}
                     </div>
                   </>
                 ) : (
@@ -763,10 +761,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                     </div>
                     <div className="price-divider" />
                     <div className="price-total-row">
-                      <span>Estimated Total</span>
+                      <span>Total</span>
                       <strong>€{fallbackEstimate.grandTotal} EUR</strong>
                     </div>
-                    <div className="mock-badge">OFFLINE FALLBACK • MCP UNAVAILABLE</div>
+                    <div className="mock-badge">OFFLINE</div>
                   </>
                 )}
 
@@ -778,15 +776,15 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                   <Sparkles size={16} />
                   <span>
                     {submitting
-                      ? 'Confirming via SIXT MCP...'
+                      ? 'Confirming…'
                       : mcpOffer
-                        ? 'Reserve via SIXT Munich MCP'
+                        ? 'Reserve'
                         : 'Confirm Demo Booking'}
                   </span>
                 </button>
 
                 <button type="button" className="booking-cancel-btn" onClick={onClose}>
-                  Continue Test Driving
+                  Back to driving
                 </button>
               </div>
             </div>

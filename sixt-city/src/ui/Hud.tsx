@@ -57,6 +57,7 @@ export const Hud: React.FC<HudProps> = ({
   onResetVehicle,
 }) => {
   const [controlsOpen, setControlsOpen] = useState(true);
+  const [showCarInfo, setShowCarInfo] = useState(false);
   const [nearbyDraft, setNearbyDraft] = useState<McpBookingDraft | null>(null);
   const [nearbyDraftLoading, setNearbyDraftLoading] = useState(false);
 
@@ -106,6 +107,18 @@ export const Hud: React.FC<HudProps> = ({
     };
   }, [nearbyMcpOffer?.offerMatrixId, nearbyMcpOffer?.offerId]);
 
+  useEffect(() => {
+    if (!nearbyVehicleId) setShowCarInfo(false);
+  }, [nearbyVehicleId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyI' && hud.mode === 'character' && hud.nearbyVehicle) setShowCarInfo((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hud.mode, hud.nearbyVehicle]);
+
   const speedPct = Math.min(1, hud.speedKmh / (hud.activeVehicle?.physics.maxSpeedKmh ?? 160));
   const arcCircumference = 2 * Math.PI * 42;
   const arcSpan = arcCircumference * 0.72;
@@ -117,6 +130,14 @@ export const Hud: React.FC<HudProps> = ({
   const revColor = hud.rpmRatio > 0.9 ? '#ff3b30' : hud.rpmRatio > 0.78 ? '#ffb347' : '#f4f1e8';
 
   const matchedCount = Object.keys(mcpFleet.offersByVehicleId).length;
+  const mcpStatus: { tone: string; label: string; title: string; retry: boolean } =
+    mcpFleet.status === 'ready' && mcpFleet.source !== 'snapshot'
+      ? { tone: 'ok', label: 'LIVE', title: `Live SIXT MCP · ${mcpFleet.station?.title ?? 'Munich'} · ${matchedCount} offers`, retry: false }
+      : mcpFleet.status === 'ready'
+        ? { tone: 'warn', label: 'OFFLINE DATA', title: `Saved Munich offers. Live MCP: ${mcpFleet.liveError || 'unreachable'}. Click to retry.`, retry: true }
+        : mcpFleet.status === 'loading'
+          ? { tone: 'warn', label: 'SYNC', title: 'Syncing SIXT Munich offers', retry: false }
+          : { tone: 'bad', label: 'MCP OFFLINE', title: mcpFleet.error || 'Click to retry', retry: true };
   const selectedMileage = nearbyDraft?.mileagePlans.find((m) => m.is_selected) ?? nearbyDraft?.mileagePlans[0];
   const smartProtection =
     nearbyDraft?.packages.find((p) => p.stars === 2) ??
@@ -135,144 +156,108 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* TOP LEFT: SIXT CITY BRANDING + LIVE MUNICH MCP STATUS */}
-      <div className="hud-top-left">
-        <div className="sixt-brand-badge">
-          <div className="sixt-logo-box">SIXT</div>
-          <div className="sixt-brand-text">
-            <span className="sixt-brand-title">SIXT CITY</span>
-            <span className="sixt-brand-sub">
-              {hud.mapId === 'munich' ? 'LIVE MUNICH FLEET • MCP CONNECTED' : hud.mapSubtitle}
-            </span>
-          </div>
+      {/* TOP LEFT: logo + one status line */}
+      <div className="hud-top-left fx-top-left">
+        <div className="fx-brand">
+          <span className="fx-logo">SIXT</span>
+
         </div>
-
-        <div className="hud-status-pills">
-          <div className="mode-pill">
-            {hud.mode === 'vehicle' ? (
-              <>
-                <Car size={14} />
-                <span>TEST DRIVE</span>
-              </>
-            ) : (
-              <>
-                <Compass size={14} />
-                <span>{hud.isSprinting ? 'SPRINTING' : 'EXPLORING ON FOOT'}</span>
-              </>
-            )}
-            <span style={{ opacity: 0.55 }}>•</span>
-            <span>
-              {hud.fleetLoadedCount < hud.fleetTotalCount
-                ? `LOADING FLEET ${hud.fleetLoadedCount}/${hud.fleetTotalCount}`
-                : `${hud.fleetTotalCount} CARS`}
+        <button
+          type="button"
+          className={`fx-status ${mcpStatus.tone}`}
+          title={mcpStatus.title}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (mcpStatus.retry) onRetryMcp();
+          }}
+        >
+          <span className="fx-dot" />
+          {mcpStatus.tone !== 'ok' && <span>{mcpStatus.label}</span>}
+          {hud.fleetLoadedCount < hud.fleetTotalCount && (
+            <span className="fx-status-dim">
+              {hud.fleetLoadedCount}/{hud.fleetTotalCount}
             </span>
-          </div>
-
-          {mcpFleet.status === 'ready' && mcpFleet.source !== 'snapshot' && (
-            <div className="mcp-status-pill live" title={mcpFleet.station?.formattedAddress || 'SIXT Munich MCP'}>
-              <span className="mcp-live-dot" />
-              <Wifi size={12} />
-              <span>
-                LIVE MUNICH MCP • {mcpFleet.station?.title || 'Munich Airport'} ({matchedCount}/{hud.fleetTotalCount})
-              </span>
-            </div>
           )}
-
-          {mcpFleet.status === 'ready' && mcpFleet.source === 'snapshot' && (
-            <button
-              type="button"
-              className="mcp-status-pill loading"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRetryMcp();
-              }}
-              title={`Real captured Munich Airport MCP data (116 offers). Live MCP retry failed: ${mcpFleet.liveError || 'unreachable'}. Click to retry live.`}
-            >
-              <span className="mcp-live-dot" style={{ background: '#fbbf24', boxShadow: '0 0 8px #fbbf24' }} />
-              <Wifi size={12} />
-              <span>
-                MUNICH MCP (SNAPSHOT) • {matchedCount}/{hud.fleetTotalCount}
-              </span>
-              <RefreshCw size={11} />
-            </button>
-          )}
-
-          {mcpFleet.status === 'loading' && (
-            <div className="mcp-status-pill loading">
-              <Loader2 size={12} className="spin-icon" />
-              <span>
-                SYNCING MUNICH MCP
-                {mcpFleet.totalPages > 0 ? ` ${mcpFleet.loadedPages}/${mcpFleet.totalPages}` : '...'}
-              </span>
-            </div>
-          )}
-
-          {mcpFleet.status === 'error' && (
-            <button
-              type="button"
-              className="mcp-status-pill offline"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRetryMcp();
-              }}
-              title={mcpFleet.error || 'Click to retry SIXT MCP connection'}
-            >
-              <WifiOff size={12} />
-              <span>
-                MCP OFFLINE
-                {mcpFleet.error ? ` (${mcpFleet.error.slice(0, 38)})` : ''} • RETRY
-              </span>
-              <RefreshCw size={11} />
-            </button>
-          )}
-        </div>
+        </button>
       </div>
 
-      {/* TOP RIGHT: GRAPHICS QUALITY & DEBUG TELEMETRY */}
+      {/* TOP RIGHT: quality, fps, help */}
       <div className="hud-top-right">
-        <div className="hud-toolbar">
-          <div className="quality-switcher" title="Graphics Quality Preset">
-            <SlidersHorizontal size={13} className="toolbar-icon" />
-            {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
-              <button
-                key={q}
-                type="button"
-                className={`quality-btn ${hud.quality === q ? 'active' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChangeQuality(q);
-                }}
-              >
-                {q.toUpperCase()}
-              </button>
-            ))}
-          </div>
-
+        <div className="fx-toolbar">
+          {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+            <button
+              key={q}
+              type="button"
+              className={`fx-seg ${hud.quality === q ? 'active' : ''}`}
+              title={`Graphics: ${q}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChangeQuality(q);
+              }}
+            >
+              {q[0].toUpperCase()}
+            </button>
+          ))}
+          <span className="fx-sep" />
           <button
             type="button"
-            className={`icon-pill-btn ${hud.debugMode ? 'active' : ''}`}
+            className={`fx-seg ${hud.debugMode ? 'active' : ''}`}
+            title="FPS & debug (F3)"
             onClick={(e) => {
               e.stopPropagation();
               onToggleDebug();
             }}
-            title="Toggle FPS & Debug Info (F3)"
           >
-            <Gauge size={14} />
-            <span>{hud.debugMode ? `${hud.fps} FPS` : 'FPS'}</span>
+            {hud.debugMode ? hud.fps : <Gauge size={12} />}
           </button>
-
           <button
             type="button"
-            className={`icon-pill-btn ${controlsOpen ? 'active' : ''}`}
+            className={`fx-seg ${controlsOpen ? 'active' : ''}`}
+            title="Controls"
             onClick={(e) => {
               e.stopPropagation();
               setControlsOpen((v) => !v);
             }}
-            title="Toggle Controls Guide"
           >
-            <HelpCircle size={14} />
+            ?
           </button>
         </div>
+
+        {controlsOpen && (
+          <div className="fx-keys">
+            {(hud.mode === 'vehicle'
+              ? [
+                  ['W / S', 'Gas / Bremse'],
+                  ['A / D', 'Lenken'],
+                  ['SPACE', 'Handbremse / Drift'],
+                  ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
+                  ['E', 'Aussteigen'],
+                  ['X', 'Auto zurücksetzen'],
+                  ['B', 'Buchen'],
+                  ['R', 'Radio-Rad'],
+                  ['N', 'Nächster Song'],
+                  ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],
+                ]
+              : [
+                  ['WASD', 'Laufen'],
+                  ['SHIFT', 'Sprinten'],
+                  ['SPACE', 'Springen'],
+                  ['MAUS', 'Umschauen'],
+                  ['E', 'Einsteigen'],
+                  ['I', 'Auto-Infos'],
+                  ['B', 'Buchen'],
+                  ['R', 'Radio ' + (hud.radioOn ? 'an' : 'aus')],
+                  ['N', 'Nächster Song'],
+                  ['M', 'Ton ' + (hud.audioMuted ? 'aus' : 'an')],
+                ]
+            ).map(([k, label]) => (
+              <span key={k} className="fx-key">
+                <kbd>{k}</kbd>
+                {label}
+              </span>
+            ))}
+          </div>
+        )}
 
         {hud.debugMode && (
           <div className="debug-panel">
@@ -302,194 +287,109 @@ export const Hud: React.FC<HudProps> = ({
           currentStreet={hud.currentStreet}
         />
 
-        {controlsOpen && (
-          <div className="controls-guide">
-            <div className="controls-title">
-              {hud.mode === 'vehicle' ? 'DRIVING CONTROLS' : 'CONTROLS'}
-            </div>
-            {hud.mode === 'vehicle' ? (
-              <div className="controls-grid">
-                <span><kbd>W</kbd><kbd>S</kbd> Drive / Brake</span>
-                <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
-                <span><kbd>Space</kbd> Handbrake / Drift</span>
-                <span><kbd>C</kbd> View: {hud.cameraPerspective.toUpperCase()}</span>
-                <span><kbd>E</kbd> Exit Car</span>
-                <span><kbd>X</kbd> Reset Car</span>
-                <span><kbd>B</kbd> Book in Munich</span>
-                <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
-                <span><kbd>R</kbd> Radio Wheel</span>
-                <span><kbd>N</kbd> Next Song</span>
-              </div>
-            ) : (
-              <div className="controls-grid">
-                <span><kbd>WASD</kbd> Walk</span>
-                <span><kbd>Shift</kbd> Sprint</span>
-                <span><kbd>Space</kbd> Jump</span>
-                <span><kbd>Mouse</kbd> Look Around</span>
-                <span><kbd>E</kbd> Enter Nearby Car</span>
-                <span><kbd>B</kbd> Live SIXT Details / Book</span>
-                <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
-                <span><kbd>R</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
-                <span><kbd>N</kbd> Next Song</span>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
-      {/* BOTTOM CENTER: LIVE SIXT MUNICH MCP VEHICLE INSPECTION CARD */}
+      {/* BOTTOM CENTER: minimal car card */}
       {hud.mode === 'character' && hud.nearbyVehicle && (
-        <div className="interaction-prompt mcp-vehicle-card">
-          <div className="mcp-card-topbar">
-            <div className={`mcp-source-tag ${nearbyMcpOffer ? (mcpFleet.source === 'snapshot' ? 'loading' : 'live') : mcpFleet.status === 'loading' ? 'loading' : 'fallback'}`}>
-              {nearbyMcpOffer ? (
-                <>
-                  <span
-                    className="mcp-live-dot"
-                    style={
-                      mcpFleet.source === 'snapshot'
-                        ? { background: '#fbbf24', boxShadow: '0 0 8px #fbbf24' }
-                        : undefined
-                    }
-                  />
-                  <span>
-                    {mcpFleet.source === 'snapshot'
-                      ? 'SIXT MUNICH MCP (SNAPSHOT)'
-                      : 'LIVE SIXT MUNICH MCP'}
-                  </span>
-                </>
-              ) : mcpFleet.status === 'loading' ? (
-                <>
-                  <Loader2 size={11} className="spin-icon" />
-                  <span>LOADING MUNICH OFFER...</span>
-                </>
-              ) : (
-                <span>LOCAL FLEET FALLBACK</span>
-              )}
-            </div>
-
-            <div className="mcp-station-meta">
-              <MapPin size={11} />
-              <span>{nearbyMcpOffer?.pickupLocation || mcpFleet.station?.title || 'Munich Airport'}</span>
-              <span className="meta-sep">•</span>
-              <span>{formatShortDateRange(mcpFleet.pickupDate, mcpFleet.returnDate)}</span>
+        <div className="fx-car-card">
+          <div className="fx-car-main">
+            <div className="fx-car-name">
+              <span className={`fx-dot ${nearbyMcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : 'dim'}`} />
+              {hud.nearbyVehicle.displayName}
             </div>
           </div>
-
-          <div className="mcp-card-body">
-            {nearbyMcpOffer?.imageUrl && (
-              <div className="mcp-car-thumb">
-                <img src={nearbyMcpOffer.imageUrl} alt={nearbyMcpOffer.title} />
+          <div className="fx-car-price">
+            <span className="fx-price">
+              {nearbyMcpOffer
+                ? formatMcpPrice(nearbyMcpOffer.pricePerDay, nearbyMcpOffer.currency)
+                : `€${hud.nearbyVehicle.dailyPrice}`}
+            </span>
+            <span className="fx-price-unit">/TAG</span>
+          </div>
+          {showCarInfo && (
+            <div className="fx-car-info">
+              <div className="fx-info-row">
+                <span>Typ</span>
+                <b>{nearbyMcpOffer ? nearbyMcpOffer.bodyStyle : hud.nearbyVehicle.category}</b>
               </div>
-            )}
-
-            <div className="mcp-car-details">
-              <div className="mcp-car-eyebrow">
-                <span className="prompt-category">
-                  {nearbyMcpOffer ? nearbyMcpOffer.bodyStyle : hud.nearbyVehicle.category}
-                </span>
-                {nearbyMcpOffer && (
-                  <span className="mcp-acriss-pill" title="SIXT Offer / ACRISS Code">
-                    {nearbyMcpOffer.acrissCode}
-                  </span>
-                )}
-                {nearbyMcpOffer && nearbyMcpOffer.alternativeOffersCount > 1 && (
-                  <span className="mcp-alt-count">
-                    {nearbyMcpOffer.alternativeOffersCount} Munich offers
-                  </span>
-                )}
-              </div>
-
-              <div className="prompt-title">
-                {nearbyMcpOffer ? nearbyMcpOffer.title : hud.nearbyVehicle.displayName}
-              </div>
-
-              <div className="mcp-car-subtitle">
-                {nearbyMcpOffer ? (
-                  <>
-                    <span>{nearbyMcpOffer.subtitle}</span>
-                    {nearbyMcpOffer.title.toLowerCase() !== hud.nearbyVehicle.displayName.toLowerCase() && (
-                      <span className="mcp-glb-note"> • 3D: {hud.nearbyVehicle.displayName}</span>
-                    )}
-                  </>
-                ) : (
-                  <span>{hud.nearbyVehicle.category}</span>
-                )}
-              </div>
-
               {nearbyMcpOffer && (
-                <div className="mcp-specs-chips">
-                  <span className="mcp-chip">
-                    <Users size={11} /> {nearbyMcpOffer.passengers} Seats
-                  </span>
-                  <span className="mcp-chip">
-                    <Briefcase size={11} /> {nearbyMcpOffer.bags} Bags
-                  </span>
-                  <span className="mcp-chip">{nearbyMcpOffer.transmission}</span>
-                  {nearbyMcpOffer.isElectric ? (
-                    <span className="mcp-chip ev">
-                      <Zap size={11} /> Electric
-                    </span>
-                  ) : nearbyMcpOffer.isHybrid ? (
-                    <span className="mcp-chip hybrid">
-                      <Fuel size={11} /> Hybrid
-                    </span>
-                  ) : null}
+                <>
+                  <div className="fx-info-row">
+                    <span>Sitze · Koffer</span>
+                    <b>
+                      {nearbyMcpOffer.passengers} · {nearbyMcpOffer.bags}
+                    </b>
+                  </div>
+                  <div className="fx-info-row">
+                    <span>Getriebe</span>
+                    <b>
+                      {nearbyMcpOffer.transmission}
+                      {nearbyMcpOffer.isElectric ? ' · Elektro' : nearbyMcpOffer.isHybrid ? ' · Hybrid' : ''}
+                    </b>
+                  </div>
                   {selectedMileage && (
-                    <span className="mcp-chip accent">
-                      {selectedMileage.title} incl.
-                    </span>
+                    <div className="fx-info-row">
+                      <span>Kilometer</span>
+                      <b>{selectedMileage.title}</b>
+                    </div>
                   )}
                   {smartProtection && (
-                    <span className="mcp-chip">
-                      <ShieldCheck size={11} /> {smartProtection.name} ({smartProtection.price_label})
-                    </span>
+                    <div className="fx-info-row">
+                      <span>Schutz</span>
+                      <b>
+                        {smartProtection.name} · {smartProtection.price_label}
+                      </b>
+                    </div>
                   )}
                   {nearbyDraftLoading && !selectedMileage && (
-                    <span className="mcp-chip muted">
-                      <Loader2 size={10} className="spin-icon" /> Loading km & protection...
-                    </span>
+                    <div className="fx-info-row">
+                      <span>Optionen</span>
+                      <b>lädt…</b>
+                    </div>
                   )}
-                </div>
-              )}
-            </div>
-
-            <div className="mcp-price-col">
-              {nearbyMcpOffer ? (
-                <>
-                  <div className="mcp-price-day">
-                    {formatMcpPrice(nearbyMcpOffer.pricePerDay, nearbyMcpOffer.currency)}
+                  <div className="fx-info-row">
+                    <span>Station</span>
+                    <b>{nearbyMcpOffer.pickupLocation || mcpFleet.station?.title || 'München'}</b>
                   </div>
-                  <div className="mcp-price-unit">/ day</div>
-                  <div className="mcp-price-total">
-                    {formatMcpPrice(nearbyMcpOffer.priceTotal, nearbyMcpOffer.currency)} total ({nearbyMcpOffer.rentalDays}d)
+                  <div className="fx-info-row">
+                    <span>Zeitraum</span>
+                    <b>{formatShortDateRange(mcpFleet.pickupDate, mcpFleet.returnDate)}</b>
                   </div>
-                </>
-              ) : (
-                <>
-                  <div className="mcp-price-day">€{hud.nearbyVehicle.dailyPrice}</div>
-                  <div className="mcp-price-unit">/ day</div>
+                  <div className="fx-info-row">
+                    <span>Gesamt</span>
+                    <b>
+                      {formatMcpPrice(nearbyMcpOffer.priceTotal, nearbyMcpOffer.currency)} ({nearbyMcpOffer.rentalDays} Tage)
+                    </b>
+                  </div>
                 </>
               )}
             </div>
-          </div>
+          )}
 
-          <div className="prompt-meta mcp-card-actions">
-            <span className="prompt-cta">
-              <kbd>E</kbd> Test Drive
+          <div className="fx-car-actions">
+            <span className="fx-action">
+              <kbd>E</kbd>DRIVE
             </span>
             <button
               type="button"
-              className="prompt-book-btn"
+              className={`fx-action info ${showCarInfo ? 'on' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowCarInfo((v) => !v);
+              }}
+            >
+              <kbd>I</kbd>INFO
+            </button>
+            <button
+              type="button"
+              className="fx-action primary"
               onClick={(e) => {
                 e.stopPropagation();
                 const cfg = VEHICLE_REGISTRY.find((v) => v.id === hud.nearbyVehicle!.id);
                 if (cfg) onOpenBooking(cfg);
               }}
             >
-              <Sparkles size={13} />
-              <span>Book in Munich</span>
-              <kbd>B</kbd>
+              <kbd>B</kbd>BOOK
             </button>
           </div>
         </div>
@@ -497,74 +397,25 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* Subtle hint when pointer is unlocked while exploring */}
       {!hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && (
-        <div className="look-hint">Click canvas or drag mouse to orbit camera • Walk up to any SIXT car for live Munich MCP data</div>
+        <div className="look-hint fx-hint">CLICK TO LOOK AROUND</div>
       )}
 
       {/* BOTTOM RIGHT: DRIVING TELEMETRY, SPEEDOMETER & BOOKING CTA */}
       {hud.mode === 'vehicle' && hud.activeVehicle && (
         <div className="hud-bottom-right">
-          {/* Active Vehicle Card + Prominent "Book This Car" CTA */}
-          <div className="active-car-card">
-            <div className="active-car-header">
-              <div>
-                <div className="active-car-cat">
-                  {activeMcpOffer
-                    ? `MUNICH • ${activeMcpOffer.bodyStyle.toUpperCase()} • ${activeMcpOffer.acrissCode}`
-                    : hud.activeVehicle.category}
-                </div>
-                <div className="active-car-name">
-                  {activeMcpOffer ? activeMcpOffer.title : hud.activeVehicle.displayName}
-                </div>
-              </div>
-              <div className="active-car-price">
-                <span className="price-amount">
-                  {activeMcpOffer
-                    ? formatMcpPrice(activeMcpOffer.pricePerDay, activeMcpOffer.currency)
-                    : `€${hud.activeVehicle.dailyPrice}`}
-                </span>
-                <span className="price-unit">/ day</span>
-              </div>
-            </div>
-
-            <div className="active-car-actions">
-              <button
-                type="button"
-                className="book-now-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenBooking(hud.activeVehicle!);
-                }}
-              >
-                <Sparkles size={16} />
-                <span>Book in Munich</span>
-                <kbd className="btn-kbd">B</kbd>
-              </button>
-
-              <button
-                type="button"
-                className="secondary-drive-btn camera-mode-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleCamera();
-                }}
-                title="Switch Camera: Chase / Cockpit (C)"
-              >
-                <Camera size={14} />
-                <span>{hud.cameraPerspective === 'cockpit' ? 'IN' : '3RD'}</span>
-              </button>
-
-              <button
-                type="button"
-                className="secondary-drive-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onResetVehicle();
-                }}
-                title="Reset Vehicle Upright (X)"
-              >
-                <RotateCcw size={15} />
-              </button>
-            </div>
+          {/* Slim active car strip */}
+          <div className="fx-drive-strip">
+            <div className="fx-drive-name">{hud.activeVehicle.displayName}</div>
+            <button
+              type="button"
+              className="fx-action primary"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenBooking(hud.activeVehicle!);
+              }}
+            >
+              <kbd>B</kbd>BOOK
+            </button>
           </div>
 
           {/* Radial Sport Speedometer */}
