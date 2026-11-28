@@ -32,8 +32,26 @@ interface Branch {
   sMerge: number;
 }
 
-/** Item Drive ends this far before the Siegestor gateway, giving a clean Level 3 sprint to the finish line */
+/** Item Drive ends this far before the Siegestor gateway, giving a clean Level 4 sprint to the finish line */
 const GATE_FINISH_RUNOUT = 140;
+
+/**
+ * Invisible oriented bounding box spanning the Item Drive from Start Gate to End Gate.
+ * Defines unambiguously whether a vehicle is currently inside the Item Drive (Level 3)
+ * or has crossed past the End Gate into the Finish Sprint corridor (Level 4).
+ */
+export interface ItemDriveBox {
+  /** Start Gate centre (along = 0) */
+  x: number;
+  z: number;
+  /** Unit forward vector pointing from Start Gate towards End Gate */
+  fx: number;
+  fz: number;
+  /** Distance between Start Gate and End Gate in metres */
+  length: number;
+  /** Half-width in metres covering the full boulevard carriageway and sidewalks */
+  halfWidth: number;
+}
 
 export interface UpsellToken {
   id: number;
@@ -497,8 +515,10 @@ export class UpsellRun {
   public readonly tokens: UpsellToken[] = [];
   public readonly startS: number;
   public readonly itemDriveEndS: number;
-  /** Exact world position & forward direction of the Item Drive end gate (used for crisp Level 2 -> 3 crossing) */
+  /** Exact world position & forward direction of the Item Drive end gate (used for crisp Level 3 -> 4 crossing) */
   public readonly itemDriveEndPlane: { x: number; z: number; dx: number; dz: number };
+  /** Invisible oriented box around the Item Drive corridor (Start Gate -> End Gate) */
+  public readonly itemDriveBox: ItemDriveBox;
   public readonly endS: number;
   private readonly firstGateS: number;
   private readonly lastGateS: number;
@@ -573,6 +593,21 @@ export class UpsellRun {
       z: path.itemDriveEnd?.z ?? endSample.z,
       dx: path.itemDriveEnd?.dx ?? endSample.dx,
       dz: path.itemDriveEnd?.dz ?? endSample.dz,
+    };
+    const startSample = this.sampler.at(this.startS);
+    const startX = path.itemDriveStart?.x ?? startSample.x;
+    const startZ = path.itemDriveStart?.z ?? startSample.z;
+    const bdx = this.itemDriveEndPlane.x - startX;
+    const bdz = this.itemDriveEndPlane.z - startZ;
+    const boxLen = Math.max(1, Math.hypot(bdx, bdz));
+    const maxRoadW = path.widths?.length ? Math.max(path.width, ...path.widths) : path.width;
+    this.itemDriveBox = {
+      x: startX,
+      z: startZ,
+      fx: bdx / boxLen,
+      fz: bdz / boxLen,
+      length: boxLen,
+      halfWidth: Math.max(22, maxRoadW * 0.5 + 10),
     };
     // Distribute all extras evenly between the Start Gate (Rheinbergerstraße) and End Gate (behind LMU)
     this.firstGateS = this.startS + 26;
@@ -1406,10 +1441,40 @@ export class UpsellRun {
 
   /* -------------------------------------------------------------- navigation */
 
+  /** Projects (x, z) into the invisible Item Drive box frame (along: 0 at Start Gate .. length at End Gate) */
+  public projectItemBox(x: number, z: number): { along: number; lateral: number } {
+    const b = this.itemDriveBox;
+    const dx = x - b.x;
+    const dz = z - b.z;
+    return {
+      along: dx * b.fx + dz * b.fz,
+      lateral: dx * -b.fz + dz * b.fx,
+    };
+  }
+
+  /** True strictly while (x, z) is physically inside the invisible Item Drive box (Start Gate -> End Gate) */
+  public isInItemBox(x: number, z: number): boolean {
+    const { along, lateral } = this.projectItemBox(x, z);
+    const b = this.itemDriveBox;
+    return along >= 0 && along <= b.length && Math.abs(lateral) <= b.halfWidth;
+  }
+
+  /**
+   * True when (x, z) is past the Item Drive End Gate in the north finish-sprint corridor
+   * (between the End Gate and past the Siegestor), never triggering from side streets or the parking lot.
+   */
+  public isPastItemBoxEnd(x: number, z: number): boolean {
+    const { along, lateral } = this.projectItemBox(x, z);
+    const b = this.itemDriveBox;
+    return along > b.length && along <= b.length + 280 && Math.abs(lateral) <= Math.max(38, b.halfWidth + 16);
+  }
+
   /** Where the run is relative to (x, z): progress along it and whether the car is on it */
   public locate(x: number, z: number): { s: number; onRun: boolean } {
     const pr = this.sampler.project(x, z);
-    const onRun = pr.dist < this.path.width / 2 + 6 && pr.s > this.startS - 25 && pr.s < this.endS + 5;
+    const onRun =
+      this.isInItemBox(x, z) ||
+      (pr.dist < Math.max(this.path.width, 15.6) / 2 + 6 && pr.s > this.startS - 25 && pr.s < this.endS + 5);
     if (onRun) return { s: pr.s, onRun };
     // driving one of the side loops still counts as being on the run
     for (const b of this.branches) {

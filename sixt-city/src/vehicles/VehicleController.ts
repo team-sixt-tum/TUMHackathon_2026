@@ -804,8 +804,10 @@ export class VehicleController {
     const r = this.chassisBody.rotation();
     this.prevPos.set(t.x, t.y, t.z);
     this.currPos.set(t.x, t.y, t.z);
+    this.interpPos.copy(this.currPos);
     this.prevQuat.set(r.x, r.y, r.z, r.w);
     this.currQuat.set(r.x, r.y, r.z, r.w);
+    this.interpQuat.copy(this.currQuat);
     this.visuals.root.position.copy(this.currPos);
     this.visuals.root.quaternion.copy(this.currQuat);
   }
