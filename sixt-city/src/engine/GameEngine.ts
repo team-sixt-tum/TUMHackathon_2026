@@ -1084,7 +1084,7 @@ export class GameEngine {
     this.rememberSafeSpot(vehicle, true);
     this.flipTimer = 0;
     this.mode = 'vehicle';
-    this.upsell?.setVehicle(vehicle.config);
+    this.upsell?.setVehicle(vehicle.config, vehicle.getPosition(this.tempFocusPos));
     setInventoryVehicle(vehicle.config.id);
     this.cameraController.onModeChanged('vehicle', vehicle);
     this.publishHudSnapshot(true);

@@ -94,16 +94,18 @@ export const Hud: React.FC<HudProps> = ({
   const equippedTrunkCount = collectedItems.filter((i) => i.equipped).length;
   const inVehicle = hud.mode === 'vehicle' && hud.activeVehicle !== null;
   const collectedUpgradesCount = hud.activeVehicle ? upsellStore.getItems(hud.activeVehicle.id).length : 0;
-  const runTotal = hud.upsell?.onRun ? hud.upsell.total : 0;
-  const runRemaining = hud.upsell?.onRun ? hud.upsell.remaining : 0;
-  const allItemsCollected = Boolean(hud.upsell?.onRun && runTotal > 0 && runRemaining === 0);
+  const runTotal = hud.upsell?.total ?? 0;
+  const runRemaining = hud.upsell?.remaining ?? 0;
+  const allItemsCollected = Boolean(hud.upsell && runTotal > 0 && runRemaining === 0);
   const currentLevel: 1 | 2 | 3 | 4 = !inVehicle
     ? 1
-    : hud.upsell?.itemDriveCompleted || allItemsCollected
+    : allItemsCollected
       ? 4
       : hud.upsell?.inItemDrive
         ? 3
-        : 2;
+        : hud.upsell?.itemDriveCompleted
+          ? 4
+          : 2;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
