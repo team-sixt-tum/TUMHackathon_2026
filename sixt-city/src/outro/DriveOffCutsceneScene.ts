@@ -3,6 +3,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { VehicleAudioState } from '../audio/GameAudio';
 import type { TireFxSource } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
+import { restingRideHeight } from '../vehicles/rideHeight';
 
 /** A drift circle around a plaza's centre island; the route ends on it, tangent to it */
 export interface DonutCircle {
@@ -83,6 +84,9 @@ export class DriveOffCutsceneScene {
   private readonly savedCarPos = new THREE.Vector3();
   private readonly savedCarQuat = new THREE.Quaternion();
   private readonly rideHeight: number;
+  private readonly getGroundHeight?: (x: number, z: number, nearY: number) => number | null;
+  /** height of the surface under the car, followed smoothly */
+  private groundY = 0;
   private readonly hiddenVehicles: VehicleController[] = [];
 
   private seated: THREE.Object3D | null = null;
@@ -144,6 +148,8 @@ export class DriveOffCutsceneScene {
     /** the route ends tangent to this circle: the car drifts donuts round it instead of stopping */
     donut?: DonutCircle | null;
     getCharacterModel: () => THREE.Object3D | null;
+    /** height of the driveable surface at a point, looked for around nearY; null: nothing there */
+    getGroundHeight?: (x: number, z: number, nearY: number) => number | null;
     setShadowFocus: (x: number, z: number) => void;
   }) {
     this.camera = opts.camera;
@@ -158,9 +164,11 @@ export class DriveOffCutsceneScene {
     this.savedCarPos.copy(this.vehicle.visuals.root.position);
     this.savedCarQuat.copy(this.vehicle.visuals.root.quaternion);
 
-    // Use the car's settled ride height (or spawn fallback) so wheels sit cleanly on asphalt
-    const rawY = this.savedCarPos.y;
-    this.rideHeight = rawY > 0.35 && rawY < 1.5 ? rawY : this.vehicle.config.spawnPosition[1];
+    // The car stands at its settled ride height above whatever surface is under it, so the tyres
+    // sit exactly on the asphalt instead of sinking in or hovering
+    this.rideHeight = restingRideHeight(this.vehicle.config);
+    this.getGroundHeight = opts.getGroundHeight;
+    this.groundY = this.getGroundHeight?.(this.savedCarPos.x, this.savedCarPos.z, this.savedCarPos.y) ?? 0;
 
     // Build fallback route ahead of the car if none provided
     if (opts.route.length >= 2) {
@@ -214,6 +222,7 @@ export class DriveOffCutsceneScene {
     }
 
     this.vehicle.visuals.root.visible = true;
+    this.vehicle.upgrades.setCockpitSkiTipsAllowed(false);
     this.camera.near = 0.08;
     this.placeVehicleAtDistance(0, 0);
     this.trySeatDriver();
@@ -265,7 +274,7 @@ export class DriveOffCutsceneScene {
     const pt = this.samplePose(safeDist);
     return {
       x: pt.x,
-      y: this.rideHeight + 0.15,
+      y: this.groundY + this.rideHeight + 0.15,
       z: pt.z,
       yaw: pt.yaw,
     };
@@ -344,7 +353,12 @@ export class DriveOffCutsceneScene {
 
   private placeVehicleAtDistance(s: number, pitchRad: number): SampledRoutePoint {
     const pt = this.samplePose(s);
-    this.carPos.set(pt.x, this.rideHeight, pt.z);
+    const ground = this.getGroundHeight?.(pt.x, pt.z, this.groundY);
+    if (ground !== null && ground !== undefined) {
+      // ease over small steps (kerb edges, paving) so the body does not jolt
+      this.groundY = Math.abs(ground - this.groundY) > 0.5 ? ground : this.groundY + (ground - this.groundY) * 0.35;
+    }
+    this.carPos.set(pt.x, this.groundY + this.rideHeight, pt.z);
 
     // Drifting: the nose points into the circle, the tail hangs out, the body leans outward and
     // the front wheels stay on opposite lock, pointing where the car is actually going
@@ -853,6 +867,7 @@ export class DriveOffCutsceneScene {
   }
 
   public dispose(restoreCarTransform = false): void {
+    this.vehicle.upgrades.setCockpitSkiTipsAllowed(true);
     if (this.seated) {
       this.seated.traverse((o) => {
         if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();

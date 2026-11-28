@@ -92,12 +92,12 @@ async function sendRpcToUrl<T>(
   }
 
   if (data.error) {
-    throw new Error(data.error.message || `SIXT MCP JSON-RPC error (${data.error.code ?? 'unknown'})`);
+    throw new Error(data.error.message || 'SIXT booking service error');
   }
 
   const result = data.result;
   if (!result) {
-    throw new Error(`SIXT MCP returned empty result for ${toolName}`);
+    throw new Error('SIXT booking service returned an empty response');
   }
 
   if (result.isError) {
@@ -114,7 +114,7 @@ async function sendRpcToUrl<T>(
     return JSON.parse(text) as T;
   }
 
-  throw new Error(`SIXT MCP returned no parseable payload for ${toolName}`);
+  throw new Error('SIXT booking service returned an unexpected response');
 }
 
 function endpointForTransport(transport: McpTransportSource): string {
@@ -176,88 +176,10 @@ function normalizeText(value: string): string {
     .trim();
 }
 
-interface MatchRule {
-  patterns: string[];
-  exclude?: string[];
-  preferredGroupTypes?: string[];
+/** A fixed model ("BMW M5") beats a class offer ("BMW X7 M60 or similar") of the same title */
+function isGuaranteedModel(offer: McpRawOffer): boolean {
+  return !normalizeText(offer.subtitle ?? '').includes('or similar');
 }
-
-/**
- * Maps every GLB vehicle in VEHICLE_REGISTRY (plus optional extra GLBs in models/)
- * to its corresponding live Sixt Munich MCP offer title.
- */
-const VEHICLE_MATCH_RULES: Record<string, MatchRule[]> = {
-  'bmw-m8-convertible': [
-    { patterns: ['bmw m8 convertible', 'bmw 8 series convertible'], preferredGroupTypes: ['CONVERTIBLE'] },
-    { patterns: ['bmw 8 series'], preferredGroupTypes: ['CONVERTIBLE'] },
-  ],
-  'bmw-m4-competition': [
-    { patterns: ['bmw m4 competition', 'bmw m4 coupe', 'bmw m4 '], exclude: ['m440'] },
-    { patterns: ['bmw 4 series coupe'], exclude: ['gran'] },
-    { patterns: ['bmw m440'], preferredGroupTypes: ['PREMIUM_COUPE'] },
-    { patterns: ['bmw 4 series'], preferredGroupTypes: ['PREMIUM_COUPE'] },
-  ],
-  'bmw-x7-m60i': [
-    { patterns: ['bmw x7 m60'], preferredGroupTypes: ['SUV'] },
-    { patterns: ['bmw x7'], preferredGroupTypes: ['SUV'] },
-  ],
-  'bmw-m850i-gran-coupe': [
-    { patterns: ['bmw m850', 'bmw 8 series gran coupe'], preferredGroupTypes: ['PREMIUM_COUPE'] },
-    { patterns: ['bmw 8 series coupe'], preferredGroupTypes: ['PREMIUM_COUPE'] },
-  ],
-  'bmw-m2-g87-coupe': [
-    { patterns: ['bmw m2'], preferredGroupTypes: ['PREMIUM_COUPE'] },
-    { patterns: ['bmw 2 series coupe'], exclude: ['convertible', 'active tourer'] },
-  ],
-  'abarth-500': [
-    { patterns: ['abarth 500', 'fiat 500'] },
-    { patterns: ['fiat', 'mini cooper', 'mini ', 'seat ibiza', 'vw polo', 'opel corsa', 'peugeot 208'], exclude: ['countryman'] },
-  ],
-  'audi-rs6-avant': [
-    { patterns: ['audi rs6', 'audi rs 6'] },
-    { patterns: ['audi a6 avant'], exclude: ['e-tron'] },
-    { patterns: ['audi a6 avant', 'audi a5 avant', 'audi a4 avant'] },
-  ],
-  'bmw-m3-touring': [
-    { patterns: ['bmw m3 touring'] },
-    { patterns: ['bmw 3 series touring'], preferredGroupTypes: ['STATION_WAGON'] },
-    { patterns: ['bmw 520 touring', 'bmw 5 series touring', 'bmw i5 touring'], preferredGroupTypes: ['STATION_WAGON'] },
-  ],
-  'bmw-m5-g90-2025': [
-    { patterns: ['bmw m5'], exclude: ['m50'] },
-    { patterns: ['bmw 520', 'bmw 5 series', 'bmw 7 series'], exclude: ['touring'] },
-  ],
-  'vw-golf-r-2025': [
-    { patterns: ['vw golf r'] },
-    { patterns: ['vw golf'], exclude: ['estate', 'variant'] },
-    { patterns: ['vw golf', 'audi a3 sportback', 'bmw 1 series'] },
-  ],
-  'bmw-x5-2024': [
-    { patterns: ['bmw x5 xdrive'], preferredGroupTypes: ['SUV'] },
-    { patterns: ['bmw x5', 'bmw x3', 'bmw ix'], preferredGroupTypes: ['SUV'] },
-  ],
-  'vw-tiguan-2024': [
-    { patterns: ['vw tiguan'], preferredGroupTypes: ['SUV'] },
-    { patterns: ['vw tayron', 'vw t-roc', 'skoda kodiaq'], preferredGroupTypes: ['SUV'] },
-  ],
-  'bmw-m340i-g20': [
-    { patterns: ['bmw m340'] },
-    { patterns: ['bmw 3 series'], exclude: ['touring'] },
-    { patterns: ['bmw 4 series gran coupe', 'bmw 520', 'bmw 1 series'], exclude: ['touring'] },
-  ],
-  'vw-touran': [
-    { patterns: ['vw touran'], preferredGroupTypes: ['VAN'] },
-    { patterns: ['vw caddy', 'bmw 2 series active tourer', 'peugeot rifter'], preferredGroupTypes: ['VAN'] },
-  ],
-  'vw-t-cross': [
-    { patterns: ['vw t-cross'] },
-    { patterns: ['vw t-roc', 'vw taigo', 'audi q2'] },
-  ],
-  // Extra GLBs present in repo/models/ in case they are added to VEHICLE_REGISTRY
-  'tesla-model-y': [{ patterns: ['tesla model y'] }],
-  'mazda-mx5': [{ patterns: ['mazda mx-5', 'mazda mx5'] }],
-  'mercedes-v-class': [{ patterns: ['mercedes-benz v-class', 'mercedes v-class'] }],
-};
 
 function extractSideviewImage(offer: McpRawOffer): string | null {
   const groups = offer.vehicle_images_v2;
@@ -330,6 +252,12 @@ function chooseBestCandidate(candidates: McpRawOffer[], preferAutomatic: boolean
   })[0];
 }
 
+/**
+ * Deterministic: a fleet car gets the SIXT offer whose title is exactly its `displayName`
+ * (see config/vehicleRegistry.ts), or none. No look-alike stand-ins, so the car on the map, its
+ * name and the offer that gets booked are always the same model. A car without its offer at the
+ * chosen station and dates shows "No live SIXT offer for this car" in the booking card.
+ */
 export function matchOfferForVehicle(
   vehicle: VehicleConfig,
   allOffers: McpRawOffer[],
@@ -342,82 +270,14 @@ export function matchOfferForVehicle(
     rentalDays: number;
   }
 ): McpVehicleOffer | null {
-  if (allOffers.length === 0) return null;
+  const wanted = normalizeText(vehicle.displayName);
+  const exact = allOffers.filter((offer) => normalizeText(offer.title) === wanted);
+  if (exact.length === 0) return null;
 
+  const guaranteed = exact.filter(isGuaranteedModel);
+  const pool = guaranteed.length > 0 ? guaranteed : exact;
   const preferAutomatic = !vehicle.specs.transmission.toLowerCase().includes('manual');
-  const rules = VEHICLE_MATCH_RULES[vehicle.id] ?? [];
-
-  for (const rule of rules) {
-    const matched = allOffers.filter((offer) => {
-      const normTitle = normalizeText(offer.title);
-      const normSub = normalizeText(`${offer.title} ${offer.subtitle ?? ''}`);
-      const hitsPattern = rule.patterns.some((p) => {
-        const np = normalizeText(p);
-        return normTitle.includes(np) || normSub.includes(np);
-      });
-      if (!hitsPattern) return false;
-      if (rule.exclude?.some((ex) => normSub.includes(normalizeText(ex)))) {
-        return false;
-      }
-      if (rule.preferredGroupTypes && rule.preferredGroupTypes.length > 0) {
-        // Keep group type preference as filter only if at least one matches
-        return true;
-      }
-      return true;
-    });
-
-    if (matched.length > 0) {
-      const groupFiltered =
-        rule.preferredGroupTypes && rule.preferredGroupTypes.length > 0
-          ? matched.filter((o) => rule.preferredGroupTypes!.includes(o.group_type))
-          : matched;
-      const pool = groupFiltered.length > 0 ? groupFiltered : matched;
-      const best = chooseBestCandidate(pool, preferAutomatic);
-      return toMcpVehicleOffer(best, meta, true, pool.length);
-    }
-  }
-
-  // Generic token-overlap fallback for any vehicle without an explicit rule
-  const tokens = normalizeText(`${vehicle.brand} ${vehicle.displayName}`)
-    .split(' ')
-    .filter((t) => t.length >= 2 && !/^\d{4}$/.test(t));
-
-  let bestGeneric: McpRawOffer | null = null;
-  let bestScore = 0;
-
-  for (const offer of allOffers) {
-    const offerText = normalizeText(`${offer.title} ${offer.subtitle ?? ''}`);
-    let score = 0;
-    for (const token of tokens) {
-      if (offerText.includes(token)) score += token.length;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestGeneric = offer;
-    }
-  }
-
-  if (bestGeneric && bestScore >= 4) {
-    return toMcpVehicleOffer(bestGeneric, meta, false, 1);
-  }
-
-  // Final same-category fallback so no fleet car is left without a live Munich offer
-  // even when a specific model is temporarily sold out on a live date
-  const categoryToGroups: Record<string, string[]> = {
-    Sports: ['CONVERTIBLE', 'PREMIUM_COUPE'],
-    Coupe: ['PREMIUM_COUPE', 'CONVERTIBLE'],
-    'Luxury SUV': ['SUV'],
-    SUV: ['SUV'],
-    Wagon: ['STATION_WAGON'],
-    Sedan: ['SEDAN'],
-    Van: ['VAN'],
-    Compact: ['SEDAN', 'HATCHBACK', 'SUV'],
-  };
-  const desiredGroups = categoryToGroups[vehicle.category] ?? [];
-  const sameCategoryPool = allOffers.filter((o) => desiredGroups.includes(o.group_type));
-  const fallbackPool = sameCategoryPool.length > 0 ? sameCategoryPool : allOffers;
-  const fallbackBest = chooseBestCandidate(fallbackPool, preferAutomatic);
-  return toMcpVehicleOffer(fallbackBest, meta, false, fallbackPool.length);
+  return toMcpVehicleOffer(chooseBestCandidate(pool, preferAutomatic), meta, true, pool.length);
 }
 
 export function formatMcpPrice(amount: number, currency = 'EUR'): string {
@@ -873,7 +733,7 @@ class SixtMcpFleetStore {
       console.warn('[SixtMcpFleetStore] Failed to fetch live offers:', err);
       this.emit({
         status: 'error',
-        error: err instanceof Error ? err.message : 'Failed to connect to SIXT MCP',
+        error: err instanceof Error ? err.message : 'Could not connect to SIXT booking service',
       });
     }
   }

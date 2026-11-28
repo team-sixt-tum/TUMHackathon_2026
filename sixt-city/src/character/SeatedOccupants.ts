@@ -83,6 +83,8 @@ class SeatedOccupantLibrary {
   private readonly templates: Partial<Record<SeatRole, THREE.Object3D>> = {};
   private readonly listeners = new Set<() => void>();
   private passengerLoad: Promise<void> | null = null;
+  /** the additional-driver model could not be loaded: cars fall back to the simple figure */
+  public passengerFailed = false;
   /** goes up whenever a template arrives, so cars can swap their placeholder figures */
   public version = 0;
 
@@ -102,6 +104,11 @@ class SeatedOccupantLibrary {
     this.publish('driver', model);
   }
 
+  /** Starts loading the additional driver early so she is there the moment the add-on is booked */
+  public preloadPassenger(): void {
+    void this.loadPassenger();
+  }
+
   private loadPassenger(): Promise<void> {
     this.passengerLoad ??= loadSharedGltf(PASSENGER_MODEL)
       .then((gltf) => {
@@ -115,6 +122,9 @@ class SeatedOccupantLibrary {
       })
       .catch((err) => {
         console.warn('[SeatedOccupants] additional driver model missing, keeping the placeholder:', err);
+        this.passengerFailed = true;
+        this.version++;
+        for (const fn of this.listeners) fn();
       });
     return this.passengerLoad;
   }

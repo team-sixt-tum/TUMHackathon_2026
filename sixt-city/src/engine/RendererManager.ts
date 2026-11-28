@@ -534,6 +534,29 @@ export class RendererManager {
     }
   }
 
+  /** Compile every material in the scene once (part of the prewarm, see GameEngine.runWarmStep) */
+  public compileScene(): void {
+    if (!this.contextLost) this.renderer.compile(this.scene, this.camera);
+  }
+
+  /** One synchronous prewarm batch: draw the scene with these objects forced on screen */
+  public prewarmSlice(objects: THREE.Object3D[]): void {
+    if (this.contextLost) return;
+    const changed: Array<{ o: THREE.Object3D; culled: boolean; visible: boolean }> = [];
+    for (const root of objects) {
+      root.traverse((o) => {
+        changed.push({ o, culled: o.frustumCulled, visible: o.visible });
+        o.frustumCulled = false;
+        o.visible = true;
+      });
+    }
+    this.renderer.render(this.scene, this.camera);
+    for (const c of changed) {
+      c.o.frustumCulled = c.culled;
+      c.o.visible = c.visible;
+    }
+  }
+
   public getQuality(): GraphicsQuality {
     return this.quality;
   }

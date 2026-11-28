@@ -10,8 +10,15 @@ import {
   PhysicsWorld,
 } from '../engine/PhysicsWorld';
 import { makeRng } from '../police/policeConfig';
-import { Obstacle, PatrolDriver } from '../police/PatrolDriver';
-import { Lane, TrafficNetwork } from '../police/TrafficNetwork';
+import { Obstacle, PatrolDriver, WHEELBASE } from '../police/PatrolDriver';
+import { Lane, sampleLaneAtDistance, TrafficNetwork } from '../police/TrafficNetwork';
+import {
+  AiCollisionAgent,
+  OBB_LENGTH_PAD,
+  OBB_WIDTH_PAD,
+} from './vehicleCollision';
+import { applySeatedDriverPose } from '../npcs/carNpcBehavior';
+import { NpcAvatar, NpcFactory } from '../npcs/npcFactory';
 import { NearbyVehicleInfo, VehicleConfig } from '../types/game';
 import { ParkedCarBatch, ParkedCarBuilder } from '../vehicles/ParkedCarBatch';
 import { BuiltVehicleVisuals } from '../vehicles/ProceduralVehicleBuilder';
@@ -20,6 +27,9 @@ import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, SpawnPose } from '../world/GameMap';
 import {
+  isCarNpcsEnabledSync,
+  TRAFFIC_DRIVER_ANIM_DISTANCE,
+  TRAFFIC_DRIVER_VISIBLE_DISTANCE,
   TRAFFIC_EDGE_MARGIN,
   TRAFFIC_MODEL_IDS,
   TRAFFIC_RECYCLE_DISTANCE,
@@ -48,6 +58,7 @@ export interface PlayerHeading {
 }
 
 export interface TrafficCar {
+  id: number;
   config: VehicleConfig;
   driver: PatrolDriver;
   visuals: BuiltVehicleVisuals;
@@ -71,7 +82,24 @@ export interface TrafficCar {
   bakeTried: boolean;
   batch: ParkedCarBatch | null;
   baking: ParkedCarBuilder | null;
+  /** Seated Bavarian Trachten NPC driver inside this car (null when VITE_CAR_NPCS=false) */
+  driverNpc: NpcAvatar | null;
+  /** Seat-space anchor mounted on visuals.chassisMesh at cockpitEyeOffset */
+  driverAnchor: THREE.Group | null;
+  driverAnimAccum: number;
+  driverPhase: number;
+  collisionDirty: boolean;
 }
+
+export interface ClaimedTrafficVehicle {
+  controller: VehicleController;
+  driverNpc: NpcAvatar | null;
+}
+
+/** Head joint sits this far below eye level inside traffic car cabins (keeps hair safely below roof) */
+const DRIVER_HEAD_BELOW_EYE = 0.125;
+/** Slight scale factor while seated inside compact car cabins; restored to 1.0 when pulled out */
+export const TRAFFIC_DRIVER_SEATED_SCALE = 0.94;
 
 /**
  * Lightweight continuous civilian / oncoming traffic for Munich:
@@ -96,6 +124,7 @@ export class TrafficSystem {
   private recycleSeq = 0;
   private recycleCooldown = 0;
   private physicsTick = 0;
+  private carNpcsEnabled = true;
 
   // Reusable zero-GC buffers
   private readonly obstacles: Obstacle[] = [];
@@ -132,12 +161,25 @@ export class TrafficSystem {
   }
 
   /** Summary for diagnostics (`__SIXT_CITY__.getTrafficInfo()`) */
-  public getInfo(): { cars: number; visible: number; baked: number; recycles: number; lanes: number } {
+  public getInfo(): {
+    cars: number;
+    visible: number;
+    baked: number;
+    recycles: number;
+    lanes: number;
+    carNpcsEnabled: boolean;
+    driversSeated: number;
+    driversVisible: number;
+  } {
     let visible = 0;
     let baked = 0;
+    let driversSeated = 0;
+    let driversVisible = 0;
     for (const c of this.cars) {
       if (c.visible) visible++;
       if (c.batch) baked++;
+      if (c.driverNpc) driversSeated++;
+      if (c.driverAnchor?.visible) driversVisible++;
     }
     return {
       cars: this.cars.length,
@@ -145,19 +187,32 @@ export class TrafficSystem {
       baked,
       recycles: this.recycleSeq,
       lanes: this.net?.lanes.length ?? 0,
+      carNpcsEnabled: this.carNpcsEnabled,
+      driversSeated,
+      driversVisible,
     };
   }
 
   /** Live positions, model IDs and speeds of all traffic cars */
-  public getCars(): Array<{ id: string; x: number; z: number; kmh: number; visible: boolean }> {
+  public getCars(): Array<{
+    id: string;
+    x: number;
+    z: number;
+    yaw: number;
+    kmh: number;
+    visible: boolean;
+    driverOutfit: string | null;
+  }> {
     return this.cars.map((c) => {
       const pose = c.driver.getPose();
       return {
         id: c.config.id,
         x: Math.round(pose.x),
         z: Math.round(pose.z),
+        yaw: +pose.yaw.toFixed(2),
         kmh: Math.round(pose.speed * 3.6),
         visible: c.visible,
+        driverOutfit: c.driverNpc?.outfitId ?? null,
       };
     });
   }
@@ -197,9 +252,29 @@ export class TrafficSystem {
   /**
    * Hands a traffic car over to full Rapier VehicleController physics so the player can drive it
    * with the exact same handling, cockpit, steering wheel, audio, damage, and booking support
-   * as the corresponding showroom model.
+   * as the corresponding showroom model. Detaches any seated Trachten NPC cleanly into world space
+   * BEFORE VehicleController builds its cabin collider.
    */
-  public claimVehicle(car: TrafficCar): VehicleController {
+  public claimVehicleWithDriver(car: TrafficCar): ClaimedTrafficVehicle {
+    // 0. Ensure visuals sit at exact current world pose before detaching the seated NPC
+    this.placeVisuals(car, 1);
+    car.visuals.root.updateMatrixWorld(true);
+
+    let driverNpc: NpcAvatar | null = null;
+    if (car.driverNpc) {
+      driverNpc = car.driverNpc;
+      car.driverNpc = null;
+      // Reparent NPC into scene while preserving its exact world position/rotation/scale
+      driverNpc.root.visible = true;
+      NpcFactory.setLod(driverNpc, 0);
+      for (const acc of driverNpc.accessories) acc.visible = true;
+      this.scene.attach(driverNpc.root);
+    }
+    if (car.driverAnchor) {
+      car.driverAnchor.removeFromParent();
+      car.driverAnchor = null;
+    }
+
     // 1. Restore live deformable exterior meshes and full cabin interior + steering wheel
     car.baking?.abort();
     car.baking = null;
@@ -221,15 +296,23 @@ export class TrafficSystem {
     const idx = this.cars.indexOf(car);
     if (idx >= 0) this.cars.splice(idx, 1);
 
-    // 3. Spawn a full drivable VehicleController at the car's exact current pose
+    // 3. Spawn a full drivable VehicleController at the car's exact current pose (zero jump)
     const placed: VehicleConfig = {
       ...car.config,
       isTraffic: true,
-      spawnPosition: [car.curr.x, car.config.spawnPosition[1], car.curr.z],
+      spawnPosition: [car.curr.x, car.rootY + 0.02, car.curr.z],
       spawnYaw: car.curr.yaw,
     };
     const controller = new VehicleController(placed, car.visuals, this.physics);
     this.vehicles.addVehicle(controller);
+    return { controller, driverNpc };
+  }
+
+  public claimVehicle(car: TrafficCar): VehicleController {
+    const { controller, driverNpc } = this.claimVehicleWithDriver(car);
+    if (driverNpc) {
+      driverNpc.root.removeFromParent();
+    }
     return controller;
   }
 
@@ -237,19 +320,98 @@ export class TrafficSystem {
   public getVehicleObstacles(): Obstacle[] {
     const out = this.vehicleObstaclesOut;
     const n = this.cars.length;
-    while (out.length < n) out.push({ x: 0, z: 0, r: 2.3, hw: 0.95, fx: 0, fz: 1 });
+    while (out.length < n) {
+      out.push({ id: 0, x: 0, z: 0, r: 2.3, hw: 0.95, fx: 0, fz: 1, speed: 0, isVehicle: true });
+    }
     out.length = n;
     for (let i = 0; i < n; i++) {
       const c = this.cars[i];
       const o = out[i];
+      o.id = c.id;
       o.x = c.curr.x;
       o.z = c.curr.z;
       o.r = c.halfLength;
       o.hw = c.halfWidth;
       o.fx = Math.sin(c.curr.yaw);
       o.fz = Math.cos(c.curr.yaw);
+      o.speed = c.driver.getSpeed();
+      o.isVehicle = true;
     }
     return out;
+  }
+
+  /** Appends all active traffic cars into the shared AI OBB collision solver list */
+  public collectCollisionAgents(out: AiCollisionAgent[]): void {
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      c.collisionDirty = false;
+      const fx = Math.sin(c.curr.yaw);
+      const fz = Math.cos(c.curr.yaw);
+      const vel = c.driver.getWorldVelocityXZ();
+      const speed = c.driver.getSpeed();
+      const agent: AiCollisionAgent = {
+        id: c.id,
+        x: c.curr.x,
+        z: c.curr.z,
+        yaw: c.curr.yaw,
+        fx,
+        fz,
+        hl: c.halfLength + OBB_LENGTH_PAD,
+        hw: c.halfWidth + OBB_WIDTH_PAD,
+        holdForPlayer: c.driver.isHeldForPlayer(),
+        stationary: speed < 0.35,
+        speed,
+        vx: vel.vx,
+        vz: vel.vz,
+        dirty: false,
+        applySeparation(sx: number, sz: number, allowForwardS: boolean) {
+          c.driver.applySeparation(sx, sz, allowForwardS);
+          const p = c.driver.getPose();
+          agent.x = p.x;
+          agent.z = p.z;
+          c.collisionDirty = true;
+        },
+        applyImpact(
+          dvx: number,
+          dvz: number,
+          closingSpeed: number,
+          hitFromFront: boolean,
+          pitchJolt: number,
+          rollJolt: number
+        ) {
+          c.driver.applyImpact(dvx, dvz, closingSpeed, hitFromFront);
+          const vNow = c.driver.getWorldVelocityXZ();
+          agent.speed = c.driver.getSpeed();
+          agent.vx = vNow.vx;
+          agent.vz = vNow.vz;
+          c.pitch = THREE.MathUtils.clamp(c.pitch + pitchJolt, -0.075, 0.075);
+          c.roll = THREE.MathUtils.clamp(c.roll + rollJolt, -0.07, 0.07);
+          c.collisionDirty = true;
+        },
+      };
+      out.push(agent);
+    }
+  }
+
+  /** Syncs any traffic car pushed by the OBB collision solver back into curr & Rapier */
+  public syncAfterCollision(): void {
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (!c.collisionDirty) continue;
+      c.collisionDirty = false;
+      const pose = c.driver.getPose();
+      c.curr.x = pose.x;
+      c.curr.z = pose.z;
+      c.curr.yaw = pose.yaw;
+      if (!c.visible) {
+        c.prev.x = pose.x;
+        c.prev.z = pose.z;
+        c.prev.yaw = pose.yaw;
+      }
+      const half = pose.yaw * 0.5;
+      c.body.setNextKinematicTranslation({ x: pose.x, y: c.rootY, z: pose.z });
+      c.body.setNextKinematicRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
+    }
   }
 
   /** Live traffic car positions for pedestrian NPC collision avoidance (reuses buffer) */
@@ -271,8 +433,11 @@ export class TrafficSystem {
   public async init(
     map: GameMap,
     playerSpawn: SpawnPose,
-    sharedNetwork?: TrafficNetwork | null
+    sharedNetwork?: TrafficNetwork | null,
+    sharedNpcFactory?: NpcFactory | null,
+    carNpcsEnabled = isCarNpcsEnabledSync()
   ): Promise<void> {
+    this.carNpcsEnabled = carNpcsEnabled;
     const { count, seed } = trafficSettings();
     if (count <= 0) return;
 
@@ -282,6 +447,18 @@ export class TrafficSystem {
       sharedNetwork ??
       (map.getTrafficRoads ? new TrafficNetwork(map.getTrafficRoads(TRAFFIC_EDGE_MARGIN)) : null);
     if (!this.net || this.net.lanes.length === 0) return;
+
+    // Reuse already-loaded NpcFactory from NpcSystem (zero extra GLB loads); fallback if ?npcs=0
+    let npcFactory: NpcFactory | null = null;
+    if (this.carNpcsEnabled) {
+      if (sharedNpcFactory?.ready) {
+        npcFactory = sharedNpcFactory;
+      } else {
+        const localFactory = new NpcFactory();
+        await localFactory.load();
+        if (localFactory.ready) npcFactory = localFactory;
+      }
+    }
 
     const good = this.net.lanes.filter((l) => l.length >= 30 && l.roadClass >= 1);
     this.eligibleLanes = good.length > 0 ? good : this.net.lanes;
@@ -307,7 +484,7 @@ export class TrafficSystem {
         continue;
       }
 
-      // Traffic cars are never entered: permanently hide high-poly interiors & steering wheel
+      // Keep high-poly cabin interiors hidden while AI drives for high FPS (restored on claimVehicle)
       for (const part of visuals.interiorParts ?? []) {
         part.visible = false;
       }
@@ -327,19 +504,38 @@ export class TrafficSystem {
 
       this.scene.add(visuals.root);
 
+      // Seat a Bavarian Trachten NPC driver inside the car when VITE_CAR_NPCS is enabled
+      let driverNpc: NpcAvatar | null = null;
+      let driverAnchor: THREE.Group | null = null;
+      if (this.carNpcsEnabled && npcFactory?.ready) {
+        const avatar = npcFactory.createTrachten(idx, this.rng);
+        if (avatar) {
+          const seated = this.mountSeatedDriver(avatar, cfg, visuals);
+          driverNpc = avatar;
+          driverAnchor = seated;
+        }
+      }
+
       const speedScale = minScale + (maxScale - minScale) * this.rng();
-      // Staggered wait thresholds (2.0..4.2 s) guarantee mutual junction yields always break cleanly
-      const bypassWaitSeconds = 2.0 + (idx % 5) * 0.55;
+      // Patient staggered overtake timers (3.6..6.4 s) — only used when passing corridor is verified clear
+      const bypassWaitSeconds = 3.6 + (idx % 5) * 0.7;
+      const carId = 1000 + idx;
+      const halfLength = cfg.chassisDimensions[2] * 0.5;
+      const halfWidth = cfg.chassisDimensions[0] * 0.5;
       const driver = new PatrolDriver(
         this.net,
         makeRng(seed * 9973 + idx * 31 + 1),
         s.lane,
         s.fraction,
         {
+          id: carId,
+          halfLength,
+          halfWidth,
           speedScale,
           startMoving: true,
           preferMainRoads: true,
           bypassWaitSeconds,
+          staticObstacles: this.physics.obstacleGrid,
         }
       );
       const pose = driver.getPose();
@@ -354,15 +550,19 @@ export class TrafficSystem {
       const dist = Math.hypot(pose.x - playerSpawn.x, pose.z - playerSpawn.z);
       const visible = dist < TRAFFIC_VISIBLE_DISTANCE;
       visuals.root.visible = visible;
+      if (driverAnchor) {
+        driverAnchor.visible = visible && dist < TRAFFIC_DRIVER_VISIBLE_DISTANCE;
+      }
 
       const car: TrafficCar = {
+        id: carId,
         config: cfg,
         driver,
         visuals,
         body,
         rootY,
-        halfLength: cfg.chassisDimensions[2] * 0.5,
-        halfWidth: cfg.chassisDimensions[0] * 0.5,
+        halfLength,
+        halfWidth,
         speedScale,
         bypassWaitSeconds,
         prev: { x: pose.x, z: pose.z, yaw: pose.yaw },
@@ -379,11 +579,64 @@ export class TrafficSystem {
         bakeTried: false,
         batch: null,
         baking: null,
+        driverNpc,
+        driverAnchor,
+        driverAnimAccum: this.rng() * 0.05,
+        driverPhase: this.rng() * Math.PI * 2,
+        collisionDirty: false,
       };
 
       this.cars.push(car);
       this.placeVisuals(car, 1);
     }
+  }
+
+  /**
+   * Seats a Trachten NpcAvatar inside the car's driver seat, aligned cleanly to `config.cockpitEyeOffset`
+   * so every model's eyes sit behind the windshield and hair never clips the roof.
+   */
+  private mountSeatedDriver(
+    avatar: NpcAvatar,
+    cfg: VehicleConfig,
+    visuals: BuiltVehicleVisuals
+  ): THREE.Group {
+    const anchor = new THREE.Group();
+    anchor.name = 'TrafficDriverSeat';
+    const [ex, ey, ez] = cfg.cockpitEyeOffset;
+    anchor.position.set(ex, ey, ez);
+
+    NpcFactory.setLod(avatar, 0);
+    avatar.proxyGroup.visible = false;
+    avatar.detailGroup.visible = true;
+    for (const m of avatar.detailMeshes) {
+      m.castShadow = false;
+      m.receiveShadow = false;
+    }
+    for (const acc of avatar.accessories) acc.visible = false;
+
+    avatar.root.position.set(0, 0, 0);
+    avatar.root.rotation.set(0, 0, 0);
+    avatar.root.scale.setScalar(TRAFFIC_DRIVER_SEATED_SCALE);
+    anchor.add(avatar.root);
+    visuals.chassisMesh.add(anchor);
+
+    // Put in seated driving pose and align the Head bone precisely to the seat's eye point
+    NpcFactory.setGait(avatar, 0);
+    avatar.mixer.update(0);
+    applySeatedDriverPose(avatar, 0, 0, 0, 1);
+    anchor.updateMatrixWorld(true);
+
+    const head = avatar.bones.get('Head');
+    if (head) {
+      const headWorld = head.getWorldPosition(new THREE.Vector3());
+      const headLocal = anchor.worldToLocal(headWorld);
+      avatar.root.position.set(-headLocal.x, -headLocal.y - DRIVER_HEAD_BELOW_EYE, -headLocal.z - 0.05);
+    } else {
+      avatar.root.position.set(0, -1.45, -0.06);
+    }
+    avatar.root.updateMatrixWorld(true);
+
+    return anchor;
   }
 
   /** Spatial index of eligible lanes so nearby recycling never scans the entire city */
@@ -473,14 +726,17 @@ export class TrafficSystem {
     const out: Array<{ lane: Lane; fraction: number; x: number; z: number }> = [];
     const nearTarget = Math.min(5, Math.ceil(n * 0.4));
 
+    const policeObs = this.extraVehicles();
     for (let attempt = 0; attempt < 900 && out.length < n; attempt++) {
       const wantNear = out.length < nearTarget;
       const src = wantNear && mainPool.length > 0 && attempt < 450 ? mainPool : pool;
       const lane = src[Math.floor(this.rng() * src.length)];
       const fraction = 0.25 + this.rng() * 0.45;
-      const i = Math.floor((lane.pts.length / 2) * fraction) * 2;
-      const x = lane.pts[i];
-      const z = lane.pts[i + 1];
+      // Sample by true arc-length matching PatrolDriver's spawn distance
+      const startDist = Math.max(3.6, Math.min(lane.length - 10, lane.length * fraction)) + WHEELBASE;
+      const sample = sampleLaneAtDistance(lane, Math.min(lane.length - 1, startDist));
+      const x = sample.x;
+      const z = sample.z;
 
       const distToSpawn = Math.hypot(x - spawn.x, z - spawn.z);
       if (distToSpawn < 48) continue;
@@ -490,6 +746,7 @@ export class TrafficSystem {
       const minSpread = attempt < 500 ? 45 : 26;
       if (out.some((o) => Math.hypot(o.x - x, o.z - z) < minSpread)) continue;
       if (!this.isSpotClearOfFleet(x, z, 14)) continue;
+      if (policeObs.some((p) => Math.hypot(p.x - x, p.z - z) < 24)) continue;
 
       out.push({ lane, fraction, x, z });
     }
@@ -518,6 +775,8 @@ export class TrafficSystem {
       const exclude = new Set<THREE.Object3D>([...v.wheelNodes]);
       if (v.shadowProxy) exclude.add(v.shadowProxy);
       if (v.steeringWheelNode) exclude.add(v.steeringWheelNode);
+      if (v.driverDoorPivot) exclude.add(v.driverDoorPivot);
+      if (job.driverAnchor) exclude.add(job.driverAnchor);
       job.baking = ParkedCarBatch.start(v.root, exclude, 'traffic');
     }
     const res = job.baking!.step(TRAFFIC_BAKE_BUDGET_MS);
@@ -537,34 +796,38 @@ export class TrafficSystem {
     for (const v of this.vehicles.vehicles) {
       const pos = v.getPosition(this.tmp);
       const yaw = v.getYaw();
-      const moving = v.getSpeedMs() > 1.0;
       obstacles.push({
         x: pos.x,
         z: pos.z,
         r: v.config.chassisDimensions[2] * 0.5,
         hw: v.config.chassisDimensions[0] * 0.5,
-        fx: moving ? Math.sin(yaw) : undefined,
-        fz: moving ? Math.cos(yaw) : undefined,
+        fx: Math.sin(yaw),
+        fz: Math.cos(yaw),
+        speed: Math.abs(v.getSpeedMs()),
+        isVehicle: true,
       });
     }
     const player = this.playerPos();
     if (player) {
-      obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5 });
+      obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5, isVehicle: false });
     }
     for (const ped of this.extraPedestrians()) {
-      obstacles.push({ x: ped.x, z: ped.z, r: 0.5, hw: 0.5 });
+      obstacles.push({ x: ped.x, z: ped.z, r: 0.5, hw: 0.5, isVehicle: false });
     }
     for (const veh of this.extraVehicles()) {
       obstacles.push(veh);
     }
     for (const c of this.cars) {
       obstacles.push({
+        id: c.id,
         x: c.curr.x,
         z: c.curr.z,
         r: c.halfLength,
         hw: c.halfWidth,
         fx: Math.sin(c.curr.yaw),
         fz: Math.cos(c.curr.yaw),
+        speed: c.driver.getSpeed(),
+        isVehicle: true,
       });
     }
 
@@ -573,11 +836,21 @@ export class TrafficSystem {
 
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      // Culled far-away cars step at 15 Hz (staggered across ticks) instead of 60 Hz
+      // Culled far-away cars step at 15 Hz UNLESS another vehicle is nearby (< 24 m)
       if (!c.visible) {
         c.driver.setHoldForPlayer(false);
         c.simAccum += dt;
-        if (tickMod !== c.simPhase) continue;
+        let hasCloseNeighbor = false;
+        for (let j = 0; j < this.cars.length; j++) {
+          if (i === j) continue;
+          const ox = this.cars[j].curr.x - c.curr.x;
+          const oz = this.cars[j].curr.z - c.curr.z;
+          if (ox * ox + oz * oz < 24 * 24) {
+            hasCloseNeighbor = true;
+            break;
+          }
+        }
+        if (!hasCloseNeighbor && tickMod !== c.simPhase) continue;
       } else if (playerOnFoot && player) {
         // Politely brake and hold still when the player walks right up to board the car
         const pdx = player.x - c.curr.x;
@@ -647,6 +920,33 @@ export class TrafficSystem {
         c.visuals.shadowProxy.castShadow = visible && dist < TRAFFIC_SHADOW_DISTANCE;
       }
 
+      // Distance-culled & throttled Trachten NPC driver inside the car
+      if (c.driverNpc && c.driverAnchor) {
+        const showDriver = visible && dist < TRAFFIC_DRIVER_VISIBLE_DISTANCE;
+        if (c.driverAnchor.visible !== showDriver) {
+          c.driverAnchor.visible = showDriver;
+        }
+        const closeDriver = showDriver && dist < TRAFFIC_DRIVER_ANIM_DISTANCE;
+        if (c.visuals.steeringWheelNode) {
+          c.visuals.steeringWheelNode.visible = closeDriver;
+          if (closeDriver) {
+            c.visuals.steeringWheelNode.rotation.z = -c.steer * 1.1;
+          }
+        }
+        for (const acc of c.driverNpc.accessories) acc.visible = closeDriver;
+        if (closeDriver) {
+          c.driverAnimAccum += dt;
+          if (c.driverAnimAccum >= 0.05) {
+            const stepDt = c.driverAnimAccum;
+            c.driverAnimAccum = 0;
+            c.driverPhase += stepDt * 0.9;
+            c.driverNpc.mixer.update(stepDt);
+            const lookYaw = c.steer * 0.48 + Math.sin(c.driverPhase) * 0.14;
+            applySeatedDriverPose(c.driverNpc, c.steer, lookYaw, 0, 1);
+          }
+        }
+      }
+
       // Track whether this car has left the player's view or is driving away behind them
       const invDist = dist > 1e-4 ? 1 / dist : 0;
       const dirDot = (dx * hfx + dz * hfz) * invDist; // > 0 = ahead of player, < 0 = behind
@@ -704,9 +1004,10 @@ export class TrafficSystem {
     for (let s = 0; s < samples; s++) {
       const lane = pool[Math.floor((offset + s * stride) % pool.length)];
       const fraction = 0.2 + this.rng() * 0.5;
-      const idx = Math.floor((lane.pts.length / 2) * fraction) * 2;
-      const x = lane.pts[idx];
-      const z = lane.pts[idx + 1];
+      const startDist = Math.max(car.halfLength + 1, Math.min(lane.length - 10, lane.length * fraction)) + WHEELBASE;
+      const sample = sampleLaneAtDistance(lane, Math.min(lane.length - 1, startDist));
+      const x = sample.x;
+      const z = sample.z;
 
       const rx = x - player.x;
       const rz = z - player.z;
@@ -744,13 +1045,8 @@ export class TrafficSystem {
       if (crowded) continue;
 
       // Direction of the lane at this spawn point
-      const nextIdx = Math.min(lane.pts.length - 2, idx + 2);
-      const prevIdx = Math.max(0, idx - 2);
-      const lx = lane.pts[nextIdx] - lane.pts[prevIdx];
-      const lz = lane.pts[nextIdx + 1] - lane.pts[prevIdx + 1];
-      const ll = Math.hypot(lx, lz) || 1;
-      const ldx = lx / ll;
-      const ldz = lz / ll;
+      const ldx = sample.dx;
+      const ldz = sample.dz;
 
       // Strongly favor lanes driving toward the player / their ahead corridor (true oncoming traffic!)
       const toCorridorX = focusX - x;
@@ -778,19 +1074,35 @@ export class TrafficSystem {
     if (!bestLane) return false;
 
     const seq = ++this.recycleSeq;
-    car.driver = new PatrolDriver(
+    const candidateDriver = new PatrolDriver(
       this.net,
       makeRng(this.seed * 131071 + seq * 97 + 7),
       bestLane,
       bestFrac,
       {
+        id: car.id,
+        halfLength: car.halfLength,
+        halfWidth: car.halfWidth,
         speedScale: car.speedScale,
         startMoving: true,
         preferMainRoads: true,
         bypassWaitSeconds: car.bypassWaitSeconds,
+        staticObstacles: this.physics.obstacleGrid,
       }
     );
-    const pose = car.driver.getPose();
+    const pose = candidateDriver.getPose();
+    // Final exact-pose clearance verification so recycled cars can never spawn overlapping anything
+    for (let i = 0; i < this.cars.length; i++) {
+      const other = this.cars[i];
+      if (other === car) continue;
+      if (Math.hypot(other.curr.x - pose.x, other.curr.z - pose.z) < 14) return false;
+    }
+    if (!this.isSpotClearOfFleet(pose.x, pose.z, 12)) return false;
+    for (let i = 0; i < policeObs.length; i++) {
+      if (Math.hypot(policeObs[i].x - pose.x, policeObs[i].z - pose.z) < 14) return false;
+    }
+
+    car.driver = candidateDriver;
     car.prev.x = pose.x;
     car.prev.z = pose.z;
     car.prev.yaw = pose.yaw;

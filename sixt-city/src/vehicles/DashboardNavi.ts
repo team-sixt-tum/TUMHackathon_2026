@@ -1,6 +1,8 @@
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import * as THREE from 'three';
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
+import { detectInfotainmentScreen } from './CabinSurfaceDetection';
 
 export interface DashboardNaviTarget {
   label: string;
@@ -188,7 +190,7 @@ function drawNaviCanvas(
       ? 'FOLLOW ARROW'
       : phase === 'drive'
         ? 'FOLLOW ARROW'
-        : 'SIEGESTOR';
+        : MAP_LABELS[getSelectedMapId()].finishGate.toUpperCase();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.fillRect(128, 120, 116, 20);
   ctx.font = '600 11px Oswald, "Arial Narrow", sans-serif';
@@ -352,7 +354,27 @@ function detectFactoryScreenPlacement(config: VehicleConfig, visuals: BuiltVehic
     }
   }
 
-  // 2. Universal fallback: raycast straight forward (+Z) onto the car's center dashboard screen surface
+  // 2. The flat, solid, driver-facing rectangle in the centre of the dashboard (most models use
+  //    one texture atlas for the whole interior, so the screen has no own material)
+  const flat = detectInfotainmentScreen(config, visuals.chassisMesh, invChassis, (o) => {
+    let cur: THREE.Object3D | null = o;
+    while (cur) {
+      if (cur === visuals.steeringWheelNode || cur === visuals.shadowProxy) return true;
+      cur = cur.parent;
+    }
+    return false;
+  });
+  if (flat) {
+    const normal = clampScreenNormal(flat.normal.clone());
+    return {
+      pos: flat.center.clone().addScaledVector(normal, 0.01),
+      normal,
+      width: THREE.MathUtils.clamp(flat.width + 0.02, 0.22, 0.34),
+      height: THREE.MathUtils.clamp(flat.height + 0.016, 0.125, 0.19),
+    };
+  }
+
+  // 3. Universal fallback: raycast straight forward (+Z) onto the car's center dashboard screen surface
   if (opaqueMeshes.length > 0) {
     const raycaster = new THREE.Raycaster();
     const worldOrigin = new THREE.Vector3();
@@ -424,7 +446,7 @@ function detectFactoryScreenPlacement(config: VehicleConfig, visuals: BuiltVehic
     }
   }
 
-  // 3. Procedural / minimal fallback
+  // 4. Procedural / minimal fallback
   const y = sw ? Math.min(ey - 0.11, sw[1] + 0.09) : ey - 0.12;
   const z = sw ? sw[2] + 0.09 : ez + 0.52;
   return {

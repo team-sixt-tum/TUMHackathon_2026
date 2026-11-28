@@ -379,8 +379,15 @@ export class UpsellController {
     if (ip.state === 'idle') m.push(ip.x, ip.z, KIND_INDEX.protection);
     this.markers = m;
     this.remainingCount = rem.length;
+    // same phase logic as the car's dashboard navi (getDashboardNaviTarget) so both always agree
+    const pastItemDrive = this.isAllItemsCollected() || (this.itemDriveCompleted && !this.inItemDrive);
+    if (!pastItemDrive && this.inItemDrive) {
+      const ep = this.run.itemDriveEndPlane;
+      this.route = loc.onRun && loc.s < this.run.endS ? this.run.pathBetween(loc.s, this.run.endS) : [x, z, ep.x, ep.z];
+      return;
+    }
     // Level 4 (Insurance Point) & Level 5 (Siegestor Finish Line) once past the Item Drive or all items collected
-    if (!rem.length || (this.itemDriveCompleted && !this.inItemDrive)) {
+    if (pastItemDrive || !rem.length) {
       if (!this.insurancePointCompleted) {
         if (loc.onRun && loc.s < this.run.insurancePointS) {
           this.route = this.run.pathBetween(loc.s, this.run.insurancePointS);

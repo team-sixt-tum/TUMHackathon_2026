@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { StaticObstacleGrid } from './StaticObstacleGrid';
 import * as THREE from 'three';
 
 
@@ -49,6 +50,13 @@ export class PhysicsWorld {
    * city-wide building trimesh) that the narrow phase walked on every step (~2.5 ms/step).
    */
   public staticBody!: RAPIER.RigidBody;
+  /** ground-standing small props, for the kinematic AI drivers to brake for / steer around */
+  public readonly obstacleGrid = new StaticObstacleGrid();
+
+  /** small solid props reaching down to the street (not overhead parts, walls or ground tiles) */
+  private registerObstacle(cx: number, cz: number, bottomY: number, radius: number): void {
+    if (radius <= PhysicsWorld.STREAM_MAX_EXTENT && bottomY < 1.0) this.obstacleGrid.add(cx, cz, radius);
+  }
 
   public addStaticBox(
     cx: number,
@@ -76,6 +84,7 @@ export class PhysicsWorld {
       const half = rotationY * 0.5;
       desc.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
     }
+    this.registerObstacle(cx, cz, cy - hy, Math.hypot(hx, hz));
     return this.createStatic(desc, cx, cz, Math.hypot(hx, hz));
   }
 
@@ -97,6 +106,7 @@ export class PhysicsWorld {
           COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PLAYER | COLLISION_GROUP_PROP
         )
       );
+    this.registerObstacle(cx, cz, cy - halfHeight, radius);
     return this.createStatic(desc, cx, cz, radius);
   }
 

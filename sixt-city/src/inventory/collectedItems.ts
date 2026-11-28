@@ -196,7 +196,7 @@ export function getWorldItemDefinition(chargeCode: string, fallbackName?: string
     category: 'VIP',
     badge: 'SIXT EXTRA',
     defaultFoundAt: 'SIXT Counter',
-    flavor: 'Official SIXT rental equipment linked via live MCP.',
+    flavor: 'Official SIXT rental equipment.',
     iconKey: 'sparkles',
     fallbackPriceLabel: 'Included',
     maxQuantity: 1,

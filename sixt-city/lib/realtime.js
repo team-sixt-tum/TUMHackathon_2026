@@ -1,7 +1,7 @@
 /**
  * Mints short-lived OpenAI Realtime client secrets for the two voice calls, so the browser can
  * open its WebRTC call without ever seeing the real API key.
- * Used by the serverless functions (api/intro, api/cara) and by the Vite dev / preview server.
+ * Used by the Vite dev / preview server (see vite.config.ts).
  * The key comes from the environment: OPENAI_KEY or OPENAI_API_KEY.
  */
 import fs from 'node:fs';
@@ -40,7 +40,7 @@ function readOpenAiKey() {
   return null;
 }
 
-/** Node / Vercel style handler for one caller */
+/** Node (req, res) handler for one caller */
 export function realtimeSessionHandler(kind) {
   const session = REALTIME_SESSIONS[kind];
   return async function handler(req, res) {

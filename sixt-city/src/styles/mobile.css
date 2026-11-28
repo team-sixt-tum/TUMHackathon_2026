@@ -45,19 +45,20 @@ html.mobile-mode #root,
   touch-action: none;
 }
 
+/* Above the canvas, below .hud-root (z 10): taps on HUD cards reach them, the rest looks around */
 .mob-look-surface {
   position: fixed;
   inset: 0;
   pointer-events: auto;
   touch-action: none;
-  z-index: 0;
+  z-index: 2;
 }
 
 /* ---- Right-Edge Quick Utility Rail (Exit, Cam, Fix, Drop, FM, Next, Mute) ---- */
 .mob-quick-rail {
   position: fixed;
   right: max(10px, env(safe-area-inset-right));
-  top: max(46px, calc(env(safe-area-inset-top) + 42px));
+  top: max(10px, env(safe-area-inset-top));
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -65,10 +66,10 @@ html.mobile-mode #root,
   pointer-events: auto;
 }
 
-/* In landscape (short vertical height), lay out utility rail horizontally below the toolbar */
+/* In landscape (short vertical height), lay out utility rail horizontally top-right */
 html.mobile-landscape .mob-quick-rail {
   flex-direction: row;
-  top: max(42px, calc(env(safe-area-inset-top) + 38px));
+  top: max(8px, env(safe-area-inset-top));
   gap: 6px;
 }
 
@@ -449,17 +450,7 @@ html.mobile-landscape .hud-bottom-left {
   transform: scale(0.46);
 }
 
-/* Tuck MCP status dot below minimap cleanly top-left */
-.mobile-mode .hud-top-left.fx-top-left {
-  top: max(118px, calc(env(safe-area-inset-top) + 114px));
-  left: max(10px, env(safe-area-inset-left));
-}
-
-html.mobile-landscape .hud-top-left.fx-top-left {
-  top: max(108px, calc(env(safe-area-inset-top) + 104px));
-}
-
-/* Top-Right Toolbar: compact & safe-area aligned */
+/* Top-Right (debug panel only on mobile, if toggled) */
 .mobile-mode .hud-top-right {
   top: max(10px, env(safe-area-inset-top));
   right: max(10px, env(safe-area-inset-right));
@@ -469,15 +460,12 @@ html.mobile-landscape .hud-top-right {
   top: max(8px, env(safe-area-inset-top));
 }
 
-.mobile-mode .fx-toolbar .fx-seg:last-child {
-  display: none;
-}
-
+.mobile-mode .fx-controls-btn,
 .mobile-mode .fx-keys {
   display: none !important;
 }
 
-/* Top-Center 4-Level Objective HUD: zero overlap with minimap, toolbar or utility rail */
+/* Top-Center 4-Level Objective HUD: zero overlap with minimap or utility rail */
 .mobile-mode .fx-level-hud {
   top: max(8px, env(safe-area-inset-top));
   left: 50%;
@@ -491,7 +479,7 @@ html.mobile-landscape .hud-top-right {
 }
 
 html.mobile-portrait .fx-level-hud.single {
-  top: max(46px, calc(env(safe-area-inset-top) + 42px));
+  top: max(10px, env(safe-area-inset-top));
   left: max(110px, calc(env(safe-area-inset-left) + 108px));
   right: max(62px, calc(env(safe-area-inset-right) + 60px));
   transform: none;
@@ -862,7 +850,7 @@ html.mobile-landscape .intro-subtitle {
 .mobile-mode .cara-phone {
   pointer-events: auto;
   left: max(10px, env(safe-area-inset-left));
-  top: max(144px, calc(env(safe-area-inset-top) + 136px));
+  top: max(124px, calc(env(safe-area-inset-top) + 116px));
   bottom: auto;
   width: 184px;
   padding: 20px 10px 10px;

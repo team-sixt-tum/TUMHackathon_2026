@@ -2,7 +2,7 @@ import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
-import type { TrafficRoad } from '../../police/TrafficNetwork';
+import { clipRoadLine, type TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
 import { DonutPlaza, GameMap, MinimapSource, SpawnPose, StickerWallSpot } from '../GameMap';
 import { RoadRouter } from '../RoadRouter';
@@ -23,12 +23,14 @@ import {
   triangulate,
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
-import { buildChunkedInstances } from './chunkedInstances';
+import { buildChunkedInstances, withStickerLabel } from './chunkedInstances';
 import { buildEdgeBuildings, EdgeApron, EdgePlaza } from './edgeBuildings';
 import { buildEdgePlazaProps } from './edgePlazas';
 import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
-import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munichLandmarks';
+import type { CityConfig } from './cityConfig';
+import { MUNICH_CONFIG } from './munichConfig';
 import { buildSixtPopup } from './SixtPopup';
+import { buildSixtStandPopup } from './SixtStandPopup';
 import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 import { markStaticSubtree } from '../../engine/staticSubtree';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
@@ -43,48 +45,6 @@ import {
   createPalmTrunkGeometry,
   PALM_TIP_LOCAL,
 } from './viceCityProps';
-
-/** Architectural realism fixes for prominent Munich OSM buildings (missing heights, wrong roof colors/shapes) */
-interface BuildingOverride {
-  c?: string;
-  rc?: string;
-  rs?: string;
-  rh?: number;
-  h?: number;
-}
-const MUNICH_BUILDING_OVERRIDES: Record<number, BuildingOverride> = {
-  // Frauenkirche twin onion domes ("Welsche Hauben") in verdigris copper
-  222512591: { c: '#a85d44', rc: '#568e7a', rs: 'onion', rh: 15 },
-  222512592: { c: '#a85d44', rc: '#568e7a', rs: 'onion', rh: 15 },
-  // St. Ludwig flanking symmetrical pavilions (Pfarrhaus south & north pavilion) matching bright Kelheim limestone
-  34103818: { c: '#eee9dc', rc: '#a44b34', rs: 'hipped' },
-  34103841: { c: '#eee9dc', rc: '#a44b34', rs: 'hipped' },
-  // Bayerische Staatsbibliothek: iconic two-tone (buff stone base + terracotta brick upper) & real 24 m height
-  366884: { c: '#9b5642', rc: '#8c4332', h: 24 },
-  // LMU Hauptgebäude & Georgianum (exact 3-story ~20.5m horizontal Gärtner Rundbogenstil + bright terracotta roofs)
-  17973243: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
-  17973432: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
-  17973028: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
-  17974115: { c: '#ede6d6', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
-  17970872: { c: '#ebe4d4', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
-  17970443: { c: '#ebe4d4', rc: '#a9472f', rs: 'hipped', h: 20.5, rh: 4.0 },
-  // LMU Lichthof glass dome lowered to sit cleanly on the 3-story main building
-  1539847836: { c: '#e8e2d4', rc: '#6a8794', rs: 'dome', h: 22.5, rh: 4.5 },
-  // Hofgartenarkaden & Residenz Odeonsplatz wings
-  286825221: { c: '#e7d7b6', rc: '#9c4b36' },
-  497660428: { c: '#dfd0ab', rc: '#9a4a36' },
-  497660430: { c: '#dfd0ab', rc: '#9a4a36' },
-  497660431: { c: '#dfd0ab', rc: '#9a4a36' },
-  497660432: { c: '#dfd0ab', rc: '#5b937e' },
-  497660433: { c: '#dfd0ab', rc: '#9a4a36' },
-  497660442: { c: '#dfd0ab', rc: '#9a4a36' },
-  497665587: { c: '#dfd0ab', rc: '#9a4a36' },
-  // Kriegerdenkmal im Hofgarten (sunken limestone crypt, not an 18.4 m tower!)
-  918347239: { c: '#d8d0c0', rs: 'flat', h: 2.6 },
-};
-
-/** LMU Hauptgebäude & symmetrical Georgianum wings (get the dedicated 3-story LMU Bifora facade shader) */
-const LMU_COMPLEX_IDS = new Set<number>([17973243, 17973432, 17973028, 17974115, 17970872, 17970443]);
 
 interface RoadHit {
   road: MunichRoad;
@@ -108,24 +68,8 @@ const ROOFS = ['#9e5242', '#924b3e', '#84463b', '#a85a46', '#726570', '#69666e',
 const ROOF_FLAT = new THREE.Color('#6c6b74');
 const COPPER = new THREE.Color('#3ab8a8');
 
-/**
- * Playable area: Ludwigstraße from the Siegestor and the university (Geschwister-Scholl-Platz)
- * down to Odeonsplatz and the Altstadt (Stachus, Frauenkirche, Marienplatz, Isartor), with the
- * SIXT station on Ludwigstraße. Everything beyond is a non-collidable backdrop fading into haze.
- */
-const PLAY: Box = { minX: -1235, maxX: 375, minZ: -1330, maxZ: 560 };
-const BACKDROP = 340;
-
 /** Wall height of the building collision mesh (cars and people never get higher) */
 const COLLISION_WALL_HEIGHT = 10;
-
-/** Where the SIXT pop-up station and the fleet stand (Odeonsplatz, right between Bazargebäude & Reiterstandbild König Ludwig I.) */
-const SIXT_STREET = 'Odeonsplatz';
-const ITEM_DRIVE_STREET = 'Ludwigstraße';
-const SIXT_NEAR = { x: -202, z: -286 };
-/** Fixed Item Drive along Ludwigstraße: Start Gate at Rheinbergerstraße -> End Gate right between the two LMU fountains */
-const ITEM_DRIVE_START = { x: -116.4, z: -558.6 };
-const ITEM_DRIVE_END = { x: 42.3, z: -1067.2, width: 14.2, dx: 0.3, dz: -0.954 };
 
 /**
  * Inner-city Munich (Altstadt, Maxvorstadt, Lehel, Isarvorstadt; ~2.6 x 2.8 km) built from
@@ -134,7 +78,7 @@ const ITEM_DRIVE_END = { x: 42.3, z: -1067.2, width: 14.2, dx: 0.3, dz: -0.954 }
  * Map data © OpenStreetMap contributors (ODbL).
  */
 export class MunichMap implements GameMap {
-  public readonly id = 'munich' as const;
+  public readonly id: CityConfig['id'];
   public readonly group = new THREE.Group();
   public readonly followShadows = true;
   public readonly atmosphere = 'daylight' as const;
@@ -149,6 +93,7 @@ export class MunichMap implements GameMap {
   private readonly buildings: RepairedBuilding[];
   private readonly edgeAprons: EdgeApron[];
   private readonly edgePlazas: EdgePlaza[];
+  private siegestorRondell: { x: number; z: number; radius: number } | null = null;
   private readonly edgeBuildingBoxes: Box[];
   private readonly physics: PhysicsWorld;
   private readonly view: Box;
@@ -177,14 +122,15 @@ export class MunichMap implements GameMap {
   private updateSixtPopup: ((elapsedTime: number) => void) | null = null;
   private driveOffRoute: Array<{ x: number; z: number }> = [];
   private updateLandmarks: ((elapsedTime: number) => void) | null = null;
+  private landmarksOnCamera: ((cameraPosition: THREE.Vector3) => void) | null = null;
   private landmarkKeepClear: Array<{ x: number; z: number; r: number }> = [];
   /** upgrade run polyline across the Siegestor square (kept free of lamps / benches) */
   private upsellCorridor: number[] = [];
 
   /** Starts downloading munich.json immediately (can be called before Rapier WASM finishes) */
-  public static prefetchData(): Promise<MunichData> {
-    return fetch('/data/munich.json').then((res) => {
-      if (!res.ok) throw new Error(`Munich map data missing (${res.status})`);
+  public static prefetchData(cfg: CityConfig = MUNICH_CONFIG): Promise<MunichData> {
+    return fetch(cfg.dataUrl).then((res) => {
+      if (!res.ok) throw new Error(`${cfg.cityName} map data missing (${res.status})`);
       return res.json() as Promise<MunichData>;
     });
   }
@@ -197,21 +143,27 @@ export class MunichMap implements GameMap {
     physics: PhysicsWorld,
     vehicleCount: number,
     onProgress?: (progress: number, stage: string) => void,
-    prefetchedData?: Promise<MunichData>
+    prefetchedData?: Promise<MunichData>,
+    cfg: CityConfig = MUNICH_CONFIG
   ): Promise<MunichMap> {
     const report = onProgress ?? (() => undefined);
-    report(0.02, 'Loading Munich map data');
-    const data = await (prefetchedData ?? MunichMap.prefetchData());
-    report(0.15, 'Preparing the Altstadt');
+    report(0.02, `Loading ${cfg.cityName} map data`);
+    const data = await (prefetchedData ?? MunichMap.prefetchData(cfg));
+    report(0.15, cfg.preparingLabel);
     await yieldToBrowser();
-    const map = new MunichMap(data, physics, vehicleCount);
+    const map = new MunichMap(data, physics, vehicleCount, cfg);
     await map.build(report);
     return map;
   }
 
   private readonly vehicleCount: number;
 
-  private constructor(map: MunichData, physics: PhysicsWorld, vehicleCount: number) {
+  private readonly cfg: CityConfig;
+
+  private constructor(map: MunichData, physics: PhysicsWorld, vehicleCount: number, cfg: CityConfig) {
+    this.cfg = cfg;
+    this.id = cfg.id;
+    const PLAY = cfg.play;
     const m = map.meta;
     const data: Box = {
       minX: m.minX ?? -m.halfW,
@@ -219,7 +171,7 @@ export class MunichMap implements GameMap {
       minZ: m.minZ ?? -m.halfH,
       maxZ: m.maxZ ?? m.halfH,
     };
-    const v = expandBox(PLAY, BACKDROP);
+    const v = expandBox(PLAY, cfg.backdrop);
     this.view = {
       minX: Math.max(v.minX, data.minX),
       maxX: Math.min(v.maxX, data.maxX),
@@ -229,15 +181,23 @@ export class MunichMap implements GameMap {
     this.map = cropToView(map, this.view);
     this.map.roads = normalizeMunichRoads(this.map.roads, this.map.green);
     this.buildings = repairBuildings(this.map.buildings);
-    const edge = buildEdgeBuildings(this.buildings, this.map.roads, PLAY, REPLACED_BUILDING_IDS);
+    const edge = buildEdgeBuildings(this.buildings, this.map.roads, PLAY, cfg.replacedBuildingIds);
     this.buildings.push(...edge.buildings);
     this.edgeAprons = edge.aprons;
     this.edgePlazas = edge.plazas;
+    // the turnaround island behind the Siegestor carries a copy of the LMU fountain
+    for (const p of this.edgePlazas) {
+      if (p.rondell && Math.hypot(p.rondell.x - cfg.finishGate.x, p.rondell.z - cfg.finishGate.z) < 260) {
+        p.rondell.bespokeFountain = true;
+        this.siegestorRondell = p.rondell;
+        break;
+      }
+    }
     this.edgeBuildingBoxes = edge.boxes;
     this.physics = physics;
     this.vehicleCount = vehicleCount;
     this.attribution = map.meta.attribution || '© OpenStreetMap contributors (ODbL)';
-    this.group.name = 'MunichAltstadt';
+    this.group.name = cfg.groupName;
   }
 
   private async build(report: (progress: number, stage: string) => void): Promise<void> {
@@ -251,9 +211,11 @@ export class MunichMap implements GameMap {
     await yieldToBrowser();
     this.placeSixtStation();
     this.upsellRun = this.buildUpsellRunPath();
-    const bespoke = buildMunichLandmarks({
+    if (this.upsellRun) this.upsellRun.roadClearance = (x, z) => this.drivableClearance(x, z);
+    const bespoke = this.cfg.buildLandmarks({
       physics: this.physics,
       waterPolys: this.waterPolys,
+      siegestorRondell: this.siegestorRondell,
       isFree: (x, z, r) => this.isFree(x, z, r),
       onCarriageway: (x, z) => {
         const rd = this.roadAt(x, z, 14);
@@ -265,6 +227,7 @@ export class MunichMap implements GameMap {
     });
     this.group.add(bespoke.group);
     this.updateLandmarks = bespoke.update;
+    this.landmarksOnCamera = bespoke.onCamera ?? null;
     const animated = bespoke.animated;
     this.landmarkKeepClear.push(...bespoke.keepClearZones);
     // keep the upgrade run's way through the Siegestor square free of street furniture
@@ -290,7 +253,7 @@ export class MunichMap implements GameMap {
       buildStreetFurniture({
         roads: this.map.roads,
         junctions: this.junctions,
-        play: PLAY,
+        play: this.cfg.play,
         physics: this.physics,
         isFree: (x, z, r) => this.isFree(x, z, r),
         onCarriageway: (x, z) => {
@@ -299,6 +262,7 @@ export class MunichMap implements GameMap {
         },
         keepClear: this.sixtArea,
         keepClearZones: this.landmarkKeepClear,
+        candelabraStreets: this.cfg.candelabraStreets,
       })
     );
     report(0.88, 'Planting palm trees');
@@ -306,7 +270,7 @@ export class MunichMap implements GameMap {
     this.buildTrees();
     const viceProps = buildViceCityProps({
       roads: this.map.roads,
-      play: PLAY,
+      play: this.cfg.play,
       physics: this.physics,
       windUniform: this.palmWind,
       isFree: (x, z, r) => this.isFree(x, z, r),
@@ -487,7 +451,7 @@ export class MunichMap implements GameMap {
     this.junctions = findJunctions(map.roads);
     // Clip straight road markings cleanly before turnaround rondells, curved promenades & border buildings
     const excludeMarkings = (x: number, z: number): boolean => {
-      if (inBox(x, z, PLAY, -30)) return false;
+      if (inBox(x, z, this.cfg.play, -30)) return false;
       for (let i = 0; i < this.edgePlazas.length; i++) {
         if (inBox(x, z, this.edgePlazas[i].excludeBox, 0.8)) return true;
       }
@@ -501,7 +465,7 @@ export class MunichMap implements GameMap {
     };
     // the fleet parks in the kerb lanes around the SIXT station: no lane arrows there
     this.group.add(
-      buildMarkings(drawn, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }, excludeMarkings)
+      buildMarkings(drawn, map.rails, this.junctions, this.cfg.play, { x: this.cfg.sixtNear.x, z: this.cfg.sixtNear.z, r: 60 }, excludeMarkings)
     );
 
     // drivable road lookup grid (street names, rescue spots)
@@ -539,7 +503,7 @@ export class MunichMap implements GameMap {
       colIdx.push(b, b + 1, b + 2, b, b + 2, b + 3);
     };
 
-    const collideBox = expandBox(PLAY, 32);
+    const collideBox = expandBox(this.cfg.play, 32);
     for (const b of this.buildings) {
       // time slicing: hand control back to the browser every ~12 ms
       if (++index % 64 === 0 && performance.now() - sliceStart > 12) {
@@ -554,8 +518,8 @@ export class MunichMap implements GameMap {
       const [ocx, ocz] = ringCentroid(outline);
       const playable = inBox(ocx, ocz, collideBox);
 
-      if (REPLACED_BUILDING_IDS.has(b.i)) continue;
-      const ov = MUNICH_BUILDING_OVERRIDES[b.i];
+      if (this.cfg.replacedBuildingIds.has(b.i)) continue;
+      const ov = this.cfg.overrides[b.i];
       const effH = ov?.h ?? b.h;
       const effC = ov?.c ?? b.c;
       const effRc = ov?.rc ?? b.rc;
@@ -605,29 +569,20 @@ export class MunichMap implements GameMap {
       if (b.x) continue; // modelled by its parts
 
       const g = chunkFor(cx, cz);
-      if (inBox(cx, cz, PLAY, 120)) playableChunks.add(g);
+      if (inBox(cx, cz, this.cfg.play, 120)) playableChunks.add(g);
       const rnd = hash(b.i);
       const rnd2 = hash(b.i + 7919);
       const area = Math.abs(ringArea(ring));
       const base = b.mh || 0;
       const h = Math.max(base + 0.4, effH);
 
-      // Street View-verified Ludwigstraße architectural corridor (Odeonsplatz -> Siegestor):
-      // South (s < 340m): Leo von Klenze Renaissance palais (pale cream/ochre, rusticated base, slate/muted roofs)
-      // Mid/North (s >= 340m): Friedrich von Gärtner Rundbogenstil (ivory/sand/terracotta, round arches, clay roofs)
-      const ludS = (cx + 210) * 0.295 + (cz + 250) * -0.955;
-      const ludLat = (cx + 210) * 0.955 + (cz + 250) * 0.295;
-      const isLmuComplex = LMU_COMPLEX_IDS.has(b.i);
-      const maxLudLat = ludS >= 700 && ludS <= 980 ? 115 : 78;
-      const onLudwig =
-        (isLmuComplex || (ludS >= -15 && ludS <= 1045 && Math.abs(ludLat) <= maxLudLat)) &&
-        !isCanopy &&
-        b.t !== 'c' &&
-        b.t !== 'm' &&
-        b.t !== 'g' &&
-        b.i !== 124731776;
-      const isKlenzeZone = onLudwig && !isLmuComplex && ludS < 340;
-      const isGaertnerZone = onLudwig && (isLmuComplex || ludS >= 340);
+      // historic palais corridor (Munich: Ludwigstraße Klenze / Gärtner; Berlin: Pariser Platz / Unter den Linden)
+      const specialKind = this.cfg.facadeKinds[b.i];
+      const isLmuComplex = specialKind === 8;
+      const zone = this.cfg.facadeZone?.(b, cx, cz) ?? null;
+      const onLudwig = !!zone && !isCanopy && b.t !== 'c' && b.t !== 'm' && b.t !== 'g';
+      const isKlenzeZone = onLudwig && !isLmuComplex && zone === 'klenze';
+      const isGaertnerZone = onLudwig && (isLmuComplex || zone === 'gaertner');
 
       const KLENZE_WALLS = ['#f4efe6', '#eee4d2', '#f6f2eb', '#e8decb', '#ece7de'];
       const GAERTNER_WALLS = ['#f2ece2', '#ede1ce', '#f4eee6', '#e6dac4', '#eae4da'];
@@ -684,8 +639,7 @@ export class MunichMap implements GameMap {
       else if (b.t === 'g') kind = 4;
       else if (b.t === 'm') kind = 0;
       else if (b.t === 'c') kind = 3;
-      else if (isLmuComplex) kind = 8; // Exact 3-story LMU Hauptgebäude / Georgianum Bifora Rundbogenstil
-      else if (b.i === 366884) kind = 7; // Bayerische Staatsbibliothek two-tone Rundbogenstil
+      else if (specialKind) kind = specialKind; // bespoke facades (Munich: LMU Bifora 8, Staatsbibliothek 7)
       else if (isKlenzeZone && !base && wallH >= 8.5) kind = 5; // Klenze Renaissance palais (no shop fronts!)
       else if (isGaertnerZone && !base && wallH >= 8.5) kind = 6; // Gärtner Rundbogenstil (round arches + Bogenfries!)
       else if (!base && wallH >= 8.5 && rnd2 > 0.25) kind = 2;
@@ -863,7 +817,8 @@ export class MunichMap implements GameMap {
    * The first 6 (showroom) cars stand on the stand's side, the rest on the opposite kerb.
    */
   private placeSixtStation(): void {
-    const road = this.findRoadNear(SIXT_STREET, SIXT_NEAR.x, SIXT_NEAR.z);
+    const cfg = this.cfg;
+    const road = this.findRoadNear(cfg.sixtStreet, cfg.sixtNear.x, cfg.sixtNear.z);
     if (!road) {
       this.playerSpawn = { x: 0, z: 0, yaw: 0 };
       this.vehicleSpawns = Array.from({ length: this.vehicleCount }, (_, i) => ({ x: i * 6, z: 4, yaw: 0 }));
@@ -872,9 +827,9 @@ export class MunichMap implements GameMap {
     const { pts, s0 } = road;
     const sample = (s: number) => samplePolyline(pts, s);
 
-    // drive direction: north (towards the Siegestor)
+    // drive direction (Munich: north towards the Siegestor)
     const mid = sample(s0);
-    const north = mid.dz < 0 ? 1 : -1;
+    const north = mid.dx * cfg.driveDir.x + mid.dz * cfg.driveDir.z > 0 ? 1 : -1;
     const heading = (s: number) => {
       const p = sample(s);
       return { x: p.x, z: p.z, dx: p.dx * north, dz: p.dz * north };
@@ -902,11 +857,31 @@ export class MunichMap implements GameMap {
     const c = heading(s0);
     const rx = -c.dz;
     const rz = c.dx;
-    this.sixtPopup = buildSixtPopup(this.physics, { bays: this.vehicleSpawns });
-    this.updateSixtPopup = this.sixtPopup.userData.update as (t: number) => void;
+    // Munich brands the Bazargebäude; other cities get a free-standing SIXT stand on the pavement
+    let standOffset = road.road.w / 2 + 3.2;
+    for (const off of [road.road.w / 2 + 3.2, road.road.w / 2 + 2.6, road.road.w / 2 + 2]) {
+      if (this.isFree(c.x + rx * off, c.z + rz * off, 2.4)) {
+        standOffset = off;
+        break;
+      }
+    }
+    const standX = c.x + rx * standOffset;
+    const standZ = c.z + rz * standOffset;
+    if (cfg.id !== 'munich') this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
+    this.sixtPopup =
+      cfg.id === 'munich'
+        ? buildSixtPopup(this.physics, { bays: this.vehicleSpawns })
+        : buildSixtStandPopup(this.physics, {
+            x: standX,
+            z: standZ,
+            yaw: Math.atan2(-rx, -rz),
+            along: { x: c.dx, z: c.dz },
+            bays: this.vehicleSpawns,
+          });
+    this.updateSixtPopup = (this.sixtPopup.userData.update as ((t: number) => void) | undefined) ?? (() => {});
     // static signage and bay lines: one mesh per material (far fewer draw calls);
     // the waving flags stay live
-    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, this.sixtPopup.userData.animated as Set<THREE.Object3D>);
+    if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, (this.sixtPopup.userData.animated as Set<THREE.Object3D> | undefined) ?? new Set());
     // tagged after baking so the merged meshes carry the flag (sticker raycasts)
     this.sixtPopup.traverse((o) => {
       if (o instanceof THREE.Mesh) o.userData.isSixtPopup = true;
@@ -926,28 +901,44 @@ export class MunichMap implements GameMap {
 
     // Iconic glowing BLAU Weiß City Welcome Arches framing BOTH ends (north & south) of the SIXT parking lot!
     const totalLen = polylineLength(pts);
-    const archSpan = Math.max(15.5, road.road.w + 2.4);
-    for (const dir of [1, -1]) {
-      const targetS = s0 + 34 * dir * north;
-      let ax: number;
-      let az: number;
-      let adx: number;
-      let adz: number;
-      if (targetS >= 3 && targetS <= totalLen - 3) {
-        const pt = heading(targetS);
-        ax = pt.x;
-        az = pt.z;
-        adx = pt.dx;
-        adz = pt.dz;
-      } else {
-        const clampedS = Math.min(totalLen, Math.max(0, targetS));
-        const pt = heading(clampedS);
-        const extra = (targetS - clampedS) * north;
-        ax = pt.x + pt.dx * extra;
-        az = pt.z + pt.dz * extra;
-        adx = pt.dx;
-        adz = pt.dz;
+    const archAt = (targetS: number) => {
+      if (targetS >= 3 && targetS <= totalLen - 3) return heading(targetS);
+      const clampedS = Math.min(totalLen, Math.max(0, targetS));
+      const pt = heading(clampedS);
+      const extra = (targetS - clampedS) * north;
+      return { x: pt.x + pt.dx * extra, z: pt.z + pt.dz * extra, dx: pt.dx, dz: pt.dz };
+    };
+    // the pylons (1.7 m x 1.9 m base) must stand on the pavement: clear of the street itself and of
+    // every cross street (junction mouths, crossings), otherwise cars drive straight into them
+    const PYLON_CLEAR = 1.4;
+    const pylonsClear = (p: { x: number; z: number; dx: number; dz: number }, span: number) => {
+      for (const sx of [-1, 1]) {
+        const px = p.x - p.dz * (span * 0.5) * sx;
+        const pz = p.z + p.dx * (span * 0.5) * sx;
+        if (this.drivableClearance(px, pz) < PYLON_CLEAR) return false;
       }
+      return true;
+    };
+    const baseSpan = Math.max(15.5, road.road.w + 2.4);
+    for (const dir of [1, -1]) {
+      // search outward from 34 m for a spot where both pylons are off the asphalt
+      let pt = archAt(s0 + 34 * dir * north);
+      let archSpan = baseSpan;
+      search: for (const w of [0, 1.5, 3]) {
+        for (let k = 0; k <= 20; k++) {
+          const off = 34 + (k % 2 === 0 ? k : -(k + 1));
+          const cand = archAt(s0 + off * dir * north);
+          if (pylonsClear(cand, baseSpan + w)) {
+            pt = cand;
+            archSpan = baseSpan + w;
+            break search;
+          }
+        }
+      }
+      const ax = pt.x;
+      const az = pt.z;
+      const adx = pt.dx;
+      const adz = pt.dz;
       this.group.add(
         buildViceWelcomeArch({
           x: ax,
@@ -955,8 +946,11 @@ export class MunichMap implements GameMap {
           dx: adx,
           dz: adz,
           roadWidth: road.road.w,
+          span: archSpan,
           physics: this.physics,
           windUniform: this.palmWind,
+          banner: cfg.archBanner,
+          drawFlag: cfg.drawFlag,
         })
       );
       const archRx = -adz;
@@ -974,19 +968,23 @@ export class MunichMap implements GameMap {
     // from right beside the SIXT pop-up stand toward LMU & Siegestor, centered cleanly in
     // the inner northbound right-hand lane (~3.1m right of the double centerline).
     const laneOff = 3.1;
-    const routePts: Array<{ x: number; z: number }> = [];
+    const routePts: Array<{ x: number; z: number; s: number }> = [];
+    const dirX = cfg.driveDir.x;
+    const dirZ = cfg.driveDir.z;
+    const s0Proj = c.x * dirX + c.z * dirZ;
     for (const r of this.map.roads) {
-      if ((r.n !== ITEM_DRIVE_STREET && r.n !== SIXT_STREET) || r.c > 2 || r.w < 14) continue;
+      if ((r.n !== cfg.itemDriveStreet && r.n !== cfg.sixtStreet) || r.c > 2 || r.w < cfg.driveOffMinWidth) continue;
       for (let i = 0; i < r.p.length; i += 2) {
         const px = r.p[i];
         const pz = r.p[i + 1];
-        if (pz <= c.z + 6 && pz >= -980) {
-          routePts.push({ x: px, z: pz });
+        const sp = px * dirX + pz * dirZ - s0Proj;
+        if (sp >= -6 && sp <= 700) {
+          routePts.push({ x: px, z: pz, s: sp });
         }
       }
     }
-    // Order northwards (decreasing z) and deduplicate nearby vertices
-    routePts.sort((a, b) => b.z - a.z);
+    // Order along the drive direction and deduplicate nearby vertices
+    routePts.sort((a, b) => a.s - b.s);
     const deduped: Array<{ x: number; z: number }> = [{ x: c.x + rx * laneOff, z: c.z + rz * laneOff }];
     for (const p of routePts) {
       const shiftedX = p.x + rx * laneOff;
@@ -1045,12 +1043,13 @@ export class MunichMap implements GameMap {
     // 1. Palm colonnades along major boulevards
     const blvdPalms = collectBoulevardPalms(
       this.map.roads,
-      PLAY,
+      this.cfg.play,
       (x, z, r) => this.isFree(x, z, r),
       (x, z) => {
         const rd = this.roadAt(x, z, 14);
         return !!rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.45;
-      }
+      },
+      this.cfg.palmBoulevards
     );
     for (const p of blvdPalms) palmRaw.push(p);
 
@@ -1110,7 +1109,7 @@ export class MunichMap implements GameMap {
       for (const zc of this.landmarkKeepClear) {
         if (Math.hypot(x - zc.x, z - zc.z) < zc.r) return false;
       }
-      if (!inBox(x, z, PLAY, -10)) {
+      if (!inBox(x, z, this.cfg.play, -10)) {
         for (let i = 0; i < this.edgeBuildingBoxes.length; i++) {
           if (inBox(x, z, this.edgeBuildingBoxes[i], 1.8)) return false;
         }
@@ -1152,17 +1151,17 @@ export class MunichMap implements GameMap {
         );
         const color = new THREE.Color().setHSL(0.28 + r3 * 0.09, 0.52 + r2 * 0.24, 0.28 + r1 * 0.14);
         palmInstances.push({ matrices: [trunk, crown], color });
-        if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 2.0, z, 2.0, 0.28 * scaleXZ);
+        if (inBox(x, z, this.cfg.play, 10)) this.physics.addStaticCylinder(x, 2.0, z, 2.0, 0.28 * scaleXZ);
       });
 
       this.group.add(
-        buildChunkedInstances(
+        withStickerLabel(buildChunkedInstances(
           [
             { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
             { geometry: crownG, material: frondMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
           ],
           palmInstances
-        )
+        ), 'Palme')
       );
     }
 
@@ -1196,17 +1195,17 @@ export class MunichMap implements GameMap {
         const crown = new THREE.Matrix4().compose(v.set(x, th + cr * 0.72, z), q, s.set(cr, cr * (0.92 + r1 * 0.32), cr));
         const color = new THREE.Color().setHSL(0.25 + r3 * 0.08 - (r1 > 0.88 ? 0.10 : 0), 0.44 + r2 * 0.2, 0.25 + r1 * 0.11);
         treeInstances.push({ matrices: [trunk, crown], color });
-        if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 1.5, z, 1.5, 0.3);
+        if (inBox(x, z, this.cfg.play, 10)) this.physics.addStaticCylinder(x, 1.5, z, 1.5, 0.3);
       });
 
       this.group.add(
-        buildChunkedInstances(
+        withStickerLabel(buildChunkedInstances(
           [
             { geometry: treeTrunkG, material: treeTrunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
             { geometry: treeCrownG, material: treeCrownMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
           ],
           treeInstances
-        )
+        ), 'Baum')
       );
     }
   }
@@ -1223,10 +1222,10 @@ export class MunichMap implements GameMap {
 
   private buildPhysicsBounds(): void {
     // ground slab (top at y = 0) and invisible walls around the playable Altstadt
-    const cx = (PLAY.minX + PLAY.maxX) / 2;
-    const cz = (PLAY.minZ + PLAY.maxZ) / 2;
-    const hx = (PLAY.maxX - PLAY.minX) / 2;
-    const hz = (PLAY.maxZ - PLAY.minZ) / 2;
+    const cx = (this.cfg.play.minX + this.cfg.play.maxX) / 2;
+    const cz = (this.cfg.play.minZ + this.cfg.play.maxZ) / 2;
+    const hx = (this.cfg.play.maxX - this.cfg.play.minX) / 2;
+    const hz = (this.cfg.play.maxZ - this.cfg.play.minZ) / 2;
     // The slab is laid as 100 m tiles instead of one 2 x 2.3 km box: Rapier's shape casts lose
     // precision on very large shapes, which let the player's capsule sink ~20 cm into the ground
     // (tiles of 200 m and less hold it exactly; smaller ones only cost broad-phase time).
@@ -1242,7 +1241,7 @@ export class MunichMap implements GameMap {
     }
     // Invisible safety fallback walls tucked behind the recessed perimeter Palais line so cars
     // always physically collide with visible bollards/facades while never escaping out of bounds.
-    const fallback = expandBox(PLAY, 11.5);
+    const fallback = expandBox(this.cfg.play, 11.5);
     const fhx = (fallback.maxX - fallback.minX) / 2;
     const fhz = (fallback.maxZ - fallback.minZ) / 2;
     const h = 12;
@@ -1258,7 +1257,7 @@ export class MunichMap implements GameMap {
   private buildMinimap(): MinimapSource {
     // Cover PLAY + 180m margin (enough to fill the 320m minimap even at the boundary) at 0.85 px/m
     // instead of the full backdrop at 1.4 px/m: cuts offscreen canvas GPU memory from ~68 MB to ~12 MB.
-    const V = expandBox(PLAY, 180);
+    const V = expandBox(this.cfg.play, 180);
     const k = 0.85; // px per metre
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil((V.maxX - V.minX) * k);
@@ -1317,11 +1316,11 @@ export class MunichMap implements GameMap {
     ctx.fillStyle = 'rgba(14, 10, 24, 0.62)';
     ctx.beginPath();
     ctx.rect(0, 0, canvas.width, canvas.height);
-    ctx.rect(X(PLAY.minX), Z(PLAY.maxZ), (PLAY.maxX - PLAY.minX) * k, -(PLAY.maxZ - PLAY.minZ) * k);
+    ctx.rect(X(this.cfg.play.minX), Z(this.cfg.play.maxZ), (this.cfg.play.maxX - this.cfg.play.minX) * k, -(this.cfg.play.maxZ - this.cfg.play.minZ) * k);
     ctx.fill('evenodd');
     ctx.strokeStyle = 'rgba(255, 72, 176, 0.85)';
     ctx.lineWidth = 3;
-    ctx.strokeRect(X(PLAY.minX), Z(PLAY.minZ), (PLAY.maxX - PLAY.minX) * k, (PLAY.maxZ - PLAY.minZ) * k);
+    ctx.strokeRect(X(this.cfg.play.minX), Z(this.cfg.play.minZ), (this.cfg.play.maxX - this.cfg.play.minX) * k, (this.cfg.play.maxZ - this.cfg.play.minZ) * k);
     // SIXT station marker
     if (this.sixtArea) {
       const sx = X(this.sixtArea.x);
@@ -1371,6 +1370,29 @@ export class MunichMap implements GameMap {
     return true;
   }
 
+  /** Distance from (x, z) to the nearest edge of any car road (class 0-2); negative = on the asphalt. */
+  private drivableClearance(x: number, z: number): number {
+    const cell = this.RCELL;
+    const gx = Math.floor(x / cell);
+    const gz = Math.floor(z / cell);
+    const S = this.roadSegs;
+    let best = Infinity;
+    for (let ix = gx - 1; ix <= gx + 1; ix++) {
+      for (let iz = gz - 1; iz <= gz + 1; iz++) {
+        const list = this.roadGrid.get(ix * 100003 + iz);
+        if (!list) continue;
+        for (const id of list) {
+          const i = id * 5;
+          const road = this.map.roads[S[i + 4]];
+          if (road.c > 2) continue;
+          const d = distToSegment(x, z, S[i], S[i + 1], S[i + 2], S[i + 3]) - road.w / 2;
+          if (d < best) best = d;
+        }
+      }
+    }
+    return best;
+  }
+
   /** Nearest drivable road within maxDist */
   private roadAt(x: number, z: number, maxDist = 30, named = false): RoadHit | null {
     const cell = this.RCELL;
@@ -1407,12 +1429,7 @@ export class MunichMap implements GameMap {
   }
 
   private district(x: number, z: number): string {
-    if (x > 690) return 'Au-Haidhausen';
-    if (z < -480 && x > 60) return z < -700 && x > 330 ? 'Englischer Garten' : 'Maxvorstadt · Schwabing';
-    if (z < -330 && x < 60) return 'Maxvorstadt';
-    if (x > 330 && z < 420) return z < -200 ? 'Englischer Garten · Lehel' : 'Lehel';
-    if (z > 560) return x < -480 ? 'Ludwigsvorstadt' : 'Isarvorstadt';
-    return 'Altstadt';
+    return this.cfg.district(x, z);
   }
 
   /* ================================================================ upgrade run + routing */
@@ -1507,9 +1524,16 @@ export class MunichMap implements GameMap {
   }
 
   private buildUpsellRunPath(): UpsellRunPath | null {
+    const cfg = this.cfg;
+    const ITEM_DRIVE_START = cfg.itemDriveStart;
+    const ITEM_DRIVE_END = cfg.itemDriveEnd;
+    const minW = cfg.runMinWidth;
     // Odeonsplatz pickup corridor + Ludwigstraße northbound up to the Siegestor
     const roads = this.map.roads.filter(
-      (r) => (r.n === ITEM_DRIVE_STREET || r.n === SIXT_STREET) && r.c === 2 && r.w >= 7
+      (r) =>
+        (r.n === cfg.itemDriveStreet || r.n === cfg.sixtStreet || (!!r.n && !!cfg.runStreets?.includes(r.n))) &&
+        r.c === 2 &&
+        r.w >= 7
     );
     const pieces = roads.map((r) => r.p.slice());
     if (!pieces.length) return null;
@@ -1522,9 +1546,9 @@ export class MunichMap implements GameMap {
     let start = 0;
     let bd = Infinity;
     pieces.forEach((p, i) => {
-      if (roads[i].w < 15) return;
+      if (roads[i].w < minW) return;
       for (let k = 0; k < p.length; k += 2) {
-        const d = Math.hypot(p[k] - SIXT_NEAR.x, p[k + 1] - SIXT_NEAR.z);
+        const d = Math.hypot(p[k] - cfg.sixtNear.x, p[k + 1] - cfg.sixtNear.z);
         if (d < bd) {
           bd = d;
           start = i;
@@ -1532,7 +1556,7 @@ export class MunichMap implements GameMap {
       }
     });
     let path = pieces[start];
-    if (path[1] < path[path.length - 1]) path = rev(path);
+    if ((path[path.length - 2] - path[0]) * cfg.driveDir.x + (path[path.length - 1] - path[1]) * cfg.driveDir.z < 0) path = rev(path);
     // carriageway width per segment (the boulevard narrows towards the university)
     let segW: number[] = new Array(path.length / 2 - 1).fill(roads[start].w);
     const used = new Set([start]);
@@ -1549,7 +1573,7 @@ export class MunichMap implements GameMap {
       });
       if (found < 0) {
         pieces.forEach((p, i) => {
-          if (used.has(i) || found >= 0 || roads[i].w < 15) return;
+          if (used.has(i) || found >= 0 || roads[i].w < minW) return;
           if (near(p[p.length - 2], p[p.length - 1], ex, ez)) {
             found = i;
             flip = true;
@@ -1587,10 +1611,10 @@ export class MunichMap implements GameMap {
     const from = Math.max(0, sStart - 8);
     // leave the northbound carriageway in a smooth curve onto the Siegestor's axis and finish in
     // its open centre arch
-    const G = SIEGESTOR;
+    const G = cfg.finishGate;
     const south = { x: Math.sin(G.yaw), z: Math.cos(G.yaw) };
     const along = (d: number) => ({ x: G.x + south.x * d, z: G.z + south.z * d });
-    const leave = along(58);
+    const leave = along(cfg.gateLeadIn);
     let to = total - 4;
     {
       let acc = 0;
@@ -1625,7 +1649,7 @@ export class MunichMap implements GameMap {
     }
     const b = samplePolyline(path, to);
     out.push(b.x, b.z);
-    if (!gateway) return { pts: out, width: Math.min(...widths), widths, name: ITEM_DRIVE_STREET };
+    if (!gateway) return { pts: out, width: Math.min(...widths), widths, name: cfg.itemDriveStreet };
 
     // cubic curve from the carriageway onto the arch axis, then straight through the gate
     const lane = 7.2;
@@ -1652,7 +1676,7 @@ export class MunichMap implements GameMap {
     this.upsellCorridor = corridor;
     // the two half-circles around the university fountains: side loops left and right of the run
     const branches: Array<{ pts: number[]; side: -1 | 1 }> = [];
-    for (const name of ['Geschwister-Scholl-Platz', 'Professor-Huber-Platz']) {
+    for (const name of cfg.runLoops) {
       const loop = this.runLoop(name, out);
       if (loop) branches.push(loop);
     }
@@ -1680,7 +1704,7 @@ export class MunichMap implements GameMap {
       pts: out,
       width: Math.min(...widths),
       widths,
-      name: ITEM_DRIVE_STREET,
+      name: cfg.itemDriveStreet,
       itemDriveStart: { x: ITEM_DRIVE_START.x, z: ITEM_DRIVE_START.z },
       itemDriveEnd: {
         x: ITEM_DRIVE_END.x,
@@ -1691,26 +1715,21 @@ export class MunichMap implements GameMap {
       },
       insurancePoint,
       finishGate: { x: G.x, z: G.z, yaw: G.yaw, depth: G.depth, width: G.archWidth, height: G.archHeight },
+      finishGateName: cfg.finishGateName,
       branches,
     };
   }
 
-  /** Roads for the police patrols: residential and main roads, no bridges, clipped inside PLAY */
+  /**
+   * Roads for AI traffic (police patrols, civilian cars): residential and main roads clipped inside
+   * the playable area. Bridges count: the world is flat, a bridge is a road across the water.
+   */
   public getTrafficRoads(edgeMargin: number): TrafficRoad[] {
     const out: TrafficRoad[] = [];
-    const inside = (x: number, z: number) => inBox(x, z, PLAY, -edgeMargin);
+    const inside = (x: number, z: number) => inBox(x, z, this.cfg.play, -edgeMargin);
     for (const r of this.map.roads) {
-      if (r.c < 1 || r.c > 2 || r.b) continue;
-      let cur: number[] = [];
-      const flush = () => {
-        if (cur.length >= 4) out.push({ p: cur, w: r.w, l: r.l, o: r.o === 1, c: r.c });
-        cur = [];
-      };
-      for (let i = 0; i < r.p.length; i += 2) {
-        if (inside(r.p[i], r.p[i + 1])) cur.push(r.p[i], r.p[i + 1]);
-        else flush();
-      }
-      flush();
+      if (r.c < 1 || r.c > 2) continue;
+      for (const p of clipRoadLine(r.p, inside)) out.push({ p, w: r.w, l: r.l, o: r.o === 1, c: r.c });
     }
     return out;
   }
@@ -1718,10 +1737,10 @@ export class MunichMap implements GameMap {
   /** Walkway & obstacle queries for Munich pedestrian NPCs (sidewalks, pedestrian zones, parks) */
   public getPedestrianData(edgeMargin: number): PedestrianMapInput {
     const bounds = {
-      minX: PLAY.minX + edgeMargin,
-      maxX: PLAY.maxX - edgeMargin,
-      minZ: PLAY.minZ + edgeMargin,
-      maxZ: PLAY.maxZ - edgeMargin,
+      minX: this.cfg.play.minX + edgeMargin,
+      maxX: this.cfg.play.maxX - edgeMargin,
+      minZ: this.cfg.play.minZ + edgeMargin,
+      maxZ: this.cfg.play.maxZ - edgeMargin,
     };
     const inside = (x: number, z: number) =>
       x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
@@ -1785,7 +1804,7 @@ export class MunichMap implements GameMap {
   private getRouter(): RoadRouter {
     if (!this.router) {
       const lines: number[][] = [];
-      const inside = (x: number, z: number) => inBox(x, z, PLAY, -3);
+      const inside = (x: number, z: number) => inBox(x, z, this.cfg.play, -3);
       for (const r of this.map.roads) {
         if (r.c > 2) continue;
         let cur: number[] = [];
@@ -1806,7 +1825,7 @@ export class MunichMap implements GameMap {
 
   public getLocationName(x: number, z: number): string {
     const sa = this.sixtArea;
-    if (sa && Math.hypot(x - sa.x, z - sa.z) < sa.r) return 'SIXT Ludwigstraße';
+    if (sa && Math.hypot(x - sa.x, z - sa.z) < sa.r) return this.cfg.sixtLabel;
     const rd = this.roadAt(x, z, 25, true);
     if (rd && rd.dist < rd.road.w / 2 + 6) return rd.road.n!;
     return this.district(x, z);
@@ -1900,15 +1919,15 @@ export class MunichMap implements GameMap {
 
     for (const b of this.buildings) {
       if (b.p || b.x || b.k === 'roof' || (b.mh && b.mh > 0.2)) continue;
-      if (REPLACED_BUILDING_IDS.has(b.i)) continue;
-      const ov = MUNICH_BUILDING_OVERRIDES[b.i];
+      if (this.cfg.replacedBuildingIds.has(b.i)) continue;
+      const ov = this.cfg.overrides[b.i];
       const effH = ov?.h ?? b.h;
       if (effH < 5.5) continue;
 
       const ring = b.ro ?? b.o;
       const sA = Math.sign(ringArea(ring)) || 1;
       const [cx, cz] = ringCentroid(ring);
-      if (!inBox(cx, cz, PLAY, -30)) continue;
+      if (!inBox(cx, cz, this.cfg.play, -30)) continue;
 
       for (let i = 0, n = ring.length; i < n; i += 2) {
         const j = (i + 2) % n;
@@ -1941,7 +1960,7 @@ export class MunichMap implements GameMap {
 
         const distSpawn = Math.hypot(mx - sx, mz - sz);
         // Prefer prominent streets: Ludwigstraße near SIXT station, LMU/Siegestor corridor, and Altstadt
-        const onLudwig = rd.road.n === ITEM_DRIVE_STREET || rd.road.n === SIXT_STREET || rd.road.n === 'Leopoldstraße';
+        const onLudwig = !!rd.road.n && this.cfg.stickerStreets.has(rd.road.n);
         const score =
           (distSpawn < 95 ? 100 - distSpawn * 0.5 : 0) +
           (onLudwig ? 35 : 0) +
@@ -1993,6 +2012,7 @@ export class MunichMap implements GameMap {
     this.palmWind.value = elapsedTime;
     if (this.horizon) this.horizon.position.set(camera.position.x, 0, camera.position.z);
     if (this.updateLandmarks) this.updateLandmarks(elapsedTime);
+    if (this.landmarksOnCamera) this.landmarksOnCamera(camera.position);
     if (this.updateViceProps) this.updateViceProps(elapsedTime);
     if (this.updateSixtPopup) this.updateSixtPopup(elapsedTime);
   }

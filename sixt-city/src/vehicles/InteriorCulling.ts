@@ -140,6 +140,7 @@ export async function cullHiddenInterior(renderer: THREE.WebGLRenderer, visuals:
   const live = new Set<THREE.Object3D>(keep);
   for (const w of visuals.wheelNodes) if (w) live.add(w);
   if (visuals.steeringWheelNode) live.add(visuals.steeringWheelNode);
+  if (visuals.driverDoorPivot) live.add(visuals.driverDoorPivot);
   if (visuals.shadowProxy) live.add(visuals.shadowProxy);
   const isLive = (o: THREE.Object3D) => {
     for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (live.has(p) || !p.visible) return true;

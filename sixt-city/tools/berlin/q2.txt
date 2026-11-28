@@ -1,0 +1,9 @@
+[out:json][timeout:170][bbox:52.5070,13.3590,52.5250,13.3940];
+(
+relation[building];
+relation["building:part"];
+relation[leisure~"^(park|garden)$"];
+relation[natural=water];
+relation[highway=pedestrian];
+);
+out geom qt;

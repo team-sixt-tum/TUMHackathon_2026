@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getSelectedMapId, switchMap } from './world/GameMap';
 import { BookingCameraAngle } from './booking/BookingShowroomScene';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
 import { sixtMcpStore } from './mcp/sixtMcpService';
-import { useMobileMode } from './mobile/isMobileDevice';
+import { detectMobileDevice, useMobileMode } from './mobile/isMobileDevice';
 import { BookingSuccessPayload } from './types/booking';
-import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
+import { HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
 import { BookingModal, BookingStep } from './ui/BookingModal';
 import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
@@ -20,6 +21,7 @@ import { StickerWheel } from './ui/StickerWheel';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
+  introReady: false,
   mode: 'character',
   cameraPerspective: 'chase',
   speedKmh: 0,
@@ -53,7 +55,7 @@ const INITIAL_HUD: HudSnapshot = {
   vehicles: [],
   loadProgress: 0,
   loadStage: 'Starting engine',
-  mapId: 'munich',
+  mapId: getSelectedMapId(),
   mapSubtitle: '',
   mapAttribution: null,
   fleetLoadedCount: 0,
@@ -65,6 +67,24 @@ const INITIAL_HUD: HudSnapshot = {
   upsell: null,
 };
 
+/** share of the whole loading bar that is done once the opening call can start (see GameEngine.init) */
+const INTRO_LOAD_SHARE = 0.76;
+
+const PENDING_TRIP_KEY = 'sixtcity.pendingTrip';
+
+/** The trip picked on the call before the page reloaded into that city's map */
+function takePendingTrip(): IntroTrip | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_TRIP_KEY);
+    if (!raw) return null;
+    // only peek: removing here would be lost to StrictMode's double render (removed in the effect)
+    const trip = JSON.parse(raw) as IntroTrip;
+    return trip.city?.mapId === getSelectedMapId() ? trip : null;
+  } catch {
+    return null;
+  }
+}
+
 export const App: React.FC = () => {
   const { isMobile } = useMobileMode();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -74,6 +94,10 @@ export const App: React.FC = () => {
   const [mcpFleet, setMcpFleet] = useState<McpFleetState>(() => sixtMcpStore.getState());
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
   const [introActive, setIntroActive] = useState(false);
+  /** the call is over but the world is still loading: enter it as soon as it is ready */
+  const [pendingEnter, setPendingEnter] = useState<{ trip: IntroTrip | null } | null>(null);
+  const worldReadyRef = useRef(false);
+  worldReadyRef.current = hud.ready;
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
   const [bookingInitialStep, setBookingInitialStep] = useState<BookingStep>(0);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
@@ -103,13 +127,10 @@ export const App: React.FC = () => {
     });
     engineRef.current = engine;
 
+    // Phones get the medium preset: lower pixel ratio, 1024 px shadow map and a shorter draw
+    // distance keep GPU memory and fill rate in a phone's budget (desktop stays on high)
     engine
-      .init(isMobile ? 'medium' : 'high')
-      .then(() => {
-        if (!cancelled) {
-          engine.setPausedForMenu(true);
-        }
-      })
+      .init(detectMobileDevice() ? 'medium' : 'high')
       .catch((err) => {
         if (!cancelled) {
           console.warn('SIXT City init notice:', err);
@@ -270,7 +291,26 @@ export const App: React.FC = () => {
     setIntroActive(true);
   }, []);
 
+  const enterWorld = useCallback(() => {
+    setHasEnteredWorld(true);
+    engineRef.current?.setPausedForMenu(false);
+    engineRef.current?.startAudio();
+    if (!isMobile) {
+      engineRef.current?.requestPointerLock();
+    }
+  }, [isMobile]);
+
   const handleIntroComplete = useCallback((trip: IntroTrip | null) => {
+    // the picked city has its own map: reload into it and carry the trip over
+    if (trip?.city.mapId && trip.city.mapId !== getSelectedMapId()) {
+      try {
+        window.sessionStorage.setItem(PENDING_TRIP_KEY, JSON.stringify(trip));
+      } catch {
+        /* storage blocked: the trip is dropped, the map still switches */
+      }
+      switchMap(trip.city.mapId);
+      return;
+    }
     if (trip) {
       // The trip is the picked city's: its stations and prices. Its playable map plugs in here
       // once it exists (trip.city.mapId); until then every city is driven in the default world.
@@ -285,13 +325,44 @@ export const App: React.FC = () => {
     }
     engineRef.current?.stopIntroCutscene();
     setIntroActive(false);
-    setHasEnteredWorld(true);
-    engineRef.current?.setPausedForMenu(false);
-    engineRef.current?.startAudio();
-    if (!isMobile) {
-      engineRef.current?.requestPointerLock();
+    // the world keeps loading behind the call: if it is not done yet, wait for it on the loading screen
+    if (worldReadyRef.current) enterWorld();
+    else setPendingEnter({ trip });
+  }, [enterWorld]);
+
+  useEffect(() => {
+    if (pendingEnter && hud.ready) {
+      setPendingEnter(null);
+      enterWorld();
     }
-  }, [isMobile]);
+  }, [pendingEnter, hud.ready, enterWorld]);
+
+  // back from a city switch on the call: skip the title screen, the call already happened
+  const pendingTripRef = useRef<IntroTrip | null | undefined>(undefined);
+  if (pendingTripRef.current === undefined) pendingTripRef.current = takePendingTrip();
+  useEffect(() => {
+    const trip = pendingTripRef.current;
+    if (trip && hud.ready && !hasEnteredWorld && !introActive) {
+      pendingTripRef.current = null;
+      try {
+        window.sessionStorage.removeItem(PENDING_TRIP_KEY);
+      } catch {
+        /* storage blocked */
+      }
+      handleIntroComplete(trip);
+    }
+  }, [hud.ready, hasEnteredWorld, introActive, handleIntroComplete]);
+
+  // safety net: once the player is in the world the intro set must be gone
+  useEffect(() => {
+    if (hasEnteredWorld && !introActive) engineRef.current?.stopIntroCutscene();
+  }, [hasEnteredWorld, introActive, hud.ready]);
+
+  // Two loading phases: the screen before the call waits only for what the call needs (the engine
+  // flips introReady); the one after it, if it is still shown, waits for the rest of the world
+  const waitingForWorld = pendingEnter !== null || pendingTripRef.current != null;
+  const introProgress = hud.introReady ? 1 : Math.min(1, hud.loadProgress / INTRO_LOAD_SHARE);
+  const worldProgress = Math.min(1, Math.max(0, (hud.loadProgress - INTRO_LOAD_SHARE) / (1 - INTRO_LOAD_SHARE)));
 
   const handleCanvasClick = useCallback(() => {
     if (hasEnteredWorld && !bookingVehicle && !bookingSuccess && !insurancePrompt) {
@@ -301,18 +372,6 @@ export const App: React.FC = () => {
       }
     }
   }, [hasEnteredWorld, bookingVehicle, bookingSuccess, insurancePrompt, isMobile]);
-
-  const handleChangeQuality = useCallback((quality: GraphicsQuality) => {
-    engineRef.current?.setQuality(quality);
-  }, []);
-
-  const handleToggleDebug = useCallback(() => {
-    engineRef.current?.toggleDebugMode();
-  }, []);
-
-  const handleToggleCamera = useCallback(() => {
-    engineRef.current?.toggleCameraPerspective();
-  }, []);
 
   const handleDebugCrash = useCallback(() => {
     engineRef.current?.simulateCrashOnActiveVehicle(36);
@@ -374,8 +433,8 @@ export const App: React.FC = () => {
 
       {!hasEnteredWorld && !introActive && (
         <LoadingScreen
-          ready={hud.ready}
-          progress={hud.loadProgress}
+          ready={hud.introReady && !waitingForWorld}
+          progress={pendingEnter ? worldProgress : waitingForWorld ? hud.loadProgress : introProgress}
           stage={hud.loadStage}
           onStart={handlePlay}
         />
@@ -391,11 +450,7 @@ export const App: React.FC = () => {
           mcpFleet={mcpFleet}
           isMobile={isMobile}
           onOpenBooking={handleOpenBooking}
-          onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
           finishing={finishing !== null}
-          onChangeQuality={handleChangeQuality}
-          onToggleDebug={handleToggleDebug}
-          onToggleCamera={handleToggleCamera}
           onEnterVehicle={handleEnterVehicle}
           onClaimWasted={handleClaimWasted}
           onDebugCrash={handleDebugCrash}

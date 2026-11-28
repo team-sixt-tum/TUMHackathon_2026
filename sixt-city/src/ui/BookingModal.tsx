@@ -88,6 +88,15 @@ const CAMERA_PILLS: Array<{ id: BookingCameraAngle; label: string }> = [
   { id: 'wide', label: 'WIDE' },
 ];
 
+/** Coerce autofilled / hand-typed phone numbers into the "+<country code>…" form Sixt requires. */
+function normalizePhoneNumber(raw: string, defaultCountryCode = '49'): string {
+  const value = raw.trim();
+  if (!value || value.startsWith('+')) return value;
+  if (value.startsWith('00')) return `+${value.slice(2).trimStart()}`;
+  if (value.startsWith('0')) return `+${defaultCountryCode} ${value.slice(1).trimStart()}`;
+  return value;
+}
+
 function renderItemIcon(key: WorldItemIconKey, size = 15): React.ReactNode {
   switch (key) {
     case 'baby':
@@ -233,7 +242,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       .catch((err) => {
         if (!cancelled) {
           setDraftLoading(false);
-          setErrorMsg(err instanceof Error ? err.message : 'Could not load live SIXT draft');
+          setErrorMsg(err instanceof Error ? err.message : 'Could not load booking options');
         }
       });
 
@@ -563,20 +572,27 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const contractPickupAt = splitDateTime(mcpOffer?.pickupDateTime, pickupDate);
   const contractReturnAt = splitDateTime(mcpOffer?.returnDateTime, returnDate);
 
-  const driverValid =
-    firstName.trim().length > 0 &&
-    lastName.trim().length > 0 &&
-    driverEmail.includes('@') &&
-    phoneNumber.trim().startsWith('+') &&
-    /^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth);
+  // Browser autofill usually inserts the phone in national format ("0151 …")
+  // or with a "00" prefix; Sixt's ConfigureDriver only accepts "+<country code>…".
+  const driverPhone = normalizePhoneNumber(phoneNumber);
+  const driverIssues: string[] = [];
+  if (!firstName.trim()) driverIssues.push('first name');
+  if (!lastName.trim()) driverIssues.push('last name');
+  if (!/^\S+@\S+\.\S+$/.test(driverEmail.trim())) driverIssues.push('email');
+  if (!/^\+\d{7,15}$/.test(driverPhone.replace(/[\s()./-]/g, ''))) {
+    driverIssues.push('phone (with country code, e.g. +49 151 12345678)');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) driverIssues.push('date of birth');
 
   const handleConfirm = async () => {
     if (submitting || updatingConfig) return;
-    if (!driverValid) {
-      setErrorMsg('Check your Driver License fields (phone needs country code like +49…).');
+    if (driverIssues.length > 0) {
+      // goToStep clears the error banner, so set the message after navigating.
       goToStep(2);
+      setErrorMsg(`Check your driver details: ${driverIssues.join(', ')}.`);
       return;
     }
+    if (driverPhone !== phoneNumber) setPhoneNumber(driverPhone);
 
     setSubmitting(true);
     setErrorMsg(null);
@@ -590,7 +606,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             firstName: firstName.trim(),
             lastName: lastName.trim(),
             email: driverEmail.trim(),
-            phoneNumber: phoneNumber.trim(),
+            phoneNumber: driverPhone,
             dateOfBirth: dateOfBirth.trim(),
           },
           draft.currency
@@ -602,7 +618,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           );
         }
 
-        setConfirmStage('PULLING LIVE CONTRACT…');
+        setConfirmStage('PREPARING BOOKING…');
         const summary = await getMcpBookingSummary(draft.bookingId, draft.currency);
 
         const consentIds: string[] = [];
@@ -680,7 +696,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           days: mcpOffer.rentalDays,
           driverName: `${firstName.trim()} ${lastName.trim()}`,
           driverEmail: driverEmail.trim(),
-          driverPhone: phoneNumber.trim(),
+          driverPhone,
           mileageTitle: summary.mileagePlan?.label || milePlan?.title || 'Standard Mileage',
           mileagePriceLabel: summary.mileagePlan?.price_label || milePlan?.price_label || 'Included',
           protectionName: summary.protection?.name || protPkg?.name || 'Standard Cover',
@@ -694,7 +710,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           paymentPlan: summary.paymentPlan || 'Pay on pickup',
         });
       } else {
-        setConfirmStage('ISSUING DEMO KEYS…');
+        setConfirmStage('LOCKING IN KEYS…');
         const res = await submitMockBooking({
           vehicle,
           pickupDate,
@@ -728,7 +744,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           days: res.days,
           driverName: res.driverName,
           driverEmail: driverEmail.trim(),
-          driverPhone: phoneNumber.trim(),
+          driverPhone,
           mileageTitle: 'Unlimited Kilometers',
           mileagePriceLabel: 'Included',
           protectionName:
@@ -759,7 +775,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           ],
           roadVoucherEur: roadVoucher > 0 ? roadVoucher : undefined,
           totalPriceLabel: `€${res.grandTotal.toFixed(2)} EUR`,
-          paymentPlan: 'Simulated offline demo',
+          paymentPlan: 'Pay on pickup',
         });
       }
     } catch (err) {
@@ -794,14 +810,6 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       {/* TOP LEFT: In-game Deal Header */}
       <div className="deal-top-left">
         <SixtLogo height={24} />
-        <span className={`deal-mcp-tag ${mcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : 'dim'}`}>
-          <i className={`fx-dot ${mcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : ''}`} />
-          {mcpOffer
-            ? mcpFleet.source === 'snapshot'
-              ? 'STAGE SNAPSHOT'
-              : 'LIVE SIXT MCP'
-            : 'OFFLINE DEMO'}
-        </span>
       </div>
 
       {/* TOP RIGHT: Live 3D Showroom Camera Angle Switcher + Close */}
@@ -891,9 +899,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 <div className="deal-empty-note">
                   {draftLoading
                     ? 'Loading SIXT extras…'
-                    : mcpOffer
-                      ? 'No extras available for this offer'
-                      : 'No live SIXT offer for this car'}
+                    : 'No extras available for this vehicle'}
                 </div>
               )}
             </div>
@@ -1085,6 +1091,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       type="text"
                       value={firstName}
                       onChange={(e) => setFirstName(e.target.value)}
+                      name="given-name"
+                      autoComplete="given-name"
                       required
                     />
                   </label>
@@ -1094,6 +1102,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       type="text"
                       value={lastName}
                       onChange={(e) => setLastName(e.target.value)}
+                      name="family-name"
+                      autoComplete="family-name"
                       required
                     />
                   </label>
@@ -1103,15 +1113,20 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       type="email"
                       value={driverEmail}
                       onChange={(e) => setDriverEmail(e.target.value)}
+                      name="email"
+                      autoComplete="email"
                       required
                     />
                   </label>
                   <label className="deal-field">
-                    <span>PHONE (+CC)</span>
+                    <span>PHONE</span>
                     <input
                       type="tel"
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
+                      onBlur={() => setPhoneNumber(normalizePhoneNumber(phoneNumber))}
+                      name="tel"
+                      autoComplete="tel"
                       placeholder="+49 151 12345678"
                       required
                     />
@@ -1122,6 +1137,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       type="date"
                       value={dateOfBirth}
                       onChange={(e) => setDateOfBirth(e.target.value)}
+                      name="bday"
+                      autoComplete="bday"
                       required
                     />
                   </label>
@@ -1279,7 +1296,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             <div>
               <span className="deal-total-label">ESTIMATED TOTAL</span>
               <span className="deal-total-sub">
-                {mcpOffer ? `${mcpOffer.rentalDays} days · Pay on pickup · €0 now` : 'Offline demo'}
+                {mcpOffer ? mcpOffer.rentalDays : fallbackEstimate.days} days · Pay on pickup · €0 now
               </span>
             </div>
             <strong className="deal-total-value">

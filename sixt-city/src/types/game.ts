@@ -102,6 +102,8 @@ export interface VehicleConfig {
     radius: number;
     maxZ: number;
     tiltX?: number;
+    /** Optional cutoff along the tilted steering column axis (depth behind `center` toward the dash) to exclude stalks/shroud */
+    maxColumnDepth?: number;
     /** When true, splits triangles directly by cylinder volume (handles wheels welded to the column) */
     splitByVolume?: boolean;
   };
@@ -240,6 +242,8 @@ export interface HudNpcSpeech {
 
 export interface HudSnapshot {
   ready: boolean;
+  /** the opening call can start while the rest of the world still loads */
+  introReady: boolean;
   mode: ControlMode;
   cameraPerspective: CameraPerspective;
   speedKmh: number;

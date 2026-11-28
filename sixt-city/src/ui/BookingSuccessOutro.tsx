@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import {
   Baby,
   Briefcase,
@@ -137,13 +138,6 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
     onReplay();
   };
 
-  const sourceLabel =
-    payload.isLiveMcp && payload.source !== 'snapshot'
-      ? 'LIVE SIXT MCP'
-      : payload.isLiveMcp
-        ? 'SIXT MUNICH STAGE'
-        : 'DEMO RESERVATION';
-
   const pickedUpCount = payload.equippedItems.filter((i) => i.pickedUpInWorld).length;
 
   return (
@@ -190,7 +184,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
       <div className={`outro-slam ${bannerSettled ? 'settled' : ''}`}>
         <div className="outro-slam-kicker">
           <span className="outro-live-dot" />
-          {sourceLabel} · {payload.paymentPlan.toUpperCase()}
+          SIXT RESERVATION · {payload.paymentPlan.toUpperCase()}
         </div>
         <h1 className="outro-slam-title">KEYS LOCKED IN</h1>
         <div className="outro-slam-sub">
@@ -204,7 +198,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
       <div className={`outro-caption ${bannerSettled ? 'visible' : ''}`}>
         <div className="outro-caption-route">
           <MapPin size={12} />
-          <span>LUDWIGSTRASSE → SIEGESTOR · MUNICH</span>
+          <span>{MAP_LABELS[getSelectedMapId()].outroRoute}</span>
         </div>
         <p className="outro-caption-line">
           {payload.driverName} is rolling out in the {payload.vehicleTitle}.
@@ -222,10 +216,6 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
             <div className="outro-stamp-row">
               <span className="outro-passed-pill">
                 <KeyRound size={11} /> CONFIRMED
-              </span>
-              <span className="outro-mcp-pill">
-                <i className="fx-dot ok" />
-                {sourceLabel}
               </span>
             </div>
             <div className="outro-code-block">
@@ -254,7 +244,6 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
             <div className="outro-car-details">
               <div className="outro-car-tags">
                 <span>{payload.bodyStyle}</span>
-                {payload.acrissCode && <span className="mono">{payload.acrissCode}</span>}
               </div>
               <h3>{payload.vehicleTitle}</h3>
               <div className="outro-car-specs">
@@ -271,33 +260,35 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
 
           {/* Route: both ends of the trip in full — station, address, opening hours, date & time */}
           <section className="outro-section outro-route" aria-label="Pickup and return">
-            <div className="outro-route-stop">
-              <i className="outro-route-node" />
-              <div className="outro-route-body">
-                <span className="outro-micro-label">
-                  <MapPin size={10} /> PICKUP
-                </span>
-                <strong>{payload.pickupLocation}</strong>
-                {payload.pickupAddress && <span className="outro-route-addr">{payload.pickupAddress}</span>}
-                {payload.pickupHours && (
-                  <span className="outro-route-hours">
-                    <Clock size={9} /> OPEN {payload.pickupHours}
+            <div className="outro-route-origin">
+              <div className="outro-route-stop">
+                <i className="outro-route-node" />
+                <div className="outro-route-body">
+                  <span className="outro-micro-label">
+                    <MapPin size={10} /> PICKUP
                   </span>
-                )}
+                  <strong>{payload.pickupLocation}</strong>
+                  {payload.pickupAddress && <span className="outro-route-addr">{payload.pickupAddress}</span>}
+                  {payload.pickupHours && (
+                    <span className="outro-route-hours">
+                      <Clock size={9} /> OPEN {payload.pickupHours}
+                    </span>
+                  )}
+                </div>
+                <div className="outro-route-when">
+                  <strong>{formatDateNice(payload.pickupDate)}</strong>
+                  <span>{payload.pickupTime}</span>
+                </div>
               </div>
-              <div className="outro-route-when">
-                <strong>{formatDateNice(payload.pickupDate)}</strong>
-                <span>{payload.pickupTime}</span>
-              </div>
-            </div>
 
-            <div className="outro-route-leg">
-              <span className="outro-route-days">
-                <Calendar size={10} /> {payload.days} {payload.days === 1 ? 'DAY' : 'DAYS'}
-              </span>
-              <span className={`outro-route-kind ${payload.isOneWay ? 'oneway' : ''}`}>
-                {payload.isOneWay ? 'ONE-WAY' : 'SAME STATION'}
-              </span>
+              <div className="outro-route-leg">
+                <span className="outro-route-days">
+                  <Calendar size={10} /> {payload.days} {payload.days === 1 ? 'DAY' : 'DAYS'}
+                </span>
+                <span className={`outro-route-kind ${payload.isOneWay ? 'oneway' : ''}`}>
+                  {payload.isOneWay ? 'ONE-WAY' : 'SAME STATION'}
+                </span>
+              </div>
             </div>
 
             <div className="outro-route-stop return">
@@ -321,13 +312,13 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
             </div>
           </section>
 
-          {/* Collected In-World Items & MCP Add-Ons */}
+          {/* Collected In-World Items & Add-Ons */}
           <section className="outro-section">
             <div className="outro-sec-title">
               <Package size={12} />
-              <span>LOADED GEAR &amp; MCP EXTRAS</span>
+              <span>EXTRAS &amp; ADD-ONS</span>
               {pickedUpCount > 0 && (
-                <em className="outro-sec-chip">{pickedUpCount} COLLECTED IN-WORLD</em>
+                <em className="outro-sec-chip">{pickedUpCount} COLLECTED</em>
               )}
             </div>
 
@@ -354,7 +345,6 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
                         {item.quantity > 1 && <span className="outro-qty">×{item.quantity}</span>}
                       </div>
                       <div className="outro-gear-meta">
-                        <span className="outro-code-chip">{item.chargeCode}</span>
                         {item.pickedUpInWorld && item.foundAt ? (
                           <span className="outro-origin">PICKED UP · {item.foundAt.toUpperCase()}</span>
                         ) : (
@@ -430,9 +420,9 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
                 </div>
               )}
               {emailState.status === 'error' && (
-                <div className="outro-email-pill error" title={emailState.detail}>
+                <div className="outro-email-pill error">
                   <Mail size={11} />
-                  <span>Email delivery failed: {emailState.detail || 'Check Resend config'}</span>
+                  <span>Confirmation email could not be sent</span>
                 </div>
               )}
             </div>

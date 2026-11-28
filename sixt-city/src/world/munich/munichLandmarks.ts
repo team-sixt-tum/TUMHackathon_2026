@@ -12,6 +12,8 @@ export interface MunichLandmarksResult {
   keepClearZones: Array<{ x: number; z: number; r: number }>;
   /** meshes moved by update() every frame (their matrices must stay live) */
   animated: Set<THREE.Object3D>;
+  /** called every frame with the camera position (e.g. distant skyline landmarks) */
+  onCamera?: (cameraPosition: THREE.Vector3) => void;
 }
 
 export interface MunichLandmarksOptions {
@@ -19,6 +21,8 @@ export interface MunichLandmarksOptions {
   waterPolys: Array<{ o: Ring; hs?: Ring[] }>;
   isFree: (x: number, z: number, r: number) => boolean;
   onCarriageway: (x: number, z: number) => boolean;
+  /** turnaround island behind the Siegestor (Leopoldstraße): gets a Gärtner-Brunnen sized to it */
+  siegestorRondell?: { x: number; z: number; radius: number } | null;
 }
 
 /**
@@ -73,7 +77,7 @@ interface FountainParticleSystem {
   specs: FountainParticleSpec[];
 }
 
-interface AnimatedWater {
+export interface AnimatedWater {
   plumes: Array<{ mesh: THREE.Mesh; baseY: number; baseScaleY: number; phase: number; amp: number }>;
   veils: Array<{ mesh: THREE.Mesh; phase: number }>;
   rings: Array<{ mesh: THREE.Mesh; phase: number }>;
@@ -156,7 +160,7 @@ function createDropletTexture(): THREE.CanvasTexture {
 
 /* ================================================================ shared materials */
 
-function createMaterials() {
+export function createMaterials() {
   const limestone = new THREE.MeshStandardMaterial({ color: '#ddd2bc', roughness: 0.84, metalness: 0.02 });
   const limestoneTrim = new THREE.MeshStandardMaterial({ color: '#ebe3d2', roughness: 0.78, metalness: 0.02 });
   const limestoneDark = new THREE.MeshStandardMaterial({ color: '#bfb59e', roughness: 0.88, metalness: 0.02 });
@@ -266,9 +270,9 @@ function createMaterials() {
   };
 }
 
-type Materials = ReturnType<typeof createMaterials>;
+export type Materials = ReturnType<typeof createMaterials>;
 
-function castReceive<T extends THREE.Object3D>(obj: T, cast = true, receive = true): T {
+export function castReceive<T extends THREE.Object3D>(obj: T, cast = true, receive = true): T {
   obj.traverse((c) => {
     if (c instanceof THREE.Mesh) {
       c.castShadow = cast;
@@ -279,7 +283,7 @@ function castReceive<T extends THREE.Object3D>(obj: T, cast = true, receive = tr
 }
 
 /** Creates an extruded wall block with a semicircular arched opening cut out of the bottom */
-function createArchSpandrel(
+export function createArchSpandrel(
   width: number,
   totalHeight: number,
   archHalfW: number,
@@ -305,7 +309,7 @@ function createArchSpandrel(
 }
 
 /** Creates a projecting semicircular archivolt molding frame around an arch */
-function createArchivolt(
+export function createArchivolt(
   archHalfW: number,
   thickness: number,
   depth: number,
@@ -322,7 +326,7 @@ function createArchivolt(
 }
 
 /** Classical column with plinth, base torus, tapered shaft, and Corinthian-style capital */
-function createClassicalColumn(
+export function createClassicalColumn(
   height: number,
   radius: number,
   matShaft: THREE.Material,
@@ -357,7 +361,7 @@ function createClassicalColumn(
 }
 
 /** Sculpted classical standing statue silhouette (pedestal + robed figure) */
-function createStatueOnPedestal(
+export function createStatueOnPedestal(
   pedH: number,
   statueH: number,
   pedMat: THREE.Material,
@@ -403,7 +407,7 @@ function createStatueOnPedestal(
 }
 
 /** Sculpted Bavarian lion silhouette (for Feldherrnhalle stairs & Siegestor Quadriga) */
-function createLion(scale: number, material: THREE.Material, seated = false): THREE.Group {
+export function createLion(scale: number, material: THREE.Material, seated = false): THREE.Group {
   const g = new THREE.Group();
   if (seated) {
     // proud seated heraldic lion (Feldherrnhalle style)
@@ -702,7 +706,7 @@ function buildFeldherrnhalle(mats: Materials, physics: PhysicsWorld): THREE.Grou
 
 /* ================================================================ 2. Siegestor */
 
-function createInscriptionTexture(lines: string[], bg = '#dfd6c2'): THREE.CanvasTexture {
+export function createInscriptionTexture(lines: string[], bg = '#dfd6c2'): THREE.CanvasTexture {
   return canvasTexture(
     512,
     (ctx, s) => {
@@ -911,10 +915,17 @@ function buildLmuFountain(
   mats: Materials,
   physics: PhysicsWorld,
   anim: AnimatedWater,
-  phaseOffset: number
+  phaseOffset: number,
+  /** uniform size factor and ground height (a smaller copy standing on a traffic island) */
+  scale = 1,
+  baseY = 0,
+  /** false where the spot already has its own collider */
+  collider = true
 ): THREE.Group {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.name = 'LmuBrunnen';
+  g.position.set(x, baseY, z);
+  g.scale.setScalar(scale);
 
   // 1. 16-sided stepped granite terrace & straight-walled paneled basin (exact real LMU look)
   const step1 = new THREE.Mesh(new THREE.CylinderGeometry(6.25, 6.38, 0.22, 16), mats.granite);
@@ -1101,14 +1112,14 @@ function buildLmuFountain(
   g.add(points);
   anim.particles.push({ positions, attr, specs });
 
-  physics.addStaticCylinder(x, 0.85, z, 0.85, 5.95);
+  if (collider) physics.addStaticCylinder(x, baseY + 0.85 * scale, z, 0.85 * scale, 5.95 * scale);
   return g;
 }
 
 /* ================================================================ 4. Weitere Münchner Brunnen */
 
 /** Creates a 3D granite wall tracing an arbitrary OSM water polygon ring */
-function buildPolygonRim(ring: Ring, height: number, thickness: number, mat: THREE.Material): THREE.Group {
+export function buildPolygonRim(ring: Ring, height: number, thickness: number, mat: THREE.Material): THREE.Group {
   const g = new THREE.Group();
   const n = ring.length / 2;
   for (let i = 0; i < n; i++) {
@@ -1127,7 +1138,7 @@ function buildPolygonRim(ring: Ring, height: number, thickness: number, mat: THR
   return g;
 }
 
-function buildWaterSurfaceFromRing(ring: Ring, y: number, mat: THREE.Material): THREE.Mesh {
+export function buildWaterSurfaceFromRing(ring: Ring, y: number, mat: THREE.Material): THREE.Mesh {
   const shape = new THREE.Shape();
   shape.moveTo(ring[0], -ring[1]);
   for (let i = 2; i < ring.length; i += 2) shape.lineTo(ring[i], -ring[i + 1]);
@@ -1294,7 +1305,7 @@ function buildWittelsbacherFountain(
   return g;
 }
 
-function buildCompactPlazaFountain(
+export function buildCompactPlazaFountain(
   x: number,
   z: number,
   radius: number,
@@ -1304,6 +1315,7 @@ function buildCompactPlazaFountain(
   phase: number
 ): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'PlatzBrunnen';
   g.position.set(x, 0, z);
   const pts = [
     new THREE.Vector2(radius - 0.35, 0),
@@ -1978,7 +1990,7 @@ function createRoseWindowTex(): THREE.CanvasTexture {
 }
 
 /** Creates a triangular extruded gabled roof block */
-function createGabledRoof(width: number, ridgeH: number, length: number, mat: THREE.Material): THREE.Mesh {
+export function createGabledRoof(width: number, ridgeH: number, length: number, mat: THREE.Material): THREE.Mesh {
   const shape = new THREE.Shape();
   shape.moveTo(-width / 2, 0);
   shape.lineTo(width / 2, 0);
@@ -2824,7 +2836,7 @@ function buildTheatinerkirche(mats: Materials, physics: PhysicsWorld): THREE.Gro
 
 /* ================================================================ 8e. Bazargebäude am Odeonsplatz (Leo von Klenze) */
 
-function createWidePlaqueTex(text: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
+export function createWidePlaqueTex(text: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 64;
@@ -3084,7 +3096,7 @@ function buildBazarOdeonsplatz(mats: Materials, physics: PhysicsWorld): THREE.Gr
 
 /* ================================================================ 9. Munich U-Bahn "U", MVG "H" & Litfaßsäulen */
 
-function findSafeSpot(
+export function findSafeSpot(
   tx: number,
   tz: number,
   radius: number,
@@ -3371,91 +3383,8 @@ function buildMunichStreetIcons(
   return g;
 }
 
-/* ================================================================ main entry */
-
-export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandmarksResult {
-  const group = new THREE.Group();
-  group.name = 'MunichBespokeLandmarks';
-
-  const mats = createMaterials();
-  const anim: AnimatedWater = {
-    plumes: [],
-    veils: [],
-    rings: [],
-    scrollTextures: [
-      // Negative speedY scrolls LatheGeometry V=0 (top rim) -> V=1 (basin) smoothly downward
-      { tex: mats.wfTexOuter, speedY: -1.45, speedX: 0.03 },
-      { tex: mats.wfTexInner, speedY: -1.9, speedX: -0.04 },
-    ],
-    particles: [],
-  };
-
-  // 1. Feldherrnhalle am Odeonsplatz
-  group.add(buildFeldherrnhalle(mats, opts.physics));
-
-  // 2. Siegestor with 3 open arches & Bavaria Quadriga
-  group.add(buildSiegestor(mats, opts.physics));
-
-  // 3. Twin Gärtner-Brunnen in front of LMU (Geschwister-Scholl-Platz & Professor-Huber-Platz)
-  group.add(buildLmuFountain(16.2, -1075.2, mats, opts.physics, anim, 0));
-  group.add(buildLmuFountain(68.0, -1059.2, mats, opts.physics, anim, 1.7));
-
-  // 4. Reiterstandbild König Ludwig I. am Odeonsplatz
-  group.add(buildKingLudwigMonument(mats, opts.physics));
-
-  // 5. Dianatempel im Hofgarten (open octagonal Renaissance pavilion + copper dome + Tellus Bavarica)
-  group.add(buildDianatempel(mats, opts.physics));
-
-  // 6. Mariensäule am Marienplatz
-  group.add(buildMariensaeule(mats, opts.physics));
-
-  // 7. Bayerische Staatsbibliothek Freitreppe & Vier Gelehrte
-  group.add(buildBsbStairsAndScholars(mats, opts.physics));
-
-  // 7b. LMU Hauptgebäude central entrance portico (Mittelrisalit) + Weiße-Rose-Mahnmal
-  group.add(buildLmuEntranceAndMemorial(mats, opts.physics));
-
-  // 7c. St. Ludwig (Ludwigskirche) with twin 71m towers, rose window, mosaic roof & flanking arcades
-  group.add(buildStLudwig(mats, opts.physics));
-
-  // 7d. Theatinerkirche St. Kajetan am Odeonsplatz (Baroque saffron-yellow facade, twin volute towers & 71m dome)
-  group.add(buildTheatinerkirche(mats, opts.physics));
-
-  // 7e. Bazargebäude am Odeonsplatz (Leo von Klenze 5-wing arcade complex & Café Tambosi)
-  group.add(buildBazarOdeonsplatz(mats, opts.physics));
-
-  // 8. Fischbrunnen am Marienplatz
-  group.add(buildFischbrunnen(-339.5, 418.1, mats, opts.physics, anim));
-
-  // 9. Match remaining fountain water polygons in PLAY (Stachus-Brunnen, Wittelsbacherbrunnen, Finanzgarten, Rindermarkt)
-  const findWaterNear = (tx: number, tz: number, maxDist: number): Ring | null => {
-    for (const w of opts.waterPolys) {
-      let sx = 0;
-      let sz = 0;
-      const n = w.o.length / 2;
-      for (let i = 0; i < w.o.length; i += 2) {
-        sx += w.o[i];
-        sz += w.o[i + 1];
-      }
-      if (Math.hypot(sx / n - tx, sz / n - tz) < maxDist) return w.o;
-    }
-    return null;
-  };
-
-  const stachusRing = findWaterNear(-1096.8, 196.1, 20);
-  if (stachusRing) group.add(buildStachusFountain(stachusRing, mats, opts.physics, anim));
-
-  const wittelsRing = findWaterNear(-846.0, -39.5, 20);
-  if (wittelsRing) group.add(buildWittelsbacherFountain(wittelsRing, mats, opts.physics, anim));
-
-  // Finanzgarten / Odeonsplatz fountain & Rindermarktbrunnen
-  group.add(buildCompactPlazaFountain(-113.0, -395.4, 2.7, mats, opts.physics, anim, 3.1));
-  group.add(buildCompactPlazaFountain(-506.4, 540.1, 4.2, mats, opts.physics, anim, 4.4));
-
-  // 10. Iconic Munich U-Bahn "U", MVG "H" Haltestellen, & Litfaßsäulen
-  group.add(buildMunichStreetIcons(mats, opts));
-
-  const update = (elapsedTime: number) => {
+/** Animates fountain plumes, veils, ripples, waterfall textures and spray particles */
+export function animateWater(anim: AnimatedWater, elapsedTime: number): void {
     for (const st of anim.scrollTextures) {
       st.tex.offset.y = (elapsedTime * st.speedY) % 1;
       st.tex.offset.x = (elapsedTime * st.speedX) % 1;
@@ -3515,7 +3444,100 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
       }
       ps.attr.needsUpdate = true;
     }
+}
+
+/* ================================================================ main entry */
+
+export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandmarksResult {
+  const group = new THREE.Group();
+  group.name = 'MunichBespokeLandmarks';
+
+  const mats = createMaterials();
+  const anim: AnimatedWater = {
+    plumes: [],
+    veils: [],
+    rings: [],
+    scrollTextures: [
+      // Negative speedY scrolls LatheGeometry V=0 (top rim) -> V=1 (basin) smoothly downward
+      { tex: mats.wfTexOuter, speedY: -1.45, speedX: 0.03 },
+      { tex: mats.wfTexInner, speedY: -1.9, speedX: -0.04 },
+    ],
+    particles: [],
   };
+
+  // 1. Feldherrnhalle am Odeonsplatz
+  group.add(buildFeldherrnhalle(mats, opts.physics));
+
+  // 2. Siegestor with 3 open arches & Bavaria Quadriga
+  group.add(buildSiegestor(mats, opts.physics));
+
+  // 3. Twin Gärtner-Brunnen in front of LMU (Geschwister-Scholl-Platz & Professor-Huber-Platz)
+  group.add(buildLmuFountain(16.2, -1075.2, mats, opts.physics, anim, 0));
+  group.add(buildLmuFountain(68.0, -1059.2, mats, opts.physics, anim, 1.7));
+
+  // 3b. The same Gärtner-Brunnen on the turnaround island behind the Siegestor, sized to the
+  // island so the driving loop around it stays free (the island brings its own collider)
+  const sr = opts.siegestorRondell;
+  if (sr) {
+    group.add(buildLmuFountain(sr.x, sr.z, mats, opts.physics, anim, 3.3, sr.radius / 6.38, 0.34, false));
+  }
+
+  // 4. Reiterstandbild König Ludwig I. am Odeonsplatz
+  group.add(buildKingLudwigMonument(mats, opts.physics));
+
+  // 5. Dianatempel im Hofgarten (open octagonal Renaissance pavilion + copper dome + Tellus Bavarica)
+  group.add(buildDianatempel(mats, opts.physics));
+
+  // 6. Mariensäule am Marienplatz
+  group.add(buildMariensaeule(mats, opts.physics));
+
+  // 7. Bayerische Staatsbibliothek Freitreppe & Vier Gelehrte
+  group.add(buildBsbStairsAndScholars(mats, opts.physics));
+
+  // 7b. LMU Hauptgebäude central entrance portico (Mittelrisalit) + Weiße-Rose-Mahnmal
+  group.add(buildLmuEntranceAndMemorial(mats, opts.physics));
+
+  // 7c. St. Ludwig (Ludwigskirche) with twin 71m towers, rose window, mosaic roof & flanking arcades
+  group.add(buildStLudwig(mats, opts.physics));
+
+  // 7d. Theatinerkirche St. Kajetan am Odeonsplatz (Baroque saffron-yellow facade, twin volute towers & 71m dome)
+  group.add(buildTheatinerkirche(mats, opts.physics));
+
+  // 7e. Bazargebäude am Odeonsplatz (Leo von Klenze 5-wing arcade complex & Café Tambosi)
+  group.add(buildBazarOdeonsplatz(mats, opts.physics));
+
+  // 8. Fischbrunnen am Marienplatz
+  group.add(buildFischbrunnen(-339.5, 418.1, mats, opts.physics, anim));
+
+  // 9. Match remaining fountain water polygons in PLAY (Stachus-Brunnen, Wittelsbacherbrunnen, Finanzgarten, Rindermarkt)
+  const findWaterNear = (tx: number, tz: number, maxDist: number): Ring | null => {
+    for (const w of opts.waterPolys) {
+      let sx = 0;
+      let sz = 0;
+      const n = w.o.length / 2;
+      for (let i = 0; i < w.o.length; i += 2) {
+        sx += w.o[i];
+        sz += w.o[i + 1];
+      }
+      if (Math.hypot(sx / n - tx, sz / n - tz) < maxDist) return w.o;
+    }
+    return null;
+  };
+
+  const stachusRing = findWaterNear(-1096.8, 196.1, 20);
+  if (stachusRing) group.add(buildStachusFountain(stachusRing, mats, opts.physics, anim));
+
+  const wittelsRing = findWaterNear(-846.0, -39.5, 20);
+  if (wittelsRing) group.add(buildWittelsbacherFountain(wittelsRing, mats, opts.physics, anim));
+
+  // Finanzgarten / Odeonsplatz fountain & Rindermarktbrunnen
+  group.add(buildCompactPlazaFountain(-113.0, -395.4, 2.7, mats, opts.physics, anim, 3.1));
+  group.add(buildCompactPlazaFountain(-506.4, 540.1, 4.2, mats, opts.physics, anim, 4.4));
+
+  // 10. Iconic Munich U-Bahn "U", MVG "H" Haltestellen, & Litfaßsäulen
+  group.add(buildMunichStreetIcons(mats, opts));
+
+  const update = (elapsedTime: number) => animateWater(anim, elapsedTime);
 
   const landmarks = [
     { n: 'Feldherrnhalle · Odeonsplatz', x: -255.1, z: -75.3 },
@@ -3533,6 +3555,7 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
     { n: 'Theatinerkirche St. Kajetan', x: -279.32, z: -113.32 },
     { n: 'Bazargebäude · Odeonsplatz', x: -170.95, z: -275.75 },
   ];
+  if (sr) landmarks.push({ n: 'Brunnen am Siegestor · Leopoldstraße', x: sr.x, z: sr.z });
 
   const keepClearZones = [
     { x: -255.1, z: -75.3, r: 22 },

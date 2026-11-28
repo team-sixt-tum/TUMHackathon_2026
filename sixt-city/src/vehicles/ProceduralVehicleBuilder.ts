@@ -9,6 +9,8 @@ export interface BuiltVehicleVisuals {
   brakeLightMat: THREE.MeshStandardMaterial;
   reverseLightMat: THREE.MeshStandardMaterial;
   steeringWheelNode?: THREE.Object3D;
+  /** Hinged front-left (driver) door pivot in chassis space; negative rotation.y swings the door open outward (+X) */
+  driverDoorPivot?: THREE.Object3D;
   isExternalModel: boolean;
   /** Cabin parts (seats, dashboard, steering wheel …): only rendered close up or when driving */
   interiorParts?: THREE.Object3D[];
@@ -187,12 +189,44 @@ export function buildProceduralVehicle(config: VehicleConfig): BuiltVehicleVisua
     chassisMesh.add(lightBar);
   }
 
-  // Side mirrors
-  for (const sx of [-1, 1]) {
-    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.15), accentMat);
-    mirror.position.set(sx * (w * 0.5 + 0.07), lowerBodyY + bodyH * 0.48, l * 0.14);
-    chassisMesh.add(mirror);
-  }
+  // Passenger-side mirror (driver-side mirror is mounted on the hinged driverDoorPivot below)
+  const rightMirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.15), accentMat);
+  rightMirror.position.set(-(w * 0.5 + 0.07), lowerBodyY + bodyH * 0.48, l * 0.14);
+  chassisMesh.add(rightMirror);
+
+  // Hinged front-left (driver) door panel + handle + mirror so procedural vehicles open their door too
+  const doorLen = Math.min(1.22, l * 0.27);
+  const doorH = bodyH * 0.96;
+  const doorHingeZ = l * 0.19;
+  const driverDoorPivot = new THREE.Group();
+  driverDoorPivot.name = 'DriverDoorPivot';
+  driverDoorPivot.position.set(w * 0.5 - 0.02, lowerBodyY, doorHingeZ);
+
+  const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorH, doorLen), paintMat);
+  doorPanel.position.set(0.015, 0, -doorLen * 0.5);
+  doorPanel.castShadow = true;
+  driverDoorPivot.add(doorPanel);
+
+  const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.16), chromeMat);
+  doorHandle.position.set(0.055, doorH * 0.22, -doorLen * 0.78);
+  driverDoorPivot.add(doorHandle);
+
+  const leftMirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.15), accentMat);
+  leftMirror.position.set(0.09, bodyH * 0.48, l * 0.14 - doorHingeZ);
+  driverDoorPivot.add(leftMirror);
+
+  driverDoorPivot.userData.doorBounds = {
+    minX: w * 0.5 - 0.05,
+    maxX: w * 0.5 + 0.05,
+    minY: lowerBodyY - doorH * 0.5,
+    maxY: lowerBodyY + doorH * 0.5,
+    minZ: doorHingeZ - doorLen,
+    maxZ: doorHingeZ,
+    hingeX: w * 0.5 - 0.02,
+    hingeY: lowerBodyY,
+    hingeZ: doorHingeZ,
+  };
+  chassisMesh.add(driverDoorPivot);
 
   // Wheel arch flares (subtle sport stance or rugged SUV arches)
   const flareThickness = style === 'boxySuv' ? 0.12 : 0.06;
@@ -415,6 +449,7 @@ export function buildProceduralVehicle(config: VehicleConfig): BuiltVehicleVisua
     wheelNodes: wheelNodes as [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D],
     brakeLightMat,
     reverseLightMat,
+    driverDoorPivot,
     isExternalModel: false,
   };
 }

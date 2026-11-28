@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
+import { getSelectedMapId, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
@@ -19,27 +20,47 @@ interface LoadingSlide {
 const SLIDES: LoadingSlide[] = [
   {
     id: 'flughafen',
-    image: '/loading/slide-03-flughafen.jpg',
+    image: '/loading/slide-03-flughafen.webp',
     lines: ['Überflieger mit', 'Straßenzulassung.'],
   },
   {
     id: 'isar',
-    image: '/loading/slide-04-isar.jpg',
-    lines: ['Von 0 auf Isar', 'in 4,2 Sekunden.'],
+    image: '/loading/slide-04-isar.webp',
+    lines: [], // filled per city (its river or sea), see slideLines()
   },
   {
     id: 'odeonsplatz',
-    image: '/loading/slide-01-odeonsplatz.jpg',
+    image: '/loading/slide-01-odeonsplatz.webp',
     lines: ['Traum zu glauben.'],
   },
   {
     id: 'marienplatz',
-    image: '/loading/slide-02-marienplatz.jpg',
+    image: '/loading/slide-02-marienplatz.webp',
     lines: ['„Ich bin gleich da.“ sagen.', 'Und meinen.'],
   },
 ];
 
 const SLIDE_DURATION_MS = 5600;
+
+/** The water of each city, for the "0 to ..." slide */
+const CITY_WATER: Record<MapId, string> = {
+  munich: 'Isar',
+  berlin: 'Spree',
+  paris: 'Seine',
+  barcelona: 'Mittelmeer',
+  rome: 'Tiber',
+  amsterdam: 'Amstel',
+  newyork: 'Hudson',
+  hamburg: 'Alster',
+  frankfurt: 'Main',
+  mallorca: 'Mittelmeer',
+};
+
+function slideLines(slide: LoadingSlide): string[] {
+  if (slide.id !== 'isar') return slide.lines;
+  const water = CITY_WATER[getSelectedMapId()] ?? 'Isar';
+  return [`Von 0 auf ${water}`, 'in 4,2 Sekunden.'];
+}
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, onStart }) => {
   const [slideState, setSlideState] = useState<{ active: number; prev: number | null }>({
@@ -111,7 +132,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
                 draggable={false}
               />
               <div className="gta-slide-slogan">
-                {slide.lines.map((line, li) => (
+                {slideLines(slide).map((line, li) => (
                   <span key={li} className="gta-slogan-line">
                     {line}
                   </span>
@@ -124,7 +145,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
 
       {/* Fixed GTA SIXT VI logo always locked at exact top-center across all slides */}
       <div className="gta-top-logo" aria-hidden="true">
-        <img src="/loading/gta-sixt-logo.png" alt="GTA SIXT VI" draggable={false} />
+        <img src="/loading/gta-sixt-logo.webp" alt="GTA SIXT VI" draggable={false} />
       </div>
 
       {/* Minimal loader when loading, SIXT orange PLAY button when ready */}

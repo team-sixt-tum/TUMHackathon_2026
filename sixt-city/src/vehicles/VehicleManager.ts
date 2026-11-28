@@ -49,6 +49,7 @@ export class VehicleManager {
     this.unsubscribeUpgrades = upsellStore.subscribe(() => this.syncAllUpgradeVisuals());
     // a character model finished loading: swap the stand-in figures for it
     this.unsubscribeOccupants = seatedOccupants.onChange(() => this.syncAllUpgradeVisuals());
+    seatedOccupants.preloadPassenger();
   }
 
   public syncAllUpgradeVisuals(): void {
@@ -69,6 +70,7 @@ export class VehicleManager {
   public updateUpgradeAnimations(dt: number): void {
     for (const v of this.vehicles) {
       v.upgrades.update(dt);
+      v.stepDoorAnimation(dt);
     }
   }
 
@@ -310,6 +312,7 @@ export class VehicleManager {
       const still =
         this.parkedEnabled &&
         v !== this.activeVehicle &&
+        !v.isDriverDoorOpen() &&
         v.chassisBody.isSleeping() &&
         Boolean(lod?.visible);
       if (batch && (!still || batch.signature !== sig)) {
@@ -326,6 +329,7 @@ export class VehicleManager {
       // one car at a time; the work itself runs in small slices every frame (stepBaking)
       const exclude = new Set<THREE.Object3D>();
       if (v.visuals.shadowProxy) exclude.add(v.visuals.shadowProxy);
+      if (v.visuals.driverDoorPivot) exclude.add(v.visuals.driverDoorPivot);
       exclude.add(v.upgrades.object);
       const stickerGroup = v.visuals.root.userData.stickerGroup as THREE.Object3D | undefined;
       if (stickerGroup) exclude.add(stickerGroup);
@@ -340,7 +344,7 @@ export class VehicleManager {
     const v = job.vehicle;
     const lod = this.lodState.get(v);
     const sig = `${damageSignature(v)}|${lod?.interior ? 1 : 0}`;
-    if (!this.parkedEnabled || v === this.activeVehicle || !this.vehicles.includes(v) || !v.chassisBody.isSleeping() || sig !== job.builder.signatureKey) {
+    if (!this.parkedEnabled || v === this.activeVehicle || v.isDriverDoorOpen() || !this.vehicles.includes(v) || !v.chassisBody.isSleeping() || sig !== job.builder.signatureKey) {
       job.builder.abort();
       this.baking = null;
       this.calm.set(v, 0);
@@ -385,6 +389,30 @@ export class VehicleManager {
 
   public getActiveVehicle(): VehicleController | null {
     return this.activeVehicle;
+  }
+
+  /**
+   * Unbakes a parked vehicle and reveals its cabin interior immediately before the door-opening
+   * entry animation begins so the live hinged 3D door and interior seats render cleanly.
+   */
+  public prepareVehicleForEntry(vehicle: VehicleController): void {
+    if (this.baking?.vehicle === vehicle) {
+      this.baking.builder.abort();
+      this.baking = null;
+    }
+    const batch = this.parked.get(vehicle);
+    if (batch) {
+      batch.dispose();
+      this.parked.delete(vehicle);
+    }
+    this.calm.set(vehicle, 0);
+    vehicle.visuals.root.visible = true;
+    for (const part of vehicle.visuals.interiorParts ?? []) {
+      part.visible = true;
+    }
+    if (vehicle.visuals.steeringWheelNode) {
+      vehicle.visuals.steeringWheelNode.visible = true;
+    }
   }
 
   public enterVehicle(vehicle: VehicleController): void {

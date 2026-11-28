@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { inBox } from './crop';
-import { buildChunkedInstances } from './chunkedInstances';
+import { buildChunkedInstances, withStickerLabel } from './chunkedInstances';
 import { Flat, Geo, Ring } from './geometry';
 import { Box, MunichRoad } from './types';
 
@@ -793,6 +793,8 @@ export interface FurnitureOptions {
   onCarriageway: (x: number, z: number) => boolean;
   keepClear?: { x: number; z: number; r: number } | null;
   keepClearZones?: Array<{ x: number; z: number; r: number }>;
+  /** further streets lit by historic candelabra (city specific) */
+  candelabraStreets?: Iterable<string>;
 }
 
 const HISTORIC_BOULEVARDS = new Set([
@@ -808,6 +810,7 @@ const HISTORIC_BOULEVARDS = new Set([
 ]);
 
 export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
+  const candelabraNames = new Set(o.candelabraStreets ?? []);
   const g = new THREE.Group();
   g.name = 'StreetFurniture';
   const clear = (x: number, z: number) => {
@@ -825,7 +828,7 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
   const candelabra: Array<{ x: number; z: number; yaw: number }> = [];
   for (const r of o.roads) {
     if (r.c < 1 || r.c > 2 || r.w < 5) continue;
-    const isRoyal = Boolean(r.n && HISTORIC_BOULEVARDS.has(r.n));
+    const isRoyal = Boolean(r.n && (HISTORIC_BOULEVARDS.has(r.n) || candelabraNames.has(r.n)));
     let side = 1;
     for (const piece of cutAtJunctions(r, o.junctions, 3)) {
       const cum = cumulative(piece.p), L = cum[cum.length - 1];
@@ -866,14 +869,14 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
       return { matrices: [m, m, m] };
     });
     g.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: poleG, material: poleMat, castShadow: false },
           { geometry: armG, material: poleMat, castShadow: false },
           { geometry: headG, material: glassMat, castShadow: false },
         ],
         instances
-      )
+      ), 'Laterne')
     );
   }
   if (candelabra.length) {
@@ -903,7 +906,7 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
       return { matrices: [m, m, m, m, m, m, m] };
     });
     g.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: baseG, material: ironMat, castShadow: false },
           { geometry: shaftG, material: ironMat, castShadow: false },
@@ -914,7 +917,7 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
           { geometry: capR, material: ironMat, castShadow: false },
         ],
         instances
-      )
+      ), 'Laterne')
     );
   }
 

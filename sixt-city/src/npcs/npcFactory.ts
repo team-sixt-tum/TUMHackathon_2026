@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadSharedGltf } from '../engine/gltfLoader';
+import { shareSkeletons } from '../engine/shareSkeletons';
 import {
   applyMunichOutfit,
   attachMunichAccessories,
   MUNICH_OUTFITS,
   MunichOutfit,
   REFERENCE_LINEUP,
+  TRACHTEN_LINEUP,
 } from './munichOutfits';
 import { NPC_MODELS, NpcModelId } from './npcConfig';
 
@@ -226,6 +228,7 @@ export class NpcFactory {
     const outfit: MunichOutfit = outfits[outfitIndex % outfits.length];
 
     const clone = SkeletonUtils.clone(t.model) as THREE.Group;
+    shareSkeletons(clone);
     applyMunichOutfit(clone, modelId, outfit);
 
     const bones = new Map<string, THREE.Bone>();
@@ -296,6 +299,16 @@ export class NpcFactory {
       const created = this.createSpecific('man2', 1, rng);
       if (created) return created;
     }
+    const fallback = this.templateList[variantIndex % this.templateList.length];
+    return this.createSpecific(fallback.id, 0, rng);
+  }
+
+  /** Creates a Bavarian Trachten NPC (Lederhose, Dirndl, Trachtenhemd) for traffic car drivers */
+  public createTrachten(variantIndex: number, rng: () => number): NpcAvatar | null {
+    if (this.templateList.length === 0) return null;
+    const entry = TRACHTEN_LINEUP[variantIndex % TRACHTEN_LINEUP.length];
+    const created = this.createSpecific(entry.modelId, entry.outfitIndex, rng);
+    if (created) return created;
     const fallback = this.templateList[variantIndex % this.templateList.length];
     return this.createSpecific(fallback.id, 0, rng);
   }

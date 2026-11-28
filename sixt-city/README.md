@@ -24,25 +24,28 @@ npm run preview
 
 ---
 
-### Deployment (Vercel, project root `sixt-city`)
+### Deployment (Docker)
 
-The server routes live in `sixt-city/api/` (Vercel serverless functions) and the shared code in
-`sixt-city/lib/`. The browser cannot do their work itself: the SIXT MCP server sends no CORS
-headers, and the OpenAI key has to stay on the server.
+The server routes are Vite middlewares defined in `vite.config.ts` and `server/`, with shared code
+in `lib/`. The browser cannot do their work itself: the SIXT MCP server sends no CORS headers, and
+the OpenAI and Resend keys have to stay on the server.
 
 | Route | What it does |
 | --- | --- |
 | `POST /api/sixt-mcp` | forwards JSON-RPC calls to the SIXT Customer MCP |
 | `POST /api/intro/realtime-session` | short-lived voice session for the intro call (Rico) |
 | `POST /api/cara/realtime-session` | short-lived voice session for the in-game calls (Cara) |
+| `POST /api/booking/send-confirmation` | sends the booking confirmation email and PDF invoice via Resend |
 
-- **Vercel**: create the project with Root Directory `sixt-city`. Vite is detected, `npm run build`
-  produces `dist/`, and `api/` is deployed as functions. Add `OPENAI_KEY` under Settings →
-  Environment Variables and redeploy. Without it the calls fall back to text.
-- **Local**: `npm run dev` or `npm run preview` serves the same routes. The key is read from
-  `sixt-city/.env` (gitignored, a line `OPENAI_KEY=...`) or the environment.
-- **Not on serverless**: the driving-telemetry and protection routes (`/api/telemetry`,
-  `/api/protection`) store files on disk and only run in dev and preview. The game works without them.
+- **Docker**: build the repository-root `Dockerfile` (build context = repo root). The image runs
+  `vite preview` on `$PORT` (default 8080), which serves the built game and all routes above.
+- **Local**: `npm run dev` or `npm run preview` serves the same routes.
+- **Environment**: `OPENAI_KEY` for the voice calls (without it they fall back to text),
+  `RESEND_API_KEY` and optionally `RESEND_FROM` for the confirmation email (without the key no
+  email is sent), and `VITE_CAR_NPCS` (`true` by default; set to `false` or `0` to disable seated
+  Trachten NPC drivers in traffic cars and GTA carjacking for maximum FPS; also supports `?carNpcs=0`).
+  Read from the environment or from `sixt-city/.env` (gitignored).
+- A static-only host is not enough: the routes need the Node server.
 
 ## Map
 
@@ -80,6 +83,16 @@ days**.
 Dev aids (browser console, during the call): `__INTRO_SHOT__ = 3` holds a camera shot,
 `__SIXT_CITY__.introCity('berlin')` lights a sign, `__INTRO_SAY__('Berlin airport, tomorrow, a week')`
 sends a line to Rico as if spoken.
+
+**Berlin Mitte** (`?map=berlin`, or the MÜNCHEN / BERLIN switch on the loading screen) — a smaller bounded map (~1.4 × 0.9 km) built the same way: SIXT pop-up station on Straße des 17. Juni in the Tiergarten, the Item Drive east past the Sowjetisches Ehrenmal, finish line through the centre passage of the Brandenburger Tor (bespoke model with Quadriga and Torhäuser) onto Pariser Platz and Unter den Linden; Reichstag with Foster's glass dome and the "DEM DEUTSCHEN VOLKE" portico, the stelae field of the Holocaust memorial, Buddy Bears, U/S-Bahn signs, Fernsehturm and Siegessäule on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/berlin/README.md`.
+
+**Paris Champs-Élysées** (`?map=paris`) — a bounded map (~1.5 × 1.05 km) built the same way: SIXT pop-up station low down the Avenue des Champs-Élysées, the Item Drive up the avenue towards the Étoile, finish line through the grand vault of the Arc de Triomphe (bespoke model: four piers with the transverse vaults, coffered vault, Rude's and Cortot's sculpture groups, bas-reliefs, the grande frise, the attic with the victory shields and the hanging tricolore); Haussmann blocks in cream limestone with grey zinc mansards, Guimard Métro entrances, Morris columns, Wallace fountains and kiosks, the Grand Palais glass nave, and the Eiffel Tower, Sacré-Cœur and La Défense on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/paris/README.md`.
+**Barcelona** (`?map=barcelona`) — a bounded map (~1.26 × 0.96 km) built the same way: SIXT pop-up station on Passeig de Sant Joan near Plaça de Tetuan, the Item Drive south-east down the boulevard through the Eixample, finish line through the opening of the Arc de Triomf (bespoke red-brick Neo-Mudéjar arch with the "Barcelona rep les nacions" frieze, Fames, tile bands and crowned corner turrets); Passeig de Lluís Companys with palms and trencadís benches, the Cascada of the Parc de la Ciutadella with Aurora's gilded quadriga, ochre / cream Eixample blocks with iron balconies and glazed miradors on the xamfrans, Metro "M" signs, the senyera on the welcome arch, Sagrada Família and Torre Glòries on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/barcelona/README.md`.
+**Roma · Fori Imperiali** (`?map=rome`) — a bounded map (~1.2 × 1.05 km) built the same way: SIXT pop-up station on Via dei Fori Imperiali by Trajan's Forum, the Item Drive south-east past the Fora of Caesar, Augustus and Nerva, finish line through the centre arch of the Arco di Costantino (bespoke triple arch with giallo antico Corinthian columns, Dacian prisoners, tondi and the dedication on the attic); the Colosseum with its three arcaded orders and attic, the partly fallen outer ring, buttresses, cavea and hypogeum; the Vittoriano with its curved portico and gilded quadrigas, Trajan's Column, standing temple columns and column stumps of the Fora, umbrella pines, terracotta and ochre facades, Metro "M" signs, nasoni, and St Peter's dome on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/rome/README.md`.
+**Amsterdam** (`?map=amsterdam`) — a smaller bounded map (~1.0 × 1.15 km) of the Museumkwartier and the southern canal ring: SIXT pop-up station on Stadhouderskade at Leidseplein, the Item Drive south-east along the Singelgracht, finish line through the cycle passage of the Rijksmuseum (bespoke red-brick Cuypers building with its towers, slate spires and the drivable central passage); canals with quay walls, humpback bridges with canal lanterns, houseboats and hundreds of parked bicycles, narrow dark-brick canal houses with white step, neck, bell and spout gables, the "I SIXT AMS" letters on Museumplein, the Concertgebouw with its golden lyre, Westertoren and A'DAM Toren on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/amsterdam/README.md`.
+**New York · Greenwich Village** (`?map=newyork`) — a bounded map (~1.2 × 1.3 km) of Lower Fifth Avenue between the Flatiron District and Washington Square: SIXT pop-up station on Fifth Avenue at 14th Street, the Item Drive southbound down Fifth Avenue, finish line through the Washington Square Arch (bespoke white marble arch with the two Washington statues) into the park with its fountain; Union Square with Washington on horseback, brownstone and cast-iron facades with fire escapes and rooftop water tanks, green subway globe lamps, hot-dog carts, hydrants and steam stacks, the Flatiron Building at the north edge and the Empire State Building and One World Trade Center on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/newyork/README.md`.
+**Hamburg Altstadt** (`?map=hamburg`) — bounded map (~1.06 × 0.94 km) around the Rathaus and the Binnenalster: SIXT pop-up station on Ballindamm, the Item Drive south-west along the Binnenalster past the Alsterfontäne and the Alsterdampfer at the Jungfernstieg, then across Rathausmarkt and through the main portal under the 112 m Rathaus tower (bespoke model with the copper helm, the emperors' gallery and the "LIBERTATEM QVAM PEPERERE MAIORES…" motto) into the columned Rathausdiele; St. Petri, St. Jacobi and St. Nikolai from OSM, U-Bahn cubes and Litfaßsäulen, Michel, Elbphilharmonie and Heinrich-Hertz-Turm on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/hamburg/README.md`.
+**Frankfurt am Main** (`?map=frankfurt`) — the Innenstadt (~1.2 × 1.2 km): SIXT pop-up station on Neue Mainzer Straße between TaunusTurm and Commerzbank Tower, the Item Drive north through the Bankenviertel (Main Tower, Eurotheum, Opernplatz with the Alte Oper and its Pegasus) and along Hochstraße, finish line through the gateway of the Eschenheimer Turm (bespoke late-Gothic gate tower). Römer with its stepped gables and the Gerechtigkeitsbrunnen, half-timbered Ostzeile and Neue Altstadt, Paulskirche, the red-sandstone Kaiserdom tower, the Eiserner Steg over the Main, the blue Euro sculpture, glass curtain-wall skyscrapers with aviation lights, VGF U-Bahn signs, Messeturm, Westend Tower and Europaturm on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/frankfurt/README.md`.
 
 ## Controls
 
