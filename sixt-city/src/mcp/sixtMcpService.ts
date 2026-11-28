@@ -897,6 +897,11 @@ class SixtMcpFleetStore {
     return promise;
   }
 
+  /** A confirmed booking is closed at SIXT: its draft must not be handed out again */
+  public dropCachedDraft(draft: McpBookingDraft): void {
+    this.draftCache.delete(`${draft.offerMatrixId}:${draft.offerId}`);
+  }
+
   public updateCachedDraft(draft: McpBookingDraft): void {
     const key = `${draft.offerMatrixId}:${draft.offerId}`;
     this.draftCache.set(key, { ...draft, fetchedAt: Date.now() });
