@@ -156,7 +156,8 @@ export class RendererManager {
   private frameTimeAcc = 0;
   private frameCount = 0;
   private readonly sunDirection = SUN_DIRECTION.clone();
-  private hemiLight!: THREE.HemisphereLight;
+  /** sky/ground fill light (the cabin mirror brightens it while rendering the dark interior) */
+  public hemiLight!: THREE.HemisphereLight;
   private sunsetAccentLights: THREE.DirectionalLight[] = [];
   private gradePass!: OutputPass;
   private gradeOn = false;

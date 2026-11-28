@@ -22,6 +22,7 @@ import { PoliceSystem } from '../police/PoliceSystem';
 import { TrafficSystem } from '../traffic/TrafficSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
 import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
+import { CabinMirrorRenderer, updateSharedCluster } from '../vehicles/CabinInstruments';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -134,6 +135,9 @@ export class GameEngine {
   private currentFps = 60;
 
   private readonly tempPlayerPos = new THREE.Vector3();
+  /** live mirrors + instrument cluster of the car being driven */
+  private readonly cabinMirrors = new CabinMirrorRenderer();
+  private cabinLiveCar: VehicleController | null = null;
   private readonly tempFocusPos = new THREE.Vector3();
   private readonly tempViewDir = new THREE.Vector3();
   private readonly tempImpactDelta = new THREE.Vector3();
@@ -365,7 +369,7 @@ export class GameEngine {
     this.npcs?.setPlayerMotionSource(getPlayerMotion);
     this.npcs?.setOnBump(onNpcBump);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
-    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
+    this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 3.4, 1.3);
     this.cabinLight.castShadow = false;
     this.rendererManager.scene.add(this.cabinLight);
     this.tireEffects = new TireEffects();
@@ -842,7 +846,9 @@ export class GameEngine {
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
     this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
     if (!this.pausedForMenu) this.rendererManager.adaptResolution(frameDt);
+    this.updateCabinInstruments();
     this.rendererManager.render(this.elapsedTime);
+    this.renderCabinMirrors();
 
     // Throttled HUD update (~18 Hz) so React stays lightweight
     if (now - this.lastHudPublishTime >= 55) {
@@ -1696,6 +1702,33 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
+  /**
+   * Shows the live cluster on the car being driven and, in the cockpit view, renders its real
+   * mirrors (rear-view mirror into the cabin and behind, both door mirrors) right before the frame.
+   */
+  private updateCabinInstruments(): void {
+    const inCutscene = !!(this.introCutscene || this.driveOffCutscene || this.bookingShowroom);
+    const active = this.mode === 'vehicle' && !inCutscene ? this.vehicleManager.getActiveVehicle() : null;
+    if (this.cabinLiveCar && this.cabinLiveCar !== active) this.cabinLiveCar.cabin.setLive(false, false);
+    this.cabinLiveCar = active;
+    if (!active) return;
+
+    const cockpit = this.cameraController.getPerspective() === 'cockpit';
+    active.cabin.setLive(true, cockpit);
+    const t = active.getTelemetry();
+    updateSharedCluster(t.speedKmh, t.rpm, t.rpmRatio, t.gearLabel, active.config, active.isElectric, this.elapsedTime);
+  }
+
+  /** after the main render: one live mirror per frame (shown next frame) */
+  private renderCabinMirrors(): void {
+    const active = this.cabinLiveCar;
+    if (!active || !active.cabin.mirrorsActive()) return;
+    const rm = this.rendererManager;
+    if (rm.isContextLost()) return;
+    this.cabinMirrors.setQuality(rm.getQuality());
+    this.cabinMirrors.render(rm.renderer, rm.scene, rm.camera, active.cabin, rm.skyMesh, rm.hemiLight, active.upgrades, this.cabinLight);
+  }
+
   public setQuality(quality: GraphicsQuality): void {
     this.rendererManager?.setQuality(quality);
     this.publishHudSnapshot(true);
@@ -1864,7 +1897,7 @@ export class GameEngine {
     const cockpit = vehicle !== null && this.cameraController.getPerspective() === 'cockpit';
     this.rendererManager.setDetailBoost(cockpit);
     if (cockpit && vehicle) this.sharpenVehicle(vehicle);
-    const target = cockpit ? 0.8 : 0;
+    const target = cockpit ? 1.5 : 0;
     this.cabinLight.intensity += (target - this.cabinLight.intensity) * Math.min(1, 6 * dt);
     if (vehicle && this.cabinLight.intensity > 0.01) {
       vehicle.getCockpitEyeWorldPosition(this.cabinPos);
