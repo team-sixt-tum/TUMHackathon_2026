@@ -1,0 +1,1191 @@
+/* ============================================================================
+ * SIXT CITY — DEDICATED MOBILE MODE STYLESHEET
+ *
+ * Every rule in this file is strictly scoped under `.mobile-mode` (applied to
+ * <html> and .app-viewport ONLY when a mobile phone is detected).
+ * Desktop / laptop representation is 100% unaffected.
+ * ========================================================================== */
+
+html.mobile-mode,
+html.mobile-mode body,
+html.mobile-mode #root,
+.app-viewport.mobile-mode {
+  height: 100dvh;
+  height: calc(var(--app-vh, 1vh) * 100);
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent iOS Safari auto-zoom when focusing form inputs */
+.mobile-mode input,
+.mobile-mode select,
+.mobile-mode textarea {
+  font-size: 16px !important;
+  touch-action: manipulation;
+}
+
+/* Hide desktop keyboard cap hints on mobile */
+.mobile-mode .hud-root kbd,
+.mobile-mode .cara-phone kbd,
+.mobile-mode .deal-close-btn kbd {
+  display: none !important;
+}
+
+/* ==================== FULL-SCREEN TOUCH CONTROLS LAYER ==================== */
+
+.mob-controls-root {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.mob-look-surface {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 0;
+}
+
+/* ---- Right-Edge Quick Utility Rail (Exit, Cam, Fix, Drop, FM, Next, Mute) ---- */
+.mob-quick-rail {
+  position: fixed;
+  right: max(10px, env(safe-area-inset-right));
+  top: max(46px, calc(env(safe-area-inset-top) + 42px));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  z-index: 4;
+  pointer-events: auto;
+}
+
+/* In landscape (short vertical height), lay out utility rail horizontally below the toolbar */
+html.mobile-landscape .mob-quick-rail {
+  flex-direction: row;
+  top: max(42px, calc(env(safe-area-inset-top) + 38px));
+  gap: 6px;
+}
+
+html.mobile-landscape .mob-rail-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 4px 5px;
+  border-radius: 10px;
+}
+
+.mob-rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 5px 6px;
+  border-radius: 12px;
+  background: rgba(10, 12, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.9);
+  font-family: 'Inter', sans-serif;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  touch-action: manipulation;
+  transition: transform 90ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.mob-rail-btn:active {
+  transform: scale(0.92);
+}
+
+.mob-rail-btn.on {
+  background: rgba(255, 95, 0, 0.24);
+  border-color: rgba(255, 95, 0, 0.75);
+  color: #ffb88c;
+}
+
+.mob-rail-btn.accent {
+  background: rgba(255, 95, 0, 0.88);
+  border-color: #ff8c42;
+  color: #0e1015;
+}
+
+.mob-rail-btn.warn {
+  background: rgba(239, 68, 68, 0.86);
+  border-color: #fca5a5;
+  color: #fff;
+  animation: mob-pulse 1.2s ease-in-out infinite;
+}
+
+.mob-rail-btn.muted {
+  opacity: 0.65;
+}
+
+@keyframes mob-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 95, 0, 0.5); }
+  50% { box-shadow: 0 0 0 8px rgba(255, 95, 0, 0); }
+}
+
+/* ---- On-Foot Virtual Analog Joystick (Bottom-Left) ---- */
+.mob-joystick {
+  position: fixed;
+  left: max(16px, calc(env(safe-area-inset-left) + 10px));
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 4;
+}
+
+html.mobile-landscape .mob-joystick {
+  width: 108px;
+  height: 108px;
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+}
+
+.mob-joystick-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.04) 0%, rgba(10, 12, 18, 0.56) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.mob-joystick.active .mob-joystick-ring {
+  border-color: rgba(255, 95, 0, 0.65);
+}
+
+.mob-joystick.sprinting .mob-joystick-ring {
+  border-color: #ff5f00;
+  box-shadow: 0 0 22px rgba(255, 95, 0, 0.45), inset 0 0 18px rgba(255, 95, 0, 0.22);
+}
+
+.mob-joystick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff8c42, #ff5f00 68%, #c94700 100%);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 95, 0, 0.45);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.mob-joystick-tag {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 95, 0, 0.92);
+  color: #111216;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+}
+
+/* ---- On-Foot Action Buttons (Bottom-Right) ---- */
+.mob-foot-actions {
+  position: fixed;
+  right: max(16px, calc(env(safe-area-inset-right) + 10px));
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: end;
+  justify-items: center;
+  gap: 8px;
+  z-index: 4;
+  pointer-events: auto;
+}
+
+html.mobile-landscape .mob-foot-actions {
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+}
+
+.mob-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 50%;
+  background: rgba(10, 12, 18, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-family: 'Inter', sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  touch-action: manipulation;
+  transition: transform 80ms ease, background 120ms ease;
+}
+
+.mob-action-btn:active {
+  transform: scale(0.91);
+}
+
+.mob-action-btn.jump {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: end;
+  width: 66px;
+  height: 66px;
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.mob-action-btn.sprint,
+.mob-action-btn.sticker {
+  grid-column: 1;
+  width: 52px;
+  height: 52px;
+}
+
+.mob-action-btn.on {
+  background: rgba(255, 95, 0, 0.3);
+  border-color: #ff5f00;
+  color: #ffd0b0;
+}
+
+/* ---- Vehicle Dual Steering Pad (Bottom-Left) ---- */
+.mob-steer-pad {
+  position: fixed;
+  left: max(14px, calc(env(safe-area-inset-left) + 8px));
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 22px;
+  background: rgba(10, 12, 18, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 4;
+}
+
+.mob-steer-btn {
+  width: 68px;
+  height: 66px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 19, 28, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+  transition: transform 70ms ease, background 90ms ease, border-color 90ms ease;
+}
+
+.mob-steer-btn.pressed {
+  transform: scale(0.94);
+  background: rgba(255, 95, 0, 0.88);
+  border-color: #ffb88c;
+  color: #0e1015;
+  box-shadow: 0 0 20px rgba(255, 95, 0, 0.55);
+}
+
+/* ---- Vehicle Gas / Brake / Drift Pedals (Bottom-Right) ---- */
+.mob-pedals {
+  position: fixed;
+  right: max(14px, calc(env(safe-area-inset-right) + 8px));
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 4;
+}
+
+.mob-drift-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(14, 17, 24, 0.78);
+  border: 1.5px solid rgba(255, 183, 3, 0.45);
+  color: #ffd166;
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  touch-action: none;
+}
+
+.mob-drift-btn.pressed {
+  background: #ffb703;
+  color: #111216;
+  border-color: #fff;
+  box-shadow: 0 0 18px rgba(255, 183, 3, 0.6);
+  transform: scale(0.95);
+}
+
+.mob-pedal-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mob-pedal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 10px;
+  border-radius: 16px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  transition: transform 70ms ease, background 90ms ease, box-shadow 90ms ease;
+}
+
+.mob-pedal-tread {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  bottom: 30px;
+  border-radius: 8px;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.14) 0px,
+    rgba(255, 255, 255, 0.14) 3px,
+    transparent 3px,
+    transparent 8px
+  );
+  pointer-events: none;
+}
+
+.mob-pedal-label {
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+
+.mob-pedal.brake {
+  width: 64px;
+  height: 76px;
+  background: rgba(26, 14, 18, 0.8);
+  border: 1.5px solid rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
+.mob-pedal.brake.pressed {
+  transform: scale(0.94) translateY(2px);
+  background: rgba(239, 68, 68, 0.88);
+  border-color: #fff;
+  color: #fff;
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.55);
+}
+
+.mob-pedal.gas {
+  width: 70px;
+  height: 100px;
+  background: rgba(24, 18, 12, 0.82);
+  border: 1.5px solid rgba(255, 95, 0, 0.65);
+  color: #ffb88c;
+}
+
+.mob-pedal.gas.pressed {
+  transform: scale(0.94) translateY(2px);
+  background: linear-gradient(180deg, #ff7a29, #ff5f00);
+  border-color: #fff;
+  color: #0e1015;
+  box-shadow: 0 0 24px rgba(255, 95, 0, 0.65);
+}
+
+/* ==================== MOBILE HUD ADJUSTMENTS ==================== */
+
+/* Hide OSM attribution watermark on mobile so it never overlaps bottom-right controls */
+.mobile-mode .map-attribution {
+  display: none;
+}
+
+/* Move Minimap to TOP-LEFT so bottom-left is 100% open for joystick / steering */
+.mobile-mode .hud-bottom-left {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  bottom: auto;
+  right: auto;
+  transform: scale(0.5);
+  transform-origin: top left;
+}
+
+html.mobile-landscape .hud-bottom-left {
+  top: max(8px, env(safe-area-inset-top));
+  transform: scale(0.46);
+}
+
+/* Tuck MCP status dot below minimap cleanly top-left */
+.mobile-mode .hud-top-left.fx-top-left {
+  top: max(118px, calc(env(safe-area-inset-top) + 114px));
+  left: max(10px, env(safe-area-inset-left));
+}
+
+html.mobile-landscape .hud-top-left.fx-top-left {
+  top: max(108px, calc(env(safe-area-inset-top) + 104px));
+}
+
+/* Top-Right Toolbar: compact & safe-area aligned */
+.mobile-mode .hud-top-right {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+}
+
+html.mobile-landscape .hud-top-right {
+  top: max(8px, env(safe-area-inset-top));
+}
+
+.mobile-mode .fx-toolbar .fx-seg:last-child {
+  display: none;
+}
+
+.mobile-mode .fx-keys {
+  display: none !important;
+}
+
+/* Top-Center 4-Level Objective HUD: zero overlap with minimap, toolbar or utility rail */
+.mobile-mode .fx-level-hud {
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 8px;
+}
+
+.mobile-mode .fx-level-hud.single {
+  min-width: 0;
+  width: min(240px, calc(100vw - 290px));
+}
+
+html.mobile-portrait .fx-level-hud.single {
+  top: max(46px, calc(env(safe-area-inset-top) + 42px));
+  left: max(110px, calc(env(safe-area-inset-left) + 108px));
+  right: max(62px, calc(env(safe-area-inset-right) + 60px));
+  transform: none;
+  animation: none;
+  width: auto;
+  min-width: 0;
+}
+
+.mobile-mode .fx-level-hud.single .fx-level-step {
+  padding: 6px 10px 7px;
+  min-width: 0;
+}
+
+.mobile-mode .fx-level-title {
+  font-size: 13px !important;
+  line-height: 1.1;
+}
+
+.mobile-mode .fx-level-sub {
+  font-size: 10px !important;
+  line-height: 1.25;
+}
+
+/* Nearby Car Card: positioned cleanly above bottom touch controls */
+.mobile-mode .fx-car-card {
+  bottom: max(152px, calc(env(safe-area-inset-bottom) + 146px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  min-width: 0;
+  width: min(332px, calc(100vw - 24px));
+  column-gap: 14px;
+  row-gap: 8px;
+  padding: 10px 12px;
+  z-index: 14;
+}
+
+html.mobile-landscape .fx-car-card {
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px));
+  width: min(300px, calc(100vw - 340px));
+  padding: 8px 10px;
+}
+
+.mobile-mode .fx-car-name {
+  font-size: 18px;
+}
+
+.mobile-mode .fx-price {
+  font-size: 22px;
+}
+
+.mobile-mode .fx-car-actions {
+  gap: 8px;
+}
+
+.mobile-mode .fx-car-actions .fx-action {
+  padding: 8px 12px;
+  font-size: 11px;
+  min-height: 36px;
+}
+
+.mobile-mode .fx-car-actions > button.fx-action:first-child {
+  background: rgba(255, 95, 0, 0.22);
+  border-color: rgba(255, 95, 0, 0.7);
+  color: #ffd0b0;
+  font-weight: 700 !important;
+}
+
+/* Active Vehicle Telemetry & Speedometer: centered cleanly, never overlaps pedals or steering */
+.mobile-mode .hud-bottom-right {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(12px, calc(env(safe-area-inset-bottom) + 8px));
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 12;
+}
+
+html.mobile-portrait .hud-bottom-right {
+  bottom: max(168px, calc(env(safe-area-inset-bottom) + 160px));
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-mode .hud-bottom-right .speedometer-card {
+  transform: scale(0.68);
+  transform-origin: center bottom;
+  margin: -18px -10px -8px;
+}
+
+html.mobile-landscape .hud-bottom-right .speedometer-card {
+  transform: scale(0.6);
+  transform-origin: center bottom;
+  margin: -22px -14px -10px;
+}
+
+.mobile-mode .fx-drive-strip {
+  padding: 5px 8px;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+}
+
+.mobile-mode .fx-drive-name {
+  font-size: 11px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-mode .fx-drive-strip .fx-action.primary {
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.mobile-mode .fx-danger-banner {
+  font-size: 10px;
+  padding: 5px 10px;
+}
+
+/* Toast notifications: avoid overlapping top HUD */
+.mobile-mode .hud-toast {
+  top: max(120px, calc(env(safe-area-inset-top) + 114px));
+  max-width: calc(100vw - 120px);
+}
+
+/* Wasted Overlay: tappable anywhere */
+.mobile-mode .wasted-overlay {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.mobile-mode .wasted-offer {
+  pointer-events: auto;
+  padding: 12px 20px;
+  cursor: pointer;
+}
+
+/* Upsell Feed, Damage Cover Card & Nearby Item Card */
+.mobile-mode .ux-feed {
+  right: max(62px, calc(env(safe-area-inset-right) + 56px));
+  top: 26%;
+  transform: scale(0.84);
+  transform-origin: top right;
+}
+
+.mobile-mode .ux-cover {
+  top: max(120px, calc(env(safe-area-inset-top) + 114px));
+  min-width: 0;
+  white-space: normal;
+  max-width: calc(100vw - 28px);
+}
+
+.mobile-mode .ux-inspect {
+  bottom: max(258px, calc(env(safe-area-inset-bottom) + 250px));
+  max-width: calc(100vw - 24px);
+  z-index: 15;
+}
+
+html.mobile-landscape .ux-inspect {
+  bottom: max(110px, calc(env(safe-area-inset-bottom) + 102px));
+}
+
+/* ==================== LOADING SCREEN (MOBILE) ==================== */
+
+.mobile-mode .gta-top-logo {
+  top: max(18px, calc(env(safe-area-inset-top) + 10px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+
+.mobile-mode .gta-top-logo img {
+  width: min(230px, 60vw);
+  height: auto;
+  max-height: 20dvh;
+  object-fit: contain;
+}
+
+.mobile-mode .gta-slide-slogan {
+  left: 50%;
+  right: auto;
+  top: 47%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: calc(100vw - 32px);
+  max-width: 100%;
+  padding: 0 6px;
+}
+
+.mobile-mode .gta-slogan-line {
+  font-size: clamp(28px, 8vw, 44px);
+  -webkit-text-stroke: 4px #000000;
+}
+
+.mobile-mode .gta-action-corner {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: max(34px, calc(env(safe-area-inset-bottom) + 26px));
+  transform: none;
+  padding: 0 20px;
+  display: flex;
+  justify-content: center;
+}
+
+.mobile-mode .gta-minimal-loader {
+  min-width: 0;
+  width: min(280px, calc(100vw - 44px));
+  padding: 14px 24px;
+}
+
+.mobile-mode .gta-loader-label {
+  font-size: 19px;
+}
+
+.mobile-mode .gta-play-btn {
+  min-width: 0;
+  width: min(280px, calc(100vw - 44px));
+  justify-content: center;
+  padding: 15px 24px;
+  font-size: 20px;
+}
+
+html.mobile-landscape .gta-top-logo {
+  top: max(10px, env(safe-area-inset-top));
+}
+
+html.mobile-landscape .gta-top-logo img {
+  width: min(170px, 28vw);
+  max-height: 24dvh;
+}
+
+html.mobile-landscape .gta-slide-slogan {
+  top: 48%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: calc(100vw - 48px);
+}
+
+html.mobile-landscape .gta-slogan-line {
+  font-size: clamp(24px, 5.2vw, 40px);
+}
+
+html.mobile-landscape .gta-action-corner {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+  transform: none;
+}
+
+html.mobile-landscape .gta-play-btn,
+html.mobile-landscape .gta-minimal-loader {
+  width: auto;
+  min-width: 230px;
+}
+
+/* ==================== INTRO CUTSCENE / RICO CALL (MOBILE) ==================== */
+
+.mobile-mode .intro-bar {
+  height: 3vh;
+}
+
+.mobile-mode .intro-title {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+}
+
+.mobile-mode .intro-title-text {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+
+.mobile-mode .intro-title-place {
+  display: none;
+}
+
+.mobile-mode .intro-skip {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  padding: 7px 12px;
+  font-size: 11px;
+}
+
+.mobile-mode .intro-phone {
+  animation: none;
+  transform: none;
+}
+
+html.mobile-portrait .intro-phone {
+  top: auto;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
+  width: auto;
+  max-height: 60dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px;
+  gap: 8px;
+  touch-action: pan-y;
+}
+
+html.mobile-portrait .intro-subtitle {
+  left: 14px;
+  right: 14px;
+  bottom: calc(60dvh + 22px);
+  width: auto;
+  min-width: 0;
+  transform: none;
+  text-align: center;
+  font-size: 15px;
+}
+
+html.mobile-landscape .intro-phone {
+  top: max(46px, calc(env(safe-area-inset-top) + 38px));
+  left: auto;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(330px, 50vw);
+  max-height: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 12px;
+  gap: 8px;
+  touch-action: pan-y;
+}
+
+html.mobile-landscape .intro-subtitle {
+  left: max(14px, env(safe-area-inset-left));
+  right: auto;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: calc(46vw - 24px);
+  min-width: 0;
+  transform: none;
+  text-align: left;
+  font-size: 14px;
+}
+
+.mobile-mode .intro-chip {
+  padding: 8px 11px;
+  font-size: 11px;
+}
+
+.mobile-mode .intro-talk {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mobile-mode .intro-go {
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+/* ==================== CARA CONCIERGE CALL (MOBILE) ==================== */
+
+.mobile-mode .cara-phone {
+  pointer-events: auto;
+  left: max(10px, env(safe-area-inset-left));
+  top: max(144px, calc(env(safe-area-inset-top) + 136px));
+  bottom: auto;
+  width: 184px;
+  padding: 20px 10px 10px;
+  gap: 7px;
+  border-radius: 22px;
+}
+
+html.mobile-landscape .cara-phone {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(120px, calc(env(safe-area-inset-left) + 112px));
+  width: 184px;
+}
+
+.mobile-mode .cara-ring-key,
+.mobile-mode .cara-answer .fx-action,
+.mobile-mode .cara-keys > .fx-action,
+.mobile-mode .cara-talk {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mobile-mode .cara-answer .fx-action {
+  padding: 8px 10px;
+  font-size: 10px;
+  justify-content: center;
+}
+
+.mobile-mode .cara-talk {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  touch-action: none;
+}
+
+.mobile-mode .cara-subtitle {
+  bottom: max(156px, calc(env(safe-area-inset-bottom) + 148px));
+  left: 16px;
+  right: 16px;
+  width: auto;
+  min-width: 0;
+  transform: none;
+  font-size: 14px;
+}
+
+html.mobile-landscape .cara-subtitle {
+  bottom: max(96px, calc(env(safe-area-inset-bottom) + 88px));
+}
+
+/* ==================== RADIO WHEEL (MOBILE) ==================== */
+
+.mobile-mode .radio-wheel-backdrop {
+  pointer-events: auto;
+  z-index: 25;
+}
+
+.mobile-mode .radio-wheel {
+  transform: scale(0.66);
+}
+
+html.mobile-landscape .radio-wheel {
+  transform: scale(0.56);
+}
+
+.mobile-mode .radio-slot,
+.mobile-mode .radio-wheel-center {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* ==================== STICKER WHEEL (MOBILE) ==================== */
+
+.mobile-mode .sticker-aim {
+  z-index: 16;
+}
+
+.mobile-mode .sticker-bar {
+  pointer-events: auto;
+  bottom: max(154px, calc(env(safe-area-inset-bottom) + 146px));
+  width: min(350px, calc(100vw - 20px));
+  padding: 10px 12px;
+}
+
+html.mobile-landscape .sticker-bar {
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+  width: min(330px, calc(100vw - 320px));
+}
+
+.mobile-mode .sticker-bar-slot {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.sticker-mobile-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  pointer-events: auto;
+}
+
+.sticker-mob-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sticker-mob-btn.primary {
+  flex: 1;
+  background: linear-gradient(135deg, #ff7a29, #ff5f00);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #111216;
+  font-weight: 900;
+}
+
+.sticker-mob-btn.primary.disabled {
+  opacity: 0.45;
+}
+
+.sticker-mob-btn.close {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+/* ==================== BOOKING MODAL / SHOWROOM (MOBILE) ==================== */
+
+.mobile-mode .deal-top-left {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  gap: 8px;
+}
+
+.mobile-mode .deal-mcp-tag {
+  display: none;
+}
+
+.mobile-mode .deal-top-right {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  gap: 6px;
+}
+
+.mobile-mode .deal-cam-bar {
+  padding: 2px 4px;
+}
+
+.mobile-mode .deal-cam-ico {
+  display: none;
+}
+
+.mobile-mode .deal-cam-btn {
+  padding: 5px 6px;
+  font-size: 9px;
+}
+
+.mobile-mode .deal-close-btn {
+  padding: 7px 10px;
+}
+
+/* Portrait BookingModal: 3D car showroom top 34%, scrollable booking sheet bottom 66% */
+html.mobile-portrait .deal-vehicle-plate {
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  top: max(50px, calc(env(safe-area-inset-top) + 42px));
+  bottom: auto;
+  max-width: none;
+  padding: 8px 12px;
+}
+
+html.mobile-portrait .deal-plate-name {
+  font-size: 18px;
+}
+
+html.mobile-portrait .deal-plate-stats {
+  display: none;
+}
+
+html.mobile-portrait .deal-plate-price-strip {
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+html.mobile-portrait .deal-plate-rate strong {
+  font-size: 18px;
+}
+
+html.mobile-portrait .deal-console {
+  top: 34dvh;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  min-width: 0;
+  border-radius: 16px 16px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Landscape BookingModal: 3D showroom left 44%, booking console right 56% */
+html.mobile-landscape .deal-vehicle-plate {
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: 40vw;
+  padding: 10px 12px;
+}
+
+html.mobile-landscape .deal-plate-name {
+  font-size: 20px;
+}
+
+html.mobile-landscape .deal-plate-stats {
+  gap: 8px;
+  font-size: 9px;
+}
+
+html.mobile-landscape .deal-console {
+  top: max(48px, calc(env(safe-area-inset-top) + 40px));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(440px, 55vw);
+  min-width: 280px;
+}
+
+.mobile-mode .deal-body {
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.mobile-mode .deal-tab {
+  padding: 9px 4px;
+}
+
+.mobile-mode .deal-tab-label {
+  font-size: 9px;
+}
+
+.mobile-mode .deal-license-grid,
+.mobile-mode .deal-trip-grid {
+  grid-template-columns: 1fr;
+}
+
+.mobile-mode .deal-footer {
+  padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+}
+
+/* ==================== BOOKING SUCCESS OUTRO (MOBILE) ==================== */
+
+.mobile-mode .outro-bar {
+  height: 3vh;
+}
+
+.mobile-mode .outro-corner-brand {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+}
+
+.mobile-mode .outro-top-controls {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
+
+.mobile-mode .outro-slam-title {
+  font-size: clamp(32px, 10vw, 56px);
+}
+
+html.mobile-portrait .outro-caption {
+  display: none;
+}
+
+html.mobile-portrait .outro-dossier {
+  top: 35dvh;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  min-width: 0;
+  border-radius: 16px 16px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translateY(36px);
+}
+
+html.mobile-portrait .outro-dossier.open {
+  transform: translateY(0);
+}
+
+html.mobile-landscape .outro-dossier {
+  top: max(48px, calc(env(safe-area-inset-top) + 40px));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(420px, 54vw);
+  min-width: 280px;
+}
+
+.mobile-mode .outro-dossier-scroll {
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.mobile-mode .outro-dossier-foot {
+  padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+}
+
+.mobile-mode .outro-cinema-cta {
+  bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
+}

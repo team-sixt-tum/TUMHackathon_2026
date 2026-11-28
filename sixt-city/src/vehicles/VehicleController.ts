@@ -287,7 +287,8 @@ export class VehicleController {
         p.highSpeedSteerAngle,
         Math.pow(speedNorm, 1.65)
       );
-      const rawSteer = steerLeft - steerRight; // +left, -right
+      const analogSteer = !wrecked ? input.getAnalogSteer() : null;
+      const rawSteer = analogSteer !== null ? analogSteer : steerLeft - steerRight; // +left, -right
       const pullBias = totalSpeedMs > 3 ? this.damage.getSteeringPullBias() : 0;
       const targetSteer = rawSteer * dynamicMaxSteer + pullBias;
       const steerRate = rawSteer === 0 ? p.steerSpeed * 1.9 : p.steerSpeed;

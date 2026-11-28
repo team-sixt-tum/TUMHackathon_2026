@@ -21,6 +21,7 @@ export interface IntroTrip {
 interface IntroCutsceneProps {
   engine: GameEngine | null;
   mcpFleet: McpFleetState;
+  isMobile?: boolean;
   onComplete: (trip: IntroTrip | null) => void;
 }
 
@@ -160,7 +161,7 @@ const PROBLEM_NOTE: Record<McpTripProblem, string> = {
     'SIXT has no cars for this station and date combination. Say so in at most six words and ask for a change. Do not call start_mission.',
 };
 
-export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, onComplete }) => {
+export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, isMobile = false, onComplete }) => {
   const today = useMemo(() => isoLocal(new Date()), []);
 
   const [cityId, setCityId] = useState<string | null>(null);
@@ -949,12 +950,50 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
         </section>
 
         <footer className="intro-foot">
-          <div className={`intro-talk ${talking ? 'on' : ''}`}>
+          <div
+            className={`intro-talk ${talking ? 'on' : ''}`}
+            onPointerDown={
+              hasMic
+                ? (e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    clearCallerText();
+                    if (voiceRef.current?.startTalking()) {
+                      setTalking(true);
+                      setSubtitle(null);
+                      engine?.setIntroPlayerTalking(true);
+                    }
+                  }
+                : undefined
+            }
+            onPointerUp={
+              hasMic
+                ? () => {
+                    voiceRef.current?.stopTalking();
+                    setTalking(false);
+                    engine?.setIntroPlayerTalking(false);
+                  }
+                : undefined
+            }
+            onPointerCancel={
+              hasMic
+                ? () => {
+                    voiceRef.current?.stopTalking();
+                    setTalking(false);
+                    engine?.setIntroPlayerTalking(false);
+                  }
+                : undefined
+            }
+          >
             {hasMic ? <Mic size={13} /> : <MicOff size={13} />}
             {hasMic ? (
-              <>
-                HOLD <kbd>SPACE</kbd> {talking ? 'LISTENING…' : 'TO TALK'}
-              </>
+              isMobile ? (
+                <>{talking ? 'LISTENING…' : 'HOLD TO TALK'}</>
+              ) : (
+                <>
+                  HOLD <kbd>SPACE</kbd> {talking ? 'LISTENING…' : 'TO TALK'}
+                </>
+              )
             ) : (
               'TAP TO ANSWER'
             )}

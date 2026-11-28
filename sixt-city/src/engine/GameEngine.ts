@@ -372,6 +372,8 @@ export class GameEngine {
     this.rendererManager.scene.add(this.tireEffects.group);
 
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onResizeBound);
 
     // Warm up a few physics steps so cars settle smoothly on their suspension immediately
     for (let i = 0; i < 20; i++) {
@@ -1635,6 +1637,65 @@ export class GameEngine {
     }
   }
 
+  public setVirtualKey(code: string, down: boolean): void {
+    this.input?.setVirtualKey(code, down);
+  }
+
+  public pressVirtualKey(code: string): void {
+    this.input?.pressVirtualKey(code);
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    this.input?.addLookDelta(dx, dy);
+  }
+
+  public setAnalogMove(x: number, y: number): void {
+    this.input?.setAnalogMove(x, y);
+  }
+
+  public setAnalogSteer(value: number | null): void {
+    this.input?.setAnalogSteer(value);
+  }
+
+  public selectRadioWheelSlot(slot: number): void {
+    if (!this.radioWheelOpen) return;
+    this.radioWheelSelected = slot;
+    if (slot === RADIO_OFF) this.audio.turnRadioOff();
+    else this.audio.selectTrack(slot);
+    this.publishHudSnapshot(true);
+  }
+
+  public closeRadioWheel(): void {
+    this.setRadioWheelOpen(false);
+  }
+
+  public selectStickerWheelIndex(index: number): void {
+    if (!this.stickerWheelOpen || STICKER_CATALOG.length === 0) return;
+    const count = STICKER_CATALOG.length;
+    this.stickerWheelSelected = ((index % count) + count) % count;
+    this.publishHudSnapshot(true);
+  }
+
+  public placeStickerFromUi(): void {
+    if (!this.stickerWheelOpen) return;
+    if (this.placeSelectedSticker()) this.setStickerWheelOpen(false);
+    else this.showToast('Sticker', 'Hier passt er nicht drauf. Ziel auf eine andere Stelle.', 1.8);
+  }
+
+  public closeStickerWheel(): void {
+    this.setStickerWheelOpen(false);
+  }
+
+  public claimWastedInsurance(): void {
+    const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+    if (!this.wasted || !activeCar) return;
+    this.wasted = false;
+    this.audio.setWasted(false);
+    this.repairVehicleInstance(activeCar, false);
+    this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
+    this.publishHudSnapshot(true);
+  }
+
   public setQuality(quality: GraphicsQuality): void {
     this.rendererManager?.setQuality(quality);
     this.publishHudSnapshot(true);
@@ -2224,6 +2285,8 @@ export class GameEngine {
       this.rafId = null;
     }
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onResizeBound);
     this.input?.dispose();
     this.audio.dispose();
     this.tireEffects?.dispose();

@@ -1,8 +1,12 @@
 export class InputManager {
   private readonly keysDown = new Set<string>();
+  private readonly virtualKeysDown = new Set<string>();
   private readonly justPressed = new Set<string>();
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
+  private analogMoveX = 0;
+  private analogMoveY = 0;
+  private analogSteer: number | null = null;
   private isPointerDragging = false;
   private pointerLocked = false;
   private uiBlocked = false;
@@ -75,7 +79,11 @@ export class InputManager {
 
     this.onBlur = () => {
       this.keysDown.clear();
+      this.virtualKeysDown.clear();
       this.justPressed.clear();
+      this.analogMoveX = 0;
+      this.analogMoveY = 0;
+      this.analogSteer = null;
       this.isPointerDragging = false;
     };
 
@@ -92,9 +100,13 @@ export class InputManager {
     this.uiBlocked = blocked;
     if (blocked) {
       this.keysDown.clear();
+      this.virtualKeysDown.clear();
       this.justPressed.clear();
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
+      this.analogMoveX = 0;
+      this.analogMoveY = 0;
+      this.analogSteer = null;
       this.isPointerDragging = false;
       if (document.pointerLockElement === this.targetElement) {
         document.exitPointerLock();
@@ -161,15 +173,73 @@ export class InputManager {
 
   public isDown(code: string): boolean {
     if (this.uiBlocked || this.suppressedKeys.has(code) || this.blockedKeys.has(code) || this.callKeys.has(code)) return false;
-    return this.keysDown.has(code);
+    return this.keysDown.has(code) || this.virtualKeysDown.has(code);
   }
 
   public isAnyDown(codes: string[]): boolean {
     if (this.uiBlocked) return false;
     for (const c of codes) {
-      if (this.keysDown.has(c) && !this.suppressedKeys.has(c) && !this.blockedKeys.has(c) && !this.callKeys.has(c)) return true;
+      if (
+        (this.keysDown.has(c) || this.virtualKeysDown.has(c)) &&
+        !this.suppressedKeys.has(c) &&
+        !this.blockedKeys.has(c) &&
+        !this.callKeys.has(c)
+      ) {
+        return true;
+      }
     }
     return false;
+  }
+
+  public setVirtualKey(code: string, down: boolean): void {
+    if (down) {
+      if (this.uiBlocked) return;
+      if (!this.virtualKeysDown.has(code) && !this.blockedKeys.has(code) && !this.callKeys.has(code)) {
+        this.justPressed.add(code);
+      }
+      this.virtualKeysDown.add(code);
+    } else {
+      this.virtualKeysDown.delete(code);
+    }
+  }
+
+  public pressVirtualKey(code: string): void {
+    if (this.uiBlocked || this.blockedKeys.has(code) || this.callKeys.has(code)) return;
+    this.justPressed.add(code);
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    if (this.uiBlocked) return;
+    this.mouseDeltaX += Math.max(-120, Math.min(120, dx));
+    this.mouseDeltaY += Math.max(-120, Math.min(120, dy));
+  }
+
+  public setAnalogMove(x: number, y: number): void {
+    if (this.uiBlocked) {
+      this.analogMoveX = 0;
+      this.analogMoveY = 0;
+      return;
+    }
+    this.analogMoveX = Math.max(-1, Math.min(1, x));
+    this.analogMoveY = Math.max(-1, Math.min(1, y));
+  }
+
+  public getAnalogMove(): { x: number; y: number } {
+    if (this.uiBlocked) return { x: 0, y: 0 };
+    return { x: this.analogMoveX, y: this.analogMoveY };
+  }
+
+  public setAnalogSteer(value: number | null): void {
+    if (this.uiBlocked || value === null) {
+      this.analogSteer = null;
+      return;
+    }
+    this.analogSteer = Math.max(-1, Math.min(1, value));
+  }
+
+  public getAnalogSteer(): number | null {
+    if (this.uiBlocked) return null;
+    return this.analogSteer;
   }
 
   public consumePress(code: string): boolean {

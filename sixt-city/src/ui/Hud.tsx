@@ -37,11 +37,14 @@ import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersi
 interface HudProps {
   hud: HudSnapshot;
   mcpFleet: McpFleetState;
+  isMobile?: boolean;
   onOpenBooking: (vehicle: VehicleConfig) => void;
   onRetryMcp: () => void;
   onChangeQuality: (quality: GraphicsQuality) => void;
   onToggleDebug: () => void;
   onToggleCamera: () => void;
+  onEnterVehicle?: () => void;
+  onClaimWasted?: () => void;
   onDebugCrash?: () => void;
   onDebugExplode?: () => void;
   onDebugRepair?: () => void;
@@ -61,17 +64,23 @@ function formatShortDateRange(pickupDate: string, returnDate: string): string {
 export const Hud: React.FC<HudProps> = ({
   hud,
   mcpFleet,
+  isMobile = false,
   onOpenBooking,
   onRetryMcp,
   onChangeQuality,
   onToggleDebug,
   onToggleCamera,
+  onEnterVehicle,
+  onClaimWasted,
   onDebugCrash,
   onDebugExplode,
   onDebugRepair,
   finishing = false,
 }) => {
-  const [controlsOpen, setControlsOpen] = useState(true);
+  const [controlsOpen, setControlsOpen] = useState(!isMobile);
+  useEffect(() => {
+    if (isMobile) setControlsOpen(false);
+  }, [isMobile]);
   const [showCarInfo, setShowCarInfo] = useState(false);
   const [trunkOpen, setTrunkOpen] = useState(false);
   const [collectedItems, setCollectedItems] = useState<CollectedWorldItem[]>(() =>
@@ -200,12 +209,21 @@ export const Hud: React.FC<HudProps> = ({
     <div className={`hud-root${finishing ? ' hud-finishing' : ''}`}>
       <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
       {hud.wasted && (
-        <div className="wasted-overlay">
+        <div
+          className="wasted-overlay"
+          onClick={isMobile ? () => onClaimWasted?.() : undefined}
+        >
           <div className="wasted-band">
             <div className="wasted-title">wasted</div>
           </div>
-          <div className="wasted-offer">
-            <span className="wasted-key">ENTER</span>
+          <div
+            className="wasted-offer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClaimWasted?.();
+            }}
+          >
+            <span className="wasted-key">{isMobile ? 'TAP' : 'ENTER'}</span>
             <span>Continue with <b>SIXT Insurance</b></span>
           </div>
         </div>
@@ -257,7 +275,13 @@ export const Hud: React.FC<HudProps> = ({
               <>
                 <div className="fx-level-title">CHOOSE A CAR</div>
                 <div className="fx-level-sub">
-                  Approach it and press <kbd>E</kbd> to enter
+                  {isMobile ? (
+                    'Approach a car and tap ENTER'
+                  ) : (
+                    <>
+                      Approach it and press <kbd>E</kbd> to enter
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -576,9 +600,22 @@ export const Hud: React.FC<HudProps> = ({
           )}
 
           <div className="fx-car-actions">
-            <span className="fx-action">
-              <kbd>E</kbd>ENTER
-            </span>
+            {isMobile ? (
+              <button
+                type="button"
+                className="fx-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEnterVehicle?.();
+                }}
+              >
+                ENTER
+              </button>
+            ) : (
+              <span className="fx-action">
+                <kbd>E</kbd>ENTER
+              </span>
+            )}
             <button
               type="button"
               className={`fx-action info ${showCarInfo ? 'on' : ''}`}
@@ -605,7 +642,7 @@ export const Hud: React.FC<HudProps> = ({
       )}
 
       {/* Subtle hint when pointer is unlocked while exploring */}
-      {!hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && (
+      {!isMobile && !hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && (
         <div className="look-hint fx-hint">CLICK TO LOOK AROUND</div>
       )}
 
@@ -630,9 +667,13 @@ export const Hud: React.FC<HudProps> = ({
             {activeCond && (activeCond.stage === 'critical_fire' || activeCond.isWrecked) && (
               <div className={`fx-danger-banner ${activeCond.isWrecked ? 'wrecked' : 'fire'}`}>
                 <span className="fx-danger-dot" />
-                {activeCond.isWrecked
-                  ? 'TOTALSCHADEN · [F] SIXT ERSATZ · [E] AUSSTEIGEN'
-                  : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
+                {isMobile
+                  ? activeCond.isWrecked
+                    ? 'WRECKED · TAP FIX OR EXIT'
+                    : 'ENGINE FIRE! · TAP FIX OR EXIT'
+                  : activeCond.isWrecked
+                    ? 'TOTALSCHADEN · [F] SIXT ERSATZ · [E] AUSSTEIGEN'
+                    : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
               </div>
             )}
 
