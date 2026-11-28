@@ -868,9 +868,10 @@ export class MunichMap implements GameMap {
     const standX = c.x + rx * standOffset;
     const standZ = c.z + rz * standOffset;
     if (cfg.id !== 'munich') this.sixtStandSpot = { x: standX, z: standZ, r: 3.4 };
+    const flagWindYaw = Math.atan2(c.dx, c.dz) - 0.2;
     this.sixtPopup =
       cfg.id === 'munich'
-        ? buildSixtPopup(this.physics, { bays: this.vehicleSpawns })
+        ? buildSixtPopup(this.physics, { bays: this.vehicleSpawns, windYaw: flagWindYaw })
         : buildSixtStandPopup(this.physics, {
             x: standX,
             z: standZ,
@@ -879,6 +880,8 @@ export class MunichMap implements GameMap {
             bays: this.vehicleSpawns,
           });
     this.updateSixtPopup = (this.sixtPopup.userData.update as ((t: number) => void) | undefined) ?? (() => {});
+    const popupKeepClear = this.sixtPopup.userData.keepClear as Array<{ x: number; z: number; r: number }> | undefined;
+    if (popupKeepClear) this.landmarkKeepClear.push(...popupKeepClear);
     // static signage and bay lines: one mesh per material (far fewer draw calls);
     // the waving flags stay live
     if (!perfOff('popup')) ParkedCarBatch.bakeStatic(this.sixtPopup, (this.sixtPopup.userData.animated as Set<THREE.Object3D> | undefined) ?? new Set());
@@ -951,6 +954,7 @@ export class MunichMap implements GameMap {
           windUniform: this.palmWind,
           banner: cfg.archBanner,
           drawFlag: cfg.drawFlag,
+          windYaw: flagWindYaw,
         })
       );
       const archRx = -adz;
