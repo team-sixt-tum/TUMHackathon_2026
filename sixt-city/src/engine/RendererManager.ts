@@ -288,15 +288,8 @@ export class RendererManager {
     this.hemiLight.color.set(GTA_LIGHTING.hemiSky);
     this.hemiLight.groundColor.set(GTA_LIGHTING.hemiGround);
     this.hemiLight.intensity = GTA_LIGHTING.hemiIntensity;
-    // Keep world lighting clean golden-hour sunset (disable pink/purple wash lights over buildings & roads)
-    if (this.sunsetAccentLights[0]) {
-      this.sunsetAccentLights[0].color.set('#ffe2c2');
-      this.sunsetAccentLights[0].intensity = 0.22;
-      this.sunsetAccentLights[0].visible = true;
-    }
-    if (this.sunsetAccentLights[1]) {
-      this.sunsetAccentLights[1].visible = false;
-    }
+    // Keep only 1 directional light on the large city map (same as original Munich) for smooth 60 FPS!
+    for (const l of this.sunsetAccentLights) l.visible = false;
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(GTA_LIGHTING.fog);
 
     this.gradePass.enabled = true;
@@ -353,14 +346,13 @@ export class RendererManager {
     if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 1.02;
     if (this.scene.fog instanceof THREE.Fog) {
       if (this.atmosphere === 'daylight') {
-        // Shorter draw distance on the big city map: everything beyond the far plane is not
-        // drawn at all, and the haze fades distant buildings out well before that.
-        const drawDistance = { low: 420, medium: 520, high: 620 }[this.quality];
+        // Lean draw distance on the big city map: fades distant buildings smoothly into warm sunset haze
+        const drawDistance = { low: 340, medium: 420, high: 490 }[this.quality];
         this.camera.far = drawDistance;
         this.camera.updateProjectionMatrix();
         this.skyMesh.scale.setScalar((drawDistance * 0.9) / 560); // sky dome inside the far plane
-        this.scene.fog.near = drawDistance * 0.22;
-        this.scene.fog.far = drawDistance - 30;
+        this.scene.fog.near = drawDistance * 0.24;
+        this.scene.fog.far = drawDistance - 25;
       } else {
         this.scene.fog.near = preset.fogNear;
         this.scene.fog.far = preset.fogFar;
@@ -373,17 +365,17 @@ export class RendererManager {
   public adaptResolution(frameDt: number): void {
     this.frameTimeAcc += frameDt;
     this.frameCount++;
-    // judge over 2 s windows: every change rebuilds the render targets (a visible hitch itself)
-    if (this.frameTimeAcc < 2.0) return;
+    // Judge over 4.5 s windows so FBO rebuilds rarely trigger mid-drive
+    if (this.frameTimeAcc < 4.5) return;
     const avg = this.frameTimeAcc / this.frameCount;
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     if (this.showroom) return;
-    const floor = this.detailBoost ? 0.85 : 0.6;
+    const floor = this.detailBoost ? 0.85 : 0.65;
     let next = this.renderScale;
-    // wide dead band (50..75 fps) so the resolution does not oscillate
-    if (avg > 1 / 50) next = Math.max(floor, this.renderScale - (avg > 1 / 35 ? 0.15 : 0.1));
-    else if (avg < 1 / 75) next = Math.min(1, this.renderScale + 0.1);
+    // Wide hysteresis band (38..72 fps) to avoid resolution oscillation hitches
+    if (avg > 1 / 38) next = Math.max(floor, this.renderScale - 0.12);
+    else if (avg < 1 / 72) next = Math.min(1, this.renderScale + 0.1);
     if (Math.abs(next - this.renderScale) > 0.001) {
       this.renderScale = next;
       this.applyPixelRatio();

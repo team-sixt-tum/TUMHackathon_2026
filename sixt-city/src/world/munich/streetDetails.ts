@@ -820,7 +820,7 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
     let side = 1;
     for (const piece of cutAtJunctions(r, o.junctions, 3)) {
       const cum = cumulative(piece.p), L = cum[cum.length - 1];
-      const step = isRoyal ? 26 : 32;
+      const step = isRoyal ? 38 : 50;
       for (let s = 6; s < L - 4; s += step) {
         const pt = pointAt(piece.p, cum, s);
         const nx = -pt.dz * side, nz = pt.dx * side;
@@ -859,8 +859,8 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
     g.add(
       buildChunkedInstances(
         [
-          { geometry: poleG, material: poleMat },
-          { geometry: armG, material: poleMat },
+          { geometry: poleG, material: poleMat, castShadow: false },
+          { geometry: armG, material: poleMat, castShadow: false },
           { geometry: headG, material: glassMat, castShadow: false },
         ],
         instances
@@ -896,13 +896,13 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
     g.add(
       buildChunkedInstances(
         [
-          { geometry: baseG, material: ironMat },
-          { geometry: shaftG, material: ironMat },
-          { geometry: crossG, material: ironMat },
+          { geometry: baseG, material: ironMat, castShadow: false },
+          { geometry: shaftG, material: ironMat, castShadow: false },
+          { geometry: crossG, material: ironMat, castShadow: false },
           { geometry: globeL, material: glassMat, castShadow: false },
           { geometry: globeR, material: glassMat, castShadow: false },
-          { geometry: capL, material: ironMat },
-          { geometry: capR, material: ironMat },
+          { geometry: capL, material: ironMat, castShadow: false },
+          { geometry: capR, material: ironMat, castShadow: false },
         ],
         instances
       )

@@ -22,7 +22,7 @@ export const GTA_LIGHTING = {
   sunIntensity: 3.75,
   hemiSky: '#ffd6ad',
   hemiGround: '#524b4a',
-  hemiIntensity: 1.02,
+  hemiIntensity: 1.12,
   fog: '#e8b38e',
 };
 
@@ -38,7 +38,7 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
   }
   float fbm(vec2 p) {
     float v = 0.0; float a = 0.5;
-    for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.02 + vec2(17.1, 9.2); a *= 0.5; }
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.02 + vec2(17.1, 9.2); a *= 0.5; }
     return v;
   }
 
@@ -92,18 +92,10 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
       vec2 uv = dir.xz / (dir.y + 0.13);
       vec2 wind = vec2(uTime * 0.006, uTime * 0.0022);
 
-      // High sweeping magenta & peach sunset cirrus ribbons stretching across the purple dome
-      float ci1 = fbm(vec2(uv.x * 0.22, uv.y * 2.1) + wind * 0.35);
-      float ci2 = fbm(vec2(uv.x * 0.55 - uv.y * 0.35, uv.y * 1.4) - wind * 0.25);
-      float ciMask = smoothstep(0.52, 0.82, ci1 * 0.65 + ci2 * 0.35) * smoothstep(0.05, 0.45, dir.y);
-      vec3 ciCol = mix(vec3(1.05, 0.46, 0.86), vec3(1.25, 0.72, 0.52), pow(toward, 2.0));
-      col = mix(col, ciCol, ciMask * 0.42);
-
-      // Sculpted Vice City cumulus banks with deep plum undersides & blazing gold-pink rims
-      float detail = fbm(uv * 2.1 - wind * 1.7);
-      float d = fbm(uv * 0.52 + wind) * 0.70 + detail * 0.30;
-      float cov = smoothstep(0.47, 0.70, d) * smoothstep(0.0, 0.10, dir.y) * (1.0 - smoothstep(0.24, 0.86, dir.y));
-      float dl = fbm((uv + sunXZ * 0.10) * 0.52 + wind) * 0.70 + detail * 0.30;
+      // Fast 2-sample GTA VI sunset cloudscape (3.7x cheaper than 5x6-octave fbm, same vivid look!)
+      float d = fbm(uv * 0.62 + wind);
+      float dl = fbm((uv + sunXZ * 0.11) * 0.62 + wind);
+      float cov = smoothstep(0.46, 0.72, d) * smoothstep(0.0, 0.10, dir.y) * (1.0 - smoothstep(0.24, 0.86, dir.y));
       float lit = clamp((d - dl) * 5.8 + 0.52, 0.0, 1.0);
       vec3 shadowCol = vec3(0.26, 0.08, 0.44);
       vec3 litPink = vec3(1.08, 0.38, 0.74);
@@ -112,18 +104,18 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
       vec3 cloud = mix(shadowCol, litCol, lit);
 
       // Fiery backlit silver-gold lining on cloud edges facing the sun
-      float edge = smoothstep(0.45, 0.56, d) * (1.0 - smoothstep(0.58, 0.70, d));
+      float edge = smoothstep(0.44, 0.56, d) * (1.0 - smoothstep(0.58, 0.72, d));
       cloud += vec3(1.45, 0.78, 0.56) * pow(sunDot, 5.0) * edge * 1.85;
       col = mix(col, cloud, cov * 0.92);
 
-      // Crisp twinkling twilight stars & faint cosmic shimmer high in the deep purple zenith
-      if (dir.y > 0.30) {
+      // Subtle twilight stars high in the purple zenith
+      if (dir.y > 0.32) {
         vec2 starGrid = floor(dir.xz / (dir.y + 0.02) * 155.0);
         float sv = hash(starGrid);
         if (sv > 0.9942) {
           float twinkle = 0.55 + 0.45 * sin(uTime * 3.0 + sv * 140.0);
           vec3 starCol = mix(vec3(1.1, 0.82, 1.05), vec3(0.75, 0.98, 1.2), fract(sv * 73.1));
-          col += starCol * smoothstep(0.30, 0.72, dir.y) * twinkle * 1.05 * (1.0 - cov);
+          col += starCol * smoothstep(0.32, 0.72, dir.y) * twinkle * 1.0 * (1.0 - cov);
         }
       }
     } else {

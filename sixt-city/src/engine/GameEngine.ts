@@ -178,6 +178,13 @@ export class GameEngine {
     // upload every car in every level of detail now, so switching later never stalls a frame
     const carRoots = this.vehicleManager.vehicles.map((v) => v.visuals.root);
     this.vehicleManager.forEachLodLevel(() => this.rendererManager.prewarm(carRoots));
+    // Prewarm GTA map props (totem textures, bridge flags, flamingos) during loading so driving never hitches
+    const mapPrewarm: THREE.Object3D[] = [];
+    for (const name of ['ViceCityProps', 'ViceWelcomeArch']) {
+      const obj = this.gameMap.group.getObjectByName(name);
+      if (obj) mapPrewarm.push(obj);
+    }
+    if (mapPrewarm.length) this.rendererManager.prewarm(mapPrewarm);
     if (this.gameMap.upsellRun) {
       this.upsell = new UpsellController(
         this.rendererManager.scene,

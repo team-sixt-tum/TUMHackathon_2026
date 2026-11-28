@@ -32,7 +32,6 @@ import {
   buildViceCityProps,
   buildViceWelcomeArch,
   collectBoulevardPalms,
-  createCoconutClusterGeometry,
   createPalmCrownGeometry,
   createPalmFrondMaterial,
   createPalmTrunkGeometry,
@@ -109,7 +108,7 @@ const COPPER = new THREE.Color('#3ab8a8');
  * SIXT station on Ludwigstraße. Everything beyond is a non-collidable backdrop fading into haze.
  */
 const PLAY: Box = { minX: -1235, maxX: 375, minZ: -1330, maxZ: 560 };
-const BACKDROP = 600;
+const BACKDROP = 340;
 
 /** Wall height of the building collision mesh (cars and people never get higher) */
 const COLLISION_WALL_HEIGHT = 10;
@@ -887,13 +886,13 @@ export class MunichMap implements GameMap {
     return best;
   }
 
-  /* ================================================================ tropical palm trees */
+  /* ================================================================ palms along streets + simplified park trees */
 
   private buildTrees(): void {
-    const pts: Array<[number, number]> = [];
-    const t = this.map.trees;
-    for (let i = 0; i < t.length; i += 2) pts.push([t[i], t[i + 1]]);
-    // Add lush Ocean-Drive-style palm colonnades along Ludwigstraße & major boulevards!
+    const palmRaw: Array<[number, number]> = [];
+    const treeRaw: Array<[number, number]> = [];
+
+    // 1. Palm colonnades along major boulevards
     const blvdPalms = collectBoulevardPalms(
       this.map.roads,
       PLAY,
@@ -903,9 +902,22 @@ export class MunichMap implements GameMap {
         return !!rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.45;
       }
     );
-    for (const p of blvdPalms) pts.push(p);
+    for (const p of blvdPalms) palmRaw.push(p);
 
-    // Scatter extra palm groves in woods and larger parks
+    // 2. OSM trees: along streets -> mostly palms; deeper in parks/clusters/courtyards -> classic simplified trees
+    const t = this.map.trees;
+    for (let i = 0; i < t.length; i += 2) {
+      const x = t[i];
+      const z = t[i + 1];
+      const rd = this.roadAt(x, z, 18);
+      const alongStreet = Boolean(rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 7.5);
+      const r = hash(i * 17 + 31);
+      if (alongStreet && r < 0.82) palmRaw.push([x, z]);
+      else if (!alongStreet && r < 0.14) palmRaw.push([x, z]);
+      else treeRaw.push([x, z]);
+    }
+
+    // 3. Larger parks & wooded clusters -> mostly simplified leafy trees with occasional palms
     let seed = 99;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
@@ -914,8 +926,8 @@ export class MunichMap implements GameMap {
     for (const g of this.map.green) {
       if (g.k === 3) continue;
       const a = Math.abs(ringArea(g.o));
-      if (a < 600) continue;
-      const density = g.k === 2 ? 1 / 120 : 1 / 720;
+      if (a < 900) continue;
+      const density = g.k === 2 ? 1 / 240 : 1 / 1100;
       let x0 = 1e9;
       let x1 = -1e9;
       let z0 = 1e9;
@@ -926,7 +938,7 @@ export class MunichMap implements GameMap {
         z0 = Math.min(z0, g.o[i + 1]);
         z1 = Math.max(z1, g.o[i + 1]);
       }
-      const n = Math.min(220, Math.floor(a * density));
+      const n = Math.min(85, Math.floor(a * density));
       for (let k = 0; k < n; k++) {
         const x = x0 + rnd() * (x1 - x0);
         const z = z0 + rnd() * (z1 - z0);
@@ -934,10 +946,12 @@ export class MunichMap implements GameMap {
         if (!inPoly(x, z, g.o)) continue;
         const rd = this.roadAt(x, z, 14);
         if (rd && rd.dist < rd.road.w / 2 + 2.5) continue;
-        pts.push([x, z]);
+        if (rnd() < 0.18) palmRaw.push([x, z]);
+        else treeRaw.push([x, z]);
       }
     }
-    const keep = pts.filter(([x, z]) => {
+
+    const keepPoint = ([x, z]: [number, number]) => {
       if (!inBox(x, z, this.view)) return false;
       const rd = this.roadAt(x, z, 12);
       if (rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 0.35) return false;
@@ -947,59 +961,99 @@ export class MunichMap implements GameMap {
         if (Math.hypot(x - zc.x, z - zc.z) < zc.r) return false;
       }
       return true;
-    });
+    };
 
-    const trunkG = createPalmTrunkGeometry();
-    const crownG = createPalmCrownGeometry();
-    const cocoG = createCoconutClusterGeometry();
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#8a6850', roughness: 0.9, metalness: 0.0 });
-    const frondMat = createPalmFrondMaterial(this.palmWind);
-    const cocoMat = new THREE.MeshStandardMaterial({ color: '#5b3a24', roughness: 0.82, metalness: 0.02 });
+    const keepPalms = palmRaw.filter(keepPoint);
+    const keepTrees = treeRaw.filter(keepPoint);
 
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const v = new THREE.Vector3();
-    const tip = new THREE.Vector3();
-    const instances: Array<{ matrices: THREE.Matrix4[]; color: THREE.Color }> = [];
 
-    keep.forEach(([x, z], i) => {
-      const r1 = hash(i * 13 + 5);
-      const r2 = hash(i * 29 + 11);
-      const r3 = hash(i * 53 + 3);
-      const yaw = r3 * Math.PI * 2;
-      const scaleXZ = 0.88 + r2 * 0.38;
-      const scaleY = 0.85 + r1 * 0.52;
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+    // --- A) Roadside & accent tropical palms
+    if (keepPalms.length) {
+      const trunkG = createPalmTrunkGeometry();
+      const crownG = createPalmCrownGeometry();
+      const trunkMat = new THREE.MeshStandardMaterial({ color: '#8a6850', roughness: 0.9, metalness: 0.0 });
+      const frondMat = createPalmFrondMaterial(this.palmWind);
+      const tip = new THREE.Vector3();
+      const palmInstances: Array<{ matrices: THREE.Matrix4[]; color: THREE.Color }> = [];
 
-      const trunk = new THREE.Matrix4().compose(v.set(x, -0.05, z), q, s.set(scaleXZ, scaleY, scaleXZ));
-      tip.set(PALM_TIP_LOCAL.x * scaleXZ, PALM_TIP_LOCAL.y * scaleY - 0.05, 0).applyQuaternion(q);
-      const crown = new THREE.Matrix4().compose(
-        v.set(x + tip.x, tip.y, z + tip.z),
-        q,
-        s.setScalar(0.92 + r2 * 0.36)
+      keepPalms.forEach(([x, z], i) => {
+        const r1 = hash(i * 13 + 5);
+        const r2 = hash(i * 29 + 11);
+        const r3 = hash(i * 53 + 3);
+        const yaw = r3 * Math.PI * 2;
+        const scaleXZ = 0.88 + r2 * 0.36;
+        const scaleY = 0.85 + r1 * 0.48;
+        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+
+        const trunk = new THREE.Matrix4().compose(v.set(x, -0.05, z), q, s.set(scaleXZ, scaleY, scaleXZ));
+        tip.set(PALM_TIP_LOCAL.x * scaleXZ, PALM_TIP_LOCAL.y * scaleY - 0.05, 0).applyQuaternion(q);
+        const crown = new THREE.Matrix4().compose(
+          v.set(x + tip.x, tip.y, z + tip.z),
+          q,
+          s.setScalar(0.92 + r2 * 0.34)
+        );
+        const color = new THREE.Color().setHSL(0.28 + r3 * 0.09, 0.52 + r2 * 0.24, 0.28 + r1 * 0.14);
+        palmInstances.push({ matrices: [trunk, crown], color });
+        if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 2.0, z, 2.0, 0.28 * scaleXZ);
+      });
+
+      this.group.add(
+        buildChunkedInstances(
+          [
+            { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
+            { geometry: crownG, material: frondMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
+          ],
+          palmInstances
+        )
       );
-      const coco = new THREE.Matrix4().compose(
-        v.set(x + tip.x, tip.y, z + tip.z),
-        q,
-        s.setScalar(0.9 + r2 * 0.3)
-      );
-      // Lush tropical palm frond greens (emerald to sunlit lime-palm)
-      const color = new THREE.Color().setHSL(0.28 + r3 * 0.09, 0.52 + r2 * 0.24, 0.28 + r1 * 0.14);
-      instances.push({ matrices: [trunk, crown, coco], color });
-      if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 2.0, z, 2.0, 0.28 * scaleXZ);
-    });
+    }
 
-    // Split into 120 m cells so palms out of view / beyond draw distance are culled
-    this.group.add(
-      buildChunkedInstances(
-        [
-          { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: true, useInstanceColor: false },
-          { geometry: crownG, material: frondMat, castShadow: true, receiveShadow: false, useInstanceColor: true },
-          { geometry: cocoG, material: cocoMat, castShadow: false, receiveShadow: false, useInstanceColor: false },
-        ],
-        instances
-      )
-    );
+    // --- B) Simplified low-poly classic trees in parks & plant clusters (~30 tris total per tree!)
+    if (keepTrees.length) {
+      const treeTrunkG = new THREE.CylinderGeometry(0.16, 0.28, 1, 5, 1, true);
+      treeTrunkG.translate(0, 0.5, 0);
+      const treeCrownG = new THREE.IcosahedronGeometry(1, 0); // 20 tris instead of 80!
+      const p = treeCrownG.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        const px = p.getX(i);
+        const py = p.getY(i);
+        const pz = p.getZ(i);
+        const k = 1 + 0.12 * Math.sin(px * 4.3 + py * 3.1) * Math.cos(pz * 3.9);
+        p.setXYZ(i, px * k, py * k * 0.92, pz * k);
+      }
+      treeCrownG.computeVertexNormals();
+
+      const treeTrunkMat = new THREE.MeshStandardMaterial({ color: '#5c4a3a', roughness: 1.0 });
+      const treeCrownMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 });
+      const treeInstances: Array<{ matrices: THREE.Matrix4[]; color: THREE.Color }> = [];
+
+      keepTrees.forEach(([x, z], i) => {
+        const r1 = hash(i * 19 + 7);
+        const r2 = hash(i * 31 + 13);
+        const r3 = hash(i * 59 + 5);
+        const th = 2.4 + r1 * 2.1;
+        const cr = 2.3 + r2 * 2.0;
+        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, r3 * Math.PI * 2);
+        const trunk = new THREE.Matrix4().compose(v.set(x, 0, z), q, s.set(1 + r2 * 0.5, th + cr * 0.35, 1 + r2 * 0.5));
+        const crown = new THREE.Matrix4().compose(v.set(x, th + cr * 0.72, z), q, s.set(cr, cr * (0.92 + r1 * 0.32), cr));
+        const color = new THREE.Color().setHSL(0.25 + r3 * 0.08 - (r1 > 0.88 ? 0.10 : 0), 0.44 + r2 * 0.2, 0.25 + r1 * 0.11);
+        treeInstances.push({ matrices: [trunk, crown], color });
+        if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 1.5, z, 1.5, 0.3);
+      });
+
+      this.group.add(
+        buildChunkedInstances(
+          [
+            { geometry: treeTrunkG, material: treeTrunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
+            { geometry: treeCrownG, material: treeCrownMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
+          ],
+          treeInstances
+        )
+      );
+    }
   }
 
   /* ================================================================ horizon */
