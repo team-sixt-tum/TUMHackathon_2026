@@ -302,6 +302,38 @@ export class GameEngine {
           });
           return { id: v.config.id, inside: Math.round(inside / 1000), outside: Math.round(outside / 1000), meshes, visibleMeshes, transparent };
         }),
+      setParkedBatching: (on: boolean) => this.vehicleManager.setParkedBatching(on),
+      setPhysicsRestSkip: (on: boolean) => {
+        this.physics.restSkip = on;
+      },
+      setFixedResolution: (on: boolean) => this.rendererManager.setShowroomQuality(on),
+      getParkedStats: () => this.vehicleManager.getParkedStats(),
+      getPhysicsStats: () => {
+        const w = this.physics.world;
+        let dyn = 0, awake = 0, fixed = 0, kin = 0;
+        w.bodies.forEach((b) => {
+          if (b.isFixed()) fixed++;
+          else if (b.isKinematic()) kin++;
+          else {
+            dyn++;
+            if (!b.isSleeping()) awake++;
+          }
+        });
+        const cars = this.vehicleManager.vehicles.map((v) => (v.chassisBody.isSleeping() ? 0 : 1)).reduce((a: number, b: number) => a + b, 0);
+        let nodes = 0;
+        this.rendererManager.scene.traverse(() => nodes++);
+        let carNodes = 0;
+        for (const v of this.vehicleManager.vehicles) v.visuals.root.traverse(() => carNodes++);
+        const stepAvg = this.physics.stepCount ? this.physics.stepMs / this.physics.stepCount : 0;
+        const ranSteps = this.physics.stepCount;
+        this.physics.stepCount = 0;
+        const skipped = this.physics.skippedSteps;
+        this.physics.skippedSteps = 0;
+        this.physics.stepMs = 0;
+        this.physics.stepCount = 0;
+        const ran = ranSteps;
+        return { stepAvg: +stepAvg.toFixed(3), ran, skipped, bodies: w.bodies.len(), colliders: w.colliders.len(), dyn, awake, fixed, kin, carsAwake: cars, nodes, carNodes };
+      },
       setFleetHidden: (hidden: boolean, keepActive = false) => {
         const active = this.vehicleManager.getActiveVehicle();
         for (const v of this.vehicleManager.vehicles) v.visuals.root.visible = !hidden || (keepActive && v === active);

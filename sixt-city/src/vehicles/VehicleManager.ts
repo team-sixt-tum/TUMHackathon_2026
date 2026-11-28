@@ -7,6 +7,7 @@ import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types
 import { SpawnPose } from '../world/GameMap';
 import { upsellStore } from '../upsell/upsellStore';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
+import { ParkedCarBatch } from './ParkedCarBatch';
 import { VehicleController } from './VehicleController';
 
 /** Number of showroom hero cars awaited before enabling Play; remaining fleet streams seamlessly in background */
@@ -183,6 +184,12 @@ export class VehicleManager {
   }
 
   private readonly lodMeshes = new Map<VehicleController, THREE.Mesh[]>();
+  /** parked cars baked into one mesh per material (see ParkedCarBatch) */
+  private readonly parked = new Map<VehicleController, ParkedCarBatch>();
+  /** seconds each car has been parked, asleep and unchanged */
+  private readonly calm = new Map<VehicleController, number>();
+  private parkedEnabled = true;
+  private lastLodTime = 0;
   private readonly lodState = new Map<VehicleController, { visible: boolean; shadow: boolean; interior: boolean; level: number; near: boolean }>();
 
   /** Switch one car's outer meshes to a level of detail (0 full, 1 mid, 2 far) */
@@ -233,6 +240,62 @@ export class VehicleManager {
       }
       if (v.visuals.shadowProxy) v.visuals.shadowProxy.castShadow = shadow;
     }
+    this.updateParked();
+  }
+
+  /**
+   * Parked cars do not change until they are driven, hit or damaged: bake them (one car per call,
+   * after it has rested for a moment) and drop the bake the moment anything about them changes.
+   */
+  private updateParked(): void {
+    const now = performance.now();
+    const dt = Math.min(1, (now - (this.lastLodTime || now)) / 1000);
+    this.lastLodTime = now;
+    let built = false;
+    for (const v of this.vehicles) {
+      const batch = this.parked.get(v);
+      const sig = damageSignature(v);
+      const still = this.parkedEnabled && v !== this.activeVehicle && v.chassisBody.isSleeping() && this.lodState.has(v);
+      if (batch && (!still || batch.signature !== sig)) {
+        batch.dispose();
+        this.parked.delete(v);
+      }
+      if (!still) {
+        this.calm.set(v, 0);
+        continue;
+      }
+      const calm = (this.calm.get(v) ?? 0) + dt;
+      this.calm.set(v, calm);
+      if (this.parked.has(v) || built || calm < 1.5) continue;
+      const exclude = new Set<THREE.Object3D>();
+      if (v.visuals.shadowProxy) exclude.add(v.visuals.shadowProxy);
+      exclude.add(v.upgrades.object);
+      const b = ParkedCarBatch.build(v.visuals.root, exclude, sig);
+      if (b) this.parked.set(v, b);
+      // a car that has nothing to merge is not retried every tick
+      else this.calm.set(v, -1e9);
+      built = true;
+    }
+  }
+
+  /** Debug / A-B: switch parked-car baking on or off */
+  public setParkedBatching(on: boolean): void {
+    this.parkedEnabled = on;
+    if (!on) {
+      for (const b of this.parked.values()) b.dispose();
+      this.parked.clear();
+    }
+    this.calm.clear();
+  }
+
+  public getParkedStats(): { cars: number; merged: number; drawCalls: number } {
+    let merged = 0;
+    let drawCalls = 0;
+    for (const b of this.parked.values()) {
+      merged += b.mergedMeshes;
+      drawCalls += b.drawCalls;
+    }
+    return { cars: this.parked.size, merged, drawCalls };
   }
 
   public getActiveVehicle(): VehicleController | null {
@@ -240,6 +303,9 @@ export class VehicleManager {
   }
 
   public enterVehicle(vehicle: VehicleController): void {
+    // the live meshes come back before the first driven frame
+    this.parked.get(vehicle)?.dispose();
+    this.parked.delete(vehicle);
     if (this.activeVehicle && this.activeVehicle !== vehicle) {
       this.activeVehicle.setDriven(false);
     }
@@ -340,6 +406,14 @@ export class VehicleManager {
   }
 
   public updateVisuals(alpha: number): void {
+    // a baked car that wakes up (hit, pushed, entered) or gets a dent shows its live meshes this frame
+    for (const [v, b] of this.parked) {
+      if (v === this.activeVehicle || !v.chassisBody.isSleeping() || b.signature !== damageSignature(v)) {
+        b.dispose();
+        this.parked.delete(v);
+        this.calm.set(v, 0);
+      }
+    }
     for (const v of this.vehicles) {
       v.updateVisuals(alpha);
     }
@@ -368,10 +442,17 @@ export class VehicleManager {
   public dispose(): void {
     this.disposed = true;
     this.unsubscribeUpgrades();
+    for (const b of this.parked.values()) b.dispose();
+    this.parked.clear();
     for (const v of this.vehicles) {
       this.scene.remove(v.visuals.root);
       v.dispose();
     }
     this.vehicles.length = 0;
   }
+}
+
+/** Anything that changes how a car looks (dents, cracked glass, scorch, repair) changes this */
+function damageSignature(v: VehicleController): string {
+  return `${v.damage.getStage()}|${v.damage.getConditionPercent().toFixed(2)}`;
 }

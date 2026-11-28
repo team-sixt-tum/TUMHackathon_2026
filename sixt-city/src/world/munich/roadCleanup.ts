@@ -163,3 +163,68 @@ export function normalizeMunichRoads(roads: MunichRoad[], greenPolys: MunichPoly
 
   return [...finalDrivable, ...other];
 }
+
+/**
+ * OSM draws a dual carriageway that splits off a wide two-way street from one shared centre node:
+ * both one-way halves start in the middle of the wide street, so their ribbons overlap there and
+ * leave the wide street's outer edges uncovered (jagged kerbs, odd asphalt wedges). For drawing
+ * only, each half's first point is moved sideways onto its own half of the wide street, so the
+ * outer edges continue flush. Routing keeps the original, connected nodes.
+ */
+export function blendCarriagewaySplits(roads: MunichRoad[]): MunichRoad[] {
+  const ends = new Map<string, Array<{ idx: number; isStart: boolean }>>();
+  roads.forEach((r, idx) => {
+    if (r.c !== 1 && r.c !== 2) return;
+    const n = r.p.length / 2;
+    for (const [isStart, i] of [[true, 0], [false, n - 1]] as Array<[boolean, number]>) {
+      const k = nodeKey(r.p[i * 2], r.p[i * 2 + 1]);
+      let list = ends.get(k);
+      if (!list) ends.set(k, (list = []));
+      list.push({ idx, isStart });
+    }
+  });
+  const out = roads.slice();
+  for (const list of ends.values()) {
+    if (list.length !== 3) continue;
+    const mains = list.filter((e) => !roads[e.idx].o);
+    const halves = list.filter((e) => roads[e.idx].o);
+    if (mains.length !== 1 || halves.length !== 2) continue;
+    const main = roads[mains[0].idx];
+    if (halves.some((h) => (roads[h.idx].n ?? '') !== (main.n ?? ''))) continue;
+    const mp = main.p;
+    const atStart = mains[0].isStart;
+    const nx0 = atStart ? mp[0] : mp[mp.length - 2];
+    const nz0 = atStart ? mp[1] : mp[mp.length - 1];
+    // direction from the node out along the wide street, and the way the halves continue
+    const ix = atStart ? mp[2] : mp[mp.length - 4];
+    const iz = atStart ? mp[3] : mp[mp.length - 3];
+    const ml = Math.hypot(ix - nx0, iz - nz0) || 1;
+    const fx = -(ix - nx0) / ml;
+    const fz = -(iz - nz0) / ml;
+    const px = -fz;
+    const pz = fx;
+    const sides = halves.map((h) => {
+      const p = roads[h.idx].p;
+      const j = h.isStart ? 2 : p.length - 4;
+      const ax = p[j] - nx0;
+      const az = p[j + 1] - nz0;
+      const al = Math.hypot(ax, az) || 1;
+      return { h, along: (ax * fx + az * fz) / al, side: (ax * px + az * pz) / al };
+    });
+    // both halves must really continue the wide street (not a slip road turning off)
+    if (sides.some((s) => s.along < 0.5)) continue;
+    const [a, b] = sides;
+    const sa = a.side >= b.side ? 1 : -1;
+    for (const [s, sign] of [[a, sa], [b, -sa]] as Array<[typeof a, number]>) {
+      const r = roads[s.h.idx];
+      const off = Math.max(0, (main.w - r.w) / 2);
+      if (off < 0.3) continue;
+      const p = r.p.slice();
+      const i = s.h.isStart ? 0 : p.length - 2;
+      p[i] = nx0 + px * off * sign;
+      p[i + 1] = nz0 + pz * off * sign;
+      out[s.h.idx] = { ...r, p };
+    }
+  }
+  return out;
+}

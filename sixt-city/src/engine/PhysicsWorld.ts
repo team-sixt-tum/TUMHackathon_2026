@@ -123,8 +123,30 @@ export class PhysicsWorld {
     }
   }
 
+  /** debug: time spent in world.step (ms, accumulated), steps run and steps skipped */
+  public stepMs = 0;
+  public stepCount = 0;
+  public skippedSteps = 0;
+
+  /**
+   * One fixed step. While every dynamic body sleeps (all cars parked, nothing hit) the world does
+   * not change: the solver step and the scene-query refresh over thousands of static colliders
+   * are skipped. Only kinematic bodies (the walking character) are moved to their next pose.
+   * Anything that wakes a body (getting in, a crash, an impulse) brings the full step back.
+   */
+  /** skip the world step while everything sleeps (debug switch for A/B measurements) */
+  public restSkip = true;
+
   public step(): void {
+    if (this.restSkip && this.isAtRest()) {
+      this.moveKinematicBodies();
+      this.skippedSteps++;
+      return;
+    }
+    const t0 = performance.now();
     this.world.step();
+    this.stepMs += performance.now() - t0;
+    this.stepCount++;
     for (let i = 0; i < this.dynamicProps.length; i++) {
       const p = this.dynamicProps[i];
       const t = p.body.translation();
@@ -142,6 +164,36 @@ export class PhysicsWorld {
       p.mesh.position.copy(this.tempVec);
       p.mesh.quaternion.copy(this.tempQuat);
     }
+  }
+
+  private isAtRest(): boolean {
+    let rest = true;
+    this.world.bodies.forEach((b) => {
+      if (rest && b.isDynamic() && !b.isSleeping()) rest = false;
+    });
+    return rest;
+  }
+
+  /** What world.step does for kinematic bodies: jump to the pose set via setNextKinematic* */
+  private moveKinematicBodies(): void {
+    let moved = false;
+    this.world.bodies.forEach((b) => {
+      if (!b.isKinematic()) return;
+      const n = b.nextTranslation();
+      const t = b.translation();
+      if (n.x !== t.x || n.y !== t.y || n.z !== t.z) {
+        b.setTranslation(n, false);
+        moved = true;
+      }
+      const nr = b.nextRotation();
+      const r = b.rotation();
+      if (nr.x !== r.x || nr.y !== r.y || nr.z !== r.z || nr.w !== r.w) {
+        b.setRotation(nr, false);
+        moved = true;
+      }
+    });
+    // the character controller reads its collider pose: keep colliders in sync with the bodies
+    if (moved) this.world.propagateModifiedBodyPositionsToColliders();
   }
 
   /** Cast a ray solely against static world geometry (buildings, walls, ground) */

@@ -22,7 +22,7 @@ import {
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
 import { buildChunkedInstances } from './chunkedInstances';
-import { normalizeMunichRoads } from './roadCleanup';
+import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
 import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
@@ -344,7 +344,9 @@ export class MunichMap implements GameMap {
     for (const r of map.roads) if (r.c === 4) pave.ribbon(r.p, r.w, cPath, 0, false);
     for (const a of map.areas) pave.poly(a.o, a.hs, cSlab);
     for (const r of map.roads) if (r.c === 3) pave.ribbon(r.p, r.w, cSlab);
-    for (const r of map.roads) {
+    // drawn roads: dual-carriageway splits blended into the wide street (topology stays in map.roads)
+    const drawn = blendCarriagewaySplits(map.roads);
+    for (const r of drawn) {
       if (r.c === 1 || r.c === 2) pave.ribbon(r.p, r.w + 0.55, cKerb);
     }
     this.group.add(pave.mesh(stdMat(paveTex, { roughness: 0.92 }), 4, 0.006));
@@ -353,7 +355,7 @@ export class MunichMap implements GameMap {
     const asph = new Flat(9);
     const cAsphalt = new THREE.Color('#ffffff');
     for (const cls of [1, 2]) {
-      for (const r of map.roads) {
+      for (const r of drawn) {
         if (r.c === cls) asph.ribbon(r.p, r.w, cAsphalt);
       }
     }
@@ -362,7 +364,7 @@ export class MunichMap implements GameMap {
     // Junction graph (used for spacing street lamps cleanly away from intersections)
     this.junctions = findJunctions(map.roads);
     // the fleet parks in the kerb lanes around the SIXT station: no lane arrows there
-    this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }));
+    this.group.add(buildMarkings(drawn, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }));
 
     // drivable road lookup grid (street names, rescue spots)
     map.roads.forEach((r, idx) => {

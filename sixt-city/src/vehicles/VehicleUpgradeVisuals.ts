@@ -726,6 +726,11 @@ export class VehicleUpgradeVisuals {
   private readonly config: VehicleConfig;
   private readonly visuals: BuiltVehicleVisuals;
   private readonly root = new THREE.Group();
+
+  /** Container of the add-on models (animated and changing: never baked into a parked car) */
+  public get object(): THREE.Object3D {
+    return this.root;
+  }
   private readonly wheelChains: THREE.Group[] = [];
 
   private driverObj: { group: THREE.Group; headPivot: THREE.Group } | null = null;
