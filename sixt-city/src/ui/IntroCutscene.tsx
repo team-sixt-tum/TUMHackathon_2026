@@ -372,11 +372,16 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
             })()
           : null;
       setExiting(true);
-      voiceRef.current?.close();
+      // the voice stays up through the closing shot so the last line ("Done. Go get it.") is not cut off;
+      // it is closed once the exit is over (and by the effect cleanup on unmount)
+      const voice = voiceRef.current;
       voiceRef.current = null;
       // closing shot: down the road, under the city's sign, into the tunnel; black by the end
       engine?.startIntroExit();
-      window.setTimeout(() => onComplete(trip), engine ? engine.introExitSeconds * 1000 : 650);
+      window.setTimeout(() => {
+        voice?.close();
+        onComplete(trip);
+      }, engine ? engine.introExitSeconds * 1000 : 650);
     },
     [onComplete, today, engine]
   );

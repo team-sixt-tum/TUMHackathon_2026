@@ -799,6 +799,8 @@ export class VehicleUpgradeVisuals {
 
   private lastSignature = '';
   private hideDriverForCockpit = false;
+  /** off in third-person scenes (outro): the roof skis are visible there, the cockpit tips would double them */
+  private cockpitSkiTipsAllowed = true;
   private hasDriver = false;
   private skiTips: THREE.Group | null = null;
   /** chassis-space point just under the driver's sightline over the windshield header (lazy) */
@@ -866,8 +868,13 @@ export class VehicleUpgradeVisuals {
     this.updateSkiTipsVisibility();
   }
 
+  public setCockpitSkiTipsAllowed(allowed: boolean): void {
+    this.cockpitSkiTipsAllowed = allowed;
+    this.updateSkiTipsVisibility();
+  }
+
   private updateSkiTipsVisibility(): void {
-    if (this.skiTips) this.skiTips.visible = this.hideDriverForCockpit && this.hasDriver;
+    if (this.skiTips) this.skiTips.visible = this.cockpitSkiTipsAllowed && this.hideDriverForCockpit && this.hasDriver;
   }
 
   /**

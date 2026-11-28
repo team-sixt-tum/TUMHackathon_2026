@@ -116,6 +116,8 @@ export class GameEngine {
   private readonly interiorCullStats: Array<CullResult & { id: string }> = [];
   private debugView: number[] | null = null;
   private introCutscene: IntroCutsceneScene | null = null;
+  /** The opening call plays once per page load: once it is over it can never be staged again */
+  private introFinished = false;
   private bookingShowroom: BookingShowroomScene | null = null;
   private driveOffCutscene: DriveOffCutsceneScene | null = null;
   private readonly groundRayOrigin = new THREE.Vector3();
@@ -1663,6 +1665,9 @@ export class GameEngine {
 
   /** Roll the opening cutscene from its first shot (it is already staged during loading) */
   public startIntroCutscene(): void {
+    // a late call (after the player is already in the world) would put the city out of the picture
+    // and freeze the camera on the intro set
+    if (this.introFinished) return;
     if (!this.introCutscene) this.stageIntroCutscene();
     // the intro location belongs to no city: the city map (and its camera-following horizon) is hidden
     this.gameMap.group.visible = false;
@@ -1691,6 +1696,7 @@ export class GameEngine {
   }
 
   public stopIntroCutscene(): void {
+    this.introFinished = true;
     if (!this.introCutscene) return;
     this.introCutscene.dispose();
     this.introCutscene = null;

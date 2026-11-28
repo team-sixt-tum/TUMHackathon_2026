@@ -222,6 +222,7 @@ export class DriveOffCutsceneScene {
     }
 
     this.vehicle.visuals.root.visible = true;
+    this.vehicle.upgrades.setCockpitSkiTipsAllowed(false);
     this.camera.near = 0.08;
     this.placeVehicleAtDistance(0, 0);
     this.trySeatDriver();
@@ -866,6 +867,7 @@ export class DriveOffCutsceneScene {
   }
 
   public dispose(restoreCarTransform = false): void {
+    this.vehicle.upgrades.setCockpitSkiTipsAllowed(true);
     if (this.seated) {
       this.seated.traverse((o) => {
         if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
