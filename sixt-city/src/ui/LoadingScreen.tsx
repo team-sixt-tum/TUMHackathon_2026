@@ -127,7 +127,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
                 alt=""
                 className="gta-slide-img"
                 loading={isActive || isNext ? 'eager' : 'lazy'}
-                fetchPriority={idx === 0 ? 'high' : 'low'}
+                {...({ fetchpriority: idx === 0 ? 'high' : 'low' } as Record<string, string>)}
                 decoding="async"
                 draggable={false}
               />
