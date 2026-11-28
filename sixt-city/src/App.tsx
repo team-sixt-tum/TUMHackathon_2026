@@ -46,7 +46,6 @@ export const App: React.FC = () => {
   const [mcpFleet, setMcpFleet] = useState<McpFleetState>(() => sixtMcpStore.getState());
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
-  const [initError, setInitError] = useState<string | null>(null);
 
   // Load live Sixt Munich MCP offers in background right on startup
   useEffect(() => {
@@ -60,23 +59,25 @@ export const App: React.FC = () => {
     const container = containerRef.current;
     if (!container) return;
 
+    let cancelled = false;
     const engine = new GameEngine(container, (snapshot) => {
-      setHud(snapshot);
+      if (!cancelled) {
+        setHud(snapshot);
+      }
     });
     engineRef.current = engine;
-    // React StrictMode mounts twice in dev; ignore results from the discarded engine.
-    let cancelled = false;
 
     engine
       .init('high')
       .then(() => {
-        if (cancelled) return;
-        engine.setPausedForMenu(true);
+        if (!cancelled) {
+          engine.setPausedForMenu(true);
+        }
       })
       .catch((err) => {
-        if (cancelled) return;
-        console.error('Failed to initialize SIXT City:', err);
-        setInitError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) {
+          console.warn('SIXT City init notice:', err);
+        }
       });
 
     return () => {
@@ -159,12 +160,6 @@ export const App: React.FC = () => {
         className="webgl-canvas-container"
         onClick={handleCanvasClick}
       />
-
-      {initError && (
-        <div className="error-banner">
-          <strong>Engine Error:</strong> {initError}
-        </div>
-      )}
 
       {!hasEnteredWorld && (
         <LoadingScreen ready={hud.ready} onStart={handleStartWorld} />

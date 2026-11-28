@@ -1,5 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { SIXT_LAYOUT } from '../config/worldLayout';
 import { InputManager } from '../engine/InputManager';
 import {
@@ -24,12 +26,20 @@ export class CharacterController {
   private readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
 
-  // Articulated procedural limbs for smooth walk/run/idle animation
+  // Articulated procedural limbs (used as immediate fallback while GLB loads)
+  private readonly proceduralGroup = new THREE.Group();
   private readonly leftArmPivot = new THREE.Group();
   private readonly rightArmPivot = new THREE.Group();
   private readonly leftLegPivot = new THREE.Group();
   private readonly rightLegPivot = new THREE.Group();
   private readonly torsoGroup = new THREE.Group();
+
+  // Rigged GLB character (Gavin Reed) + Mixamo animation mixer
+  private modelGroup: THREE.Group | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private animActions: Partial<Record<'idle' | 'walk' | 'run' | 'jump', THREE.AnimationAction>> = {};
+  private currentAnimState: 'idle' | 'walk' | 'run' | 'jump' = 'idle';
+  private disposed = false;
 
   private active = true;
   private verticalVelocity = 0;
@@ -56,7 +66,9 @@ export class CharacterController {
     this.root.name = 'PlayerCharacter';
 
     this.buildProceduralCharacterMesh();
+    this.root.add(this.proceduralGroup);
     scene.add(this.root);
+    void this.loadGavinCharacter();
 
     const sp = SIXT_LAYOUT.playerSpawn;
     const rbDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(sp.x, sp.y, sp.z);
@@ -99,7 +111,7 @@ export class CharacterController {
 
     // Torso group sits at hip height (y = 0.92 above feet)
     this.torsoGroup.position.set(0, 0.92, 0);
-    this.root.add(this.torsoGroup);
+    this.proceduralGroup.add(this.torsoGroup);
 
     // Torso / linen shirt
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.26), shirtMat);
@@ -176,10 +188,181 @@ export class CharacterController {
       sole.position.set(0, -0.86, 0.04);
       pivot.add(sole);
 
-      this.root.add(pivot);
+      this.proceduralGroup.add(pivot);
     };
     buildLeg(this.leftLegPivot, -0.12);
     buildLeg(this.rightLegPivot, 0.12);
+  }
+
+  private async loadGavinCharacter(): Promise<void> {
+    const loader = new GLTFLoader();
+    try {
+      const [gavinGltf, animGltf] = await Promise.all([
+        loader.loadAsync('/models/character/gavin_reed.glb'),
+        loader.loadAsync('/models/character/mixamo_anims.glb'),
+      ]);
+
+      if (this.disposed) return;
+
+      const model = gavinGltf.scene;
+      let gavinSkinned: THREE.SkinnedMesh | null = null;
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          if (obj instanceof THREE.SkinnedMesh) {
+            obj.frustumCulled = false;
+            if (!gavinSkinned) gavinSkinned = obj;
+          }
+        }
+      });
+
+      let animSkinned: THREE.SkinnedMesh | null = null;
+      animGltf.scene.traverse((obj) => {
+        if (!animSkinned && obj instanceof THREE.SkinnedMesh) {
+          animSkinned = obj;
+        }
+      });
+
+      // Retarget Mixamo Idle / Walk / Run / Jump clips from mixamo_anims.glb onto a cloned dummy
+      // so SkeletonUtils.retargetClip never mutates Gavin's live bone scales/transforms.
+      // IMPORTANT: Pass animGltf.scene (with .skeleton attached) as source so AnimationMixer
+      // inside retargetClip actually finds and animates all descendant bones!
+      const mixer = new THREE.AnimationMixer(model);
+      const actions: Partial<Record<'idle' | 'walk' | 'run' | 'jump', THREE.AnimationAction>> = {};
+
+      const normalizeTrackNames = (clip: THREE.AnimationClip): THREE.AnimationClip => {
+        for (const track of clip.tracks) {
+          track.name = track.name.replace(/^\.bones\[([^\]]+)\]\./, '$1.');
+        }
+        return clip;
+      };
+
+      if (gavinSkinned && animSkinned) {
+        const retargetDummy = SkeletonUtils.clone(model);
+        let dummySkinned: THREE.SkinnedMesh | null = null;
+        retargetDummy.traverse((obj) => {
+          if (!dummySkinned && obj instanceof THREE.SkinnedMesh) {
+            dummySkinned = obj;
+          }
+        });
+
+        const targetMesh = dummySkinned ?? (gavinSkinned as THREE.SkinnedMesh);
+        const sourceMesh = animSkinned as THREE.SkinnedMesh;
+        const sourceRoot = animGltf.scene as THREE.Group & { skeleton?: THREE.Skeleton };
+        sourceRoot.skeleton = sourceMesh.skeleton;
+        sourceRoot.updateMatrixWorld(true);
+        targetMesh.updateMatrixWorld(true);
+
+        // Match both target and source Mixamo bones by stripping numeric suffixes (_01, _64, etc.)
+        const srcByBase = new Map<string, string>();
+        for (const bone of sourceMesh.skeleton.bones) {
+          srcByBase.set(bone.name.replace(/_\d+$/, ''), bone.name);
+        }
+        const names: Record<string, string> = {};
+        for (const bone of targetMesh.skeleton.bones) {
+          const match = srcByBase.get(bone.name.replace(/_\d+$/, ''));
+          if (match) {
+            names[bone.name] = match;
+          }
+        }
+
+        const baseRetargetOpts = {
+          hip: '__none__',
+          names,
+          preserveBoneMatrix: true,
+          preserveBonePositions: true,
+        };
+
+        const srcIdle = animGltf.animations.find((c) => c.name === 'Idel' || c.name === 'Idle');
+        const srcWalk = animGltf.animations.find((c) => c.name === 'Walk');
+        const srcRun = animGltf.animations.find((c) => c.name === 'Running' || c.name === 'Run');
+        const srcJump = animGltf.animations.find((c) => c.name === 'Jump');
+        const nativeIdle = gavinGltf.animations[0];
+
+        if (srcIdle) {
+          actions.idle = mixer.clipAction(
+            normalizeTrackNames(
+              SkeletonUtils.retargetClip(
+                targetMesh,
+                sourceRoot as unknown as THREE.SkinnedMesh,
+                srcIdle,
+                baseRetargetOpts
+              )
+            )
+          );
+        } else if (nativeIdle) {
+          actions.idle = mixer.clipAction(nativeIdle);
+        }
+
+        if (srcWalk) {
+          actions.walk = mixer.clipAction(
+            normalizeTrackNames(
+              SkeletonUtils.retargetClip(
+                targetMesh,
+                sourceRoot as unknown as THREE.SkinnedMesh,
+                srcWalk,
+                baseRetargetOpts
+              )
+            )
+          );
+        }
+
+        if (srcRun) {
+          actions.run = mixer.clipAction(
+            normalizeTrackNames(
+              SkeletonUtils.retargetClip(
+                targetMesh,
+                sourceRoot as unknown as THREE.SkinnedMesh,
+                srcRun,
+                baseRetargetOpts
+              )
+            )
+          );
+        }
+
+        if (srcJump) {
+          // Trim Jump to the crisp takeoff -> midair knee-tuck -> landing window (0.68s..1.50s)
+          const jumpClip = normalizeTrackNames(
+            SkeletonUtils.retargetClip(
+              targetMesh,
+              sourceRoot as unknown as THREE.SkinnedMesh,
+              srcJump,
+              { ...baseRetargetOpts, trim: [0.68, 1.5] }
+            )
+          );
+          const jumpAction = mixer.clipAction(jumpClip);
+          jumpAction.setLoop(THREE.LoopOnce, 1);
+          jumpAction.clampWhenFinished = true;
+          actions.jump = jumpAction;
+        }
+      }
+
+      // Normalize Gavin's scale to 1.76m tall (raw GLB height is 1.613m with feet at y = 0, facing +Z)
+      const scale = 1.76 / 1.613;
+      model.scale.setScalar(scale);
+      model.position.set(0, 0, 0);
+      model.updateMatrixWorld(true);
+
+      const wrapper = new THREE.Group();
+      wrapper.name = 'GavinReedCharacter';
+      wrapper.add(model);
+
+      this.modelGroup = wrapper;
+      this.mixer = mixer;
+      this.animActions = actions;
+      this.currentAnimState = 'idle';
+
+      const initialAction = actions.idle ?? actions.walk ?? actions.run;
+      if (initialAction) {
+        initialAction.play();
+      }
+
+      this.proceduralGroup.visible = false;
+      this.root.add(wrapper);
+    } catch (err) {
+      console.warn('[CharacterController] Failed to load Gavin Reed GLB, keeping procedural fallback:', err);
+    }
   }
 
   public setActive(active: boolean, teleportPos?: THREE.Vector3): void {
@@ -294,7 +477,46 @@ export class CharacterController {
     this.root.position.set(this.interpPos.x, this.interpPos.y - this.feetOffset, this.interpPos.z);
     this.root.rotation.y = this.facingYaw;
 
-    // Procedural walk / sprint / jump / idle limb animation
+    if (this.mixer && this.modelGroup) {
+      const nextState: 'idle' | 'walk' | 'run' | 'jump' = !this.grounded
+        ? 'jump'
+        : this.horizontalSpeed > 0.35
+          ? this.isSprinting
+            ? 'run'
+            : 'walk'
+          : 'idle';
+
+      if (nextState !== this.currentAnimState) {
+        const prevAction = this.animActions[this.currentAnimState];
+        const nextAction = this.animActions[nextState];
+        if (nextAction) {
+          const fadeDuration = nextState === 'jump' ? 0.08 : this.currentAnimState === 'jump' ? 0.14 : 0.18;
+          nextAction.reset().setEffectiveWeight(1).play();
+          if (prevAction && prevAction !== nextAction) {
+            prevAction.crossFadeTo(nextAction, fadeDuration, true);
+          }
+        }
+        this.currentAnimState = nextState;
+      }
+
+      const activeAction = this.animActions[this.currentAnimState];
+      if (activeAction) {
+        if (this.currentAnimState === 'walk') {
+          activeAction.setEffectiveTimeScale(THREE.MathUtils.clamp(this.horizontalSpeed / 3.2, 0.85, 1.75));
+        } else if (this.currentAnimState === 'run') {
+          activeAction.setEffectiveTimeScale(THREE.MathUtils.clamp(this.horizontalSpeed / 6.2, 0.95, 1.65));
+        } else if (this.currentAnimState === 'jump') {
+          activeAction.setEffectiveTimeScale(1.15);
+        } else {
+          activeAction.setEffectiveTimeScale(1);
+        }
+      }
+
+      this.mixer.update(dt);
+      return;
+    }
+
+    // Procedural walk / sprint / jump / idle limb animation (fallback while loading)
     if (!this.grounded) {
       this.leftLegPivot.rotation.x = THREE.MathUtils.lerp(this.leftLegPivot.rotation.x, 0.35, 10 * dt);
       this.rightLegPivot.rotation.x = THREE.MathUtils.lerp(this.rightLegPivot.rotation.x, -0.35, 10 * dt);
@@ -343,6 +565,8 @@ export class CharacterController {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.mixer?.stopAllAction();
     this.controller.free();
     this.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
