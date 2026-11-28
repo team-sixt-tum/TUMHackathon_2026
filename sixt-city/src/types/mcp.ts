@@ -135,6 +135,19 @@ export interface McpBookingDraft {
   detailsLoaded?: boolean;
 }
 
+export interface McpEstimatedPrice {
+  pricePerDay: number;
+  priceTotal: number;
+  currency: string;
+  rentalDays: number;
+  pickupLocation: string;
+  returnLocation: string;
+  /** Short explanation of the live MCP data used to estimate this price */
+  basis: string;
+  comparableCount: number;
+  marketMultiplier: number;
+}
+
 export type McpFleetStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type McpTransportSource = 'live-proxy' | 'live-direct' | 'snapshot' | null;
 
@@ -157,6 +170,8 @@ export interface McpFleetState {
   loadedPages: number;
   totalPages: number;
   offersByVehicleId: Record<string, McpVehicleOffer>;
+  /** Market-calibrated price estimates for fleet models without an exact live MCP offer */
+  estimatedPricesByVehicleId: Record<string, McpEstimatedPrice>;
   allOffers: McpRawOffer[];
   error: string | null;
   lastUpdatedAt: number | null;

@@ -130,7 +130,25 @@ function nextSlice(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-export async function cullHiddenInterior(renderer: THREE.WebGLRenderer, visuals: BuiltVehicleVisuals, config: VehicleConfig, keep: THREE.Object3D[] = []): Promise<CullResult | null> {
+/** Serializes cullHiddenInterior calls so concurrent vehicle spawns never race on renderer state */
+let cullQueue: Promise<unknown> = Promise.resolve();
+
+export function cullHiddenInterior(
+  renderer: THREE.WebGLRenderer,
+  visuals: BuiltVehicleVisuals,
+  config: VehicleConfig,
+  keep: THREE.Object3D[] = []
+): Promise<CullResult | null> {
+  const run = cullQueue.then(
+    () => cullHiddenInteriorImpl(renderer, visuals, config, keep),
+    () => cullHiddenInteriorImpl(renderer, visuals, config, keep)
+  );
+  cullQueue = run.catch(() => null);
+  return run;
+}
+
+async function cullHiddenInteriorImpl(renderer: THREE.WebGLRenderer, visuals: BuiltVehicleVisuals, config: VehicleConfig, keep: THREE.Object3D[] = []): Promise<CullResult | null> {
+  if (renderer.getContext().isContextLost()) return null;
   const t0 = performance.now();
   const root = visuals.root;
   root.updateMatrixWorld(true);
@@ -293,6 +311,7 @@ export async function cullHiddenInterior(renderer: THREE.WebGLRenderer, visuals:
   let busy = 0;
   try {
     for (let v0 = 0, n = 0; v0 < views.length; v0 += PER_ATLAS, n++) {
+      if (renderer.getContext().isContextLost()) return null;
       const rt = rts[n & 1];
       const pixels = buffers[n & 1];
       // one atlas (16 views + one read-back) per slice; the game renders frames in between

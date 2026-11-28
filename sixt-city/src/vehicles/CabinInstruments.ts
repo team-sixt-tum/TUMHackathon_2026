@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { detectMobileDevice } from '../mobile/isMobileDevice';
 import type { VehicleConfig } from '../types/game';
 import type { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
 import { CabinSurface, CabinSurfaces, detectCabinSurfaces } from './CabinSurfaceDetection';
@@ -46,14 +47,16 @@ const CLUSTER_H = 240;
 const CLUSTER_ASPECT = CLUSTER_W / CLUSTER_H;
 
 function makeTarget(w: number, h: number): THREE.WebGLRenderTarget {
+  const isMobile = detectMobileDevice();
   const rt = new THREE.WebGLRenderTarget(w, h, {
-    type: THREE.HalfFloatType,
+    // Mobile WebGL2 GPUs frequently reject or OOM on RGBA16F + 4x MSAA renderbuffers.
+    // Standard 8-bit non-MSAA targets keep live mirrors working smoothly on every phone.
+    type: isMobile ? THREE.UnsignedByteType : THREE.HalfFloatType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     generateMipmaps: false,
     depthBuffer: true,
-    // MSAA: faces / headrest edges at mirror size otherwise shimmer and look pixelated
-    samples: 4,
+    samples: isMobile ? 0 : 4,
   });
   rt.texture.name = 'CabinMirrorRT';
   return rt;
@@ -703,6 +706,12 @@ const MIRROR_SIZES: Record<'low' | 'medium' | 'high', Record<MirrorSlot, [number
   high: { interior: [1280, 320], left: [320, 224], right: [320, 224] },
 };
 
+const MOBILE_MIRROR_SIZES: Record<MirrorSlot, [number, number]> = {
+  interior: [384, 96],
+  left: [128, 96],
+  right: [128, 96],
+};
+
 /** the driven car's occupants (VehicleUpgradeVisuals): driver shown only in the door mirrors */
 export interface DriverReflection {
   setDriverReflection(on: boolean, yaw?: number, pitch?: number): void;
@@ -755,9 +764,10 @@ export class CabinMirrorRenderer {
     cabinLight?: THREE.Light
   ): void {
     const eye = view.position;
-    if (!shared || !inst.mirrorsActive()) return;
+    if (!shared || !inst.mirrorsActive() || renderer.getContext().isContextLost()) return;
     this.frame++;
     const slots = this.slotsThisFrame();
+    if (slots.length === 0) return;
 
     const prevTarget = renderer.getRenderTarget();
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
@@ -770,17 +780,18 @@ export class CabinMirrorRenderer {
     const prevFill = fillLight?.intensity ?? 0;
     const prevCabin = cabinLight?.intensity ?? 0;
     if (cabinLight) cabinLight.intensity = prevCabin * MIRROR_CABIN_LIGHT;
+    const isMobile = detectMobileDevice();
 
     for (const slot of slots) {
       const interior = slot === 'interior';
       if (interior) {
-        if (!this.setupCamera(inst.interiorAim, eye, 90, INTERIOR_WIDE, INTERIOR_AIM_OUT, INTERIOR_AIM_UP)) continue;
+        if (!this.setupCamera(inst.interiorAim, eye, isMobile ? 65 : 90, INTERIOR_WIDE, INTERIOR_AIM_OUT, INTERIOR_AIM_UP)) continue;
       } else {
         const aimOut = slot === 'left' ? SIDE_AIM_OUT : -SIDE_AIM_OUT;
-        if (!this.setupCamera(inst.mirrors[slot], eye, 160, SIDE_WIDE, aimOut, SIDE_AIM_UP)) continue;
+        if (!this.setupCamera(inst.mirrors[slot], eye, isMobile ? 95 : 160, SIDE_WIDE, aimOut, SIDE_AIM_UP)) continue;
       }
       const target = shared.mirrorTargets[slot];
-      const [tw, th] = MIRROR_SIZES[this.quality][slot];
+      const [tw, th] = isMobile ? MOBILE_MIRROR_SIZES[slot] : MIRROR_SIZES[this.quality][slot];
       if (target.width !== tw || target.height !== th) target.setSize(tw, th);
 
       sky.position.copy(this.cam.position);
@@ -806,10 +817,14 @@ export class CabinMirrorRenderer {
   }
 
   /**
-   * Which mirrors refresh this frame: the door mirrors every frame (that is where judder shows),
-   * the rear-view every other frame.
+   * Which mirrors refresh this frame: on desktop the door mirrors refresh every frame and the
+   * rear-view every other frame; on mobile one mirror refreshes every second frame to protect FPS.
    */
   private slotsThisFrame(): readonly MirrorSlot[] {
+    if (detectMobileDevice()) {
+      if (this.frame % 2 !== 0) return [];
+      return [ALL_SLOTS[(this.frame >> 1) % ALL_SLOTS.length]];
+    }
     return this.frame % 2 === 0 ? ALL_SLOTS : DOOR_SLOTS;
   }
 

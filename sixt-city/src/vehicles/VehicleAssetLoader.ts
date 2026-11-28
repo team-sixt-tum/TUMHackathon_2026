@@ -2,10 +2,83 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { fetchAndParseGltf, loadSharedGltf } from '../engine/gltfLoader';
+import { detectMobileDevice } from '../mobile/isMobileDevice';
 import { VehicleConfig } from '../types/game';
 import { attachLicensePlatesToGltfVehicle } from './LicensePlateBuilder';
 import { buildProceduralVehicle, BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
 import { restingWheelBottomY as getRestingWheelBottomY } from './rideHeight';
+
+/**
+ * Downscales oversized embedded GLB textures on mobile phones to keep total GPU VRAM well
+ * inside smartphone WebGL budgets (~75% less texture VRAM per 1024px map) while staying sharp
+ * on phone screens. Desktop is completely untouched.
+ */
+function downscaleTextureForMobile(tex: THREE.Texture, maxSize: number): void {
+  const img = tex.image as
+    | (CanvasImageSource & { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number; close?: () => void })
+    | undefined;
+  if (!img) return;
+  const w = img.naturalWidth ?? img.width ?? 0;
+  const h = img.naturalHeight ?? img.height ?? 0;
+  if (w <= maxSize && h <= maxSize) return;
+  if (w <= 0 || h <= 0) return;
+
+  const scale = maxSize / Math.max(w, h);
+  const nw = Math.max(1, Math.round(w * scale));
+  const nh = Math.max(1, Math.round(h * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = nw;
+  canvas.height = nh;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+  ctx.drawImage(img, 0, 0, nw, nh);
+  if (typeof img.close === 'function') {
+    try {
+      img.close();
+    } catch {
+      /* ignore already-closed ImageBitmap */
+    }
+  }
+  tex.image = canvas;
+  tex.needsUpdate = true;
+}
+
+/** Anisotropic filtering on desktop; mobile caps anisotropy & downscales heavy textures to prevent VRAM OOM */
+function prepareVehicleTextures(root: THREE.Object3D, preserveMaterialName?: string): void {
+  const isMobile = detectMobileDevice();
+  const seen = new Set<THREE.Texture>();
+  const colorTex = new Set<THREE.Texture>();
+
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      const rec = m as unknown as Record<string, unknown>;
+      if (rec.map instanceof THREE.Texture) colorTex.add(rec.map);
+      if (rec.emissiveMap instanceof THREE.Texture) colorTex.add(rec.emissiveMap);
+    }
+  });
+
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      const skipResize = preserveMaterialName && m.name === preserveMaterialName;
+      for (const v of Object.values(m as unknown as Record<string, unknown>)) {
+        if (!(v instanceof THREE.Texture) || seen.has(v)) continue;
+        seen.add(v);
+        if (isMobile) {
+          v.anisotropy = 2;
+          if (!skipResize) {
+            downscaleTextureForMobile(v, colorTex.has(v) ? 512 : 128);
+          }
+        } else {
+          v.anisotropy = 8;
+        }
+      }
+    }
+  });
+}
 
 /**
  * Loads an external GLB/glTF vehicle model from `config.modelPath`, automatically
@@ -21,7 +94,7 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
     try {
       const gltf = await fetchAndParseGltf(config.modelPath);
       if (gltf) {
-        sharpenTextures(gltf.scene);
+        prepareVehicleTextures(gltf.scene);
         return await wrapExternalGltf(gltf.scene, config);
       }
     } catch (err) {
@@ -30,18 +103,6 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
   }
 
   return buildProceduralVehicle(config);
-}
-
-/** Anisotropic filtering on the car's textures (crisp interior surfaces seen at grazing angles) */
-function sharpenTextures(root: THREE.Object3D): void {
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      for (const v of Object.values(m as unknown as Record<string, unknown>)) {
-        if (v instanceof THREE.Texture) v.anisotropy = 8;
-      }
-    }
-  });
 }
 
 const sharedBuiltTemplate = new Map<string, Promise<BuiltVehicleVisuals>>();
@@ -113,7 +174,12 @@ export async function loadVehicleVisualsShared(
   let pending = sharedBuiltTemplate.get(key);
   if (!pending) {
     pending = loadSharedGltf(config.modelPath)
-      .then((gltf) => wrapExternalGltf(gltf.scene.clone(true), config))
+      .then((gltf) => {
+        const cloned = gltf.scene.clone(true);
+        // Preserve police body_texture at 2048px until applyPoliceLook() repaints & downscales it
+        prepareVehicleTextures(cloned, config.isPolice ? 'body_texture' : undefined);
+        return wrapExternalGltf(cloned, config);
+      })
       .then((built) => {
         postProcess?.(built);
         return built;

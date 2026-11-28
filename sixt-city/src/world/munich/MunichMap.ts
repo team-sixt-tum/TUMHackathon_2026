@@ -1,6 +1,7 @@
 import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
+import { detectMobileDevice } from '../../mobile/isMobileDevice';
 import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
 import { clipRoadLine, type TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
@@ -1260,9 +1261,9 @@ export class MunichMap implements GameMap {
 
   private buildMinimap(): MinimapSource {
     // Cover PLAY + 180m margin (enough to fill the 320m minimap even at the boundary) at 0.85 px/m
-    // instead of the full backdrop at 1.4 px/m: cuts offscreen canvas GPU memory from ~68 MB to ~12 MB.
+    // on desktop or 0.55 px/m on phones (cuts mobile offscreen canvas memory by ~58%).
     const V = expandBox(this.cfg.play, 180);
-    const k = 0.85; // px per metre
+    const k = detectMobileDevice() ? 0.55 : 0.85; // px per metre
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil((V.maxX - V.minX) * k);
     canvas.height = Math.ceil((V.maxZ - V.minZ) * k);

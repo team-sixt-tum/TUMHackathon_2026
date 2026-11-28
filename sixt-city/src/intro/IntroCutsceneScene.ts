@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CITIES } from '../config/cities';
+import { detectMobileDevice } from '../mobile/isMobileDevice';
 import { VehicleController } from '../vehicles/VehicleController';
 import { IntroLocationSet } from './IntroLocationSet';
 import { TrafficCarModel } from './TrafficCarModel';
@@ -172,7 +173,11 @@ export class IntroCutsceneScene {
   private async buildTraffic(vehicles: VehicleController[]): Promise<void> {
     const models: TrafficCarModel[] = [];
     const t0 = performance.now();
+    // On mobile, simplify at most 5 distinct fleet cars for the passing Autobahn traffic so the
+    // intro stays snappy and avoids peak JS/GPU spikes while still showing real SIXT cars.
+    const maxIntroModels = detectMobileDevice() ? 5 : vehicles.length;
     for (const v of vehicles) {
+      if (models.length >= maxIntroModels) break;
       if (v === this.car || v.config.isPolice) continue;
       const skip = new Set<THREE.Object3D>(v.visuals.interiorParts ?? []);
       if (v.visuals.shadowProxy) skip.add(v.visuals.shadowProxy);

@@ -5,8 +5,12 @@
  * Both can be overridden in the URL for testing: ?police=12&policeSeed=7
  */
 
+import { detectMobileDevice } from '../mobile/isMobileDevice';
+
 /** Total police officers on the map (patrol cars carry two each, foot patrols walk in pairs) */
 export const POLICE_NPC_COUNT = 18;
+/** Compact mobile patrol count (2 patrol cars + 1 walking pair) keeping all police features active */
+export const MOBILE_POLICE_NPC_COUNT = 6;
 /** Random seed for spawn spots, routes and how often cars pull over */
 export const POLICE_SEED = 1337;
 
@@ -46,8 +50,9 @@ export function policeSettings(): { count: number; seed: number } {
   const q = new URLSearchParams(window.location.search);
   const count = Number(q.get('police'));
   const seed = Number(q.get('policeSeed'));
+  const defaultCount = detectMobileDevice() ? MOBILE_POLICE_NPC_COUNT : POLICE_NPC_COUNT;
   return {
-    count: Number.isFinite(count) && q.has('police') ? Math.max(0, Math.round(count)) : POLICE_NPC_COUNT,
+    count: Number.isFinite(count) && q.has('police') ? Math.max(0, Math.round(count)) : defaultCount,
     seed: Number.isFinite(seed) && q.has('policeSeed') ? Math.round(seed) : POLICE_SEED,
   };
 }

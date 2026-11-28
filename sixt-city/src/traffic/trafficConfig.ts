@@ -7,8 +7,12 @@
  * URL overrides for testing: ?traffic=14&trafficSeed=42
  */
 
+import { detectMobileDevice } from '../mobile/isMobileDevice';
+
 /** Default number of ambient civilian traffic cars active in the player's traffic bubble */
 export const TRAFFIC_CAR_COUNT = 14;
+/** Leaner traffic bubble on phones to stay well inside mobile GPU/CPU budgets while keeping streets lively */
+export const MOBILE_TRAFFIC_CAR_COUNT = 6;
 /** Hard cap even with URL override to protect frame rate */
 export const MAX_TRAFFIC_CARS = 20;
 /** Deterministic seed for initial placement and route choices */
@@ -117,11 +121,12 @@ export function trafficSettings(): { count: number; seed: number } {
   const q = new URLSearchParams(window.location.search);
   const count = Number(q.get('traffic'));
   const seed = Number(q.get('trafficSeed'));
+  const defaultCount = detectMobileDevice() ? MOBILE_TRAFFIC_CAR_COUNT : TRAFFIC_CAR_COUNT;
   return {
     count:
       Number.isFinite(count) && q.has('traffic')
         ? Math.min(MAX_TRAFFIC_CARS, Math.max(0, Math.round(count)))
-        : TRAFFIC_CAR_COUNT,
+        : defaultCount,
     seed: Number.isFinite(seed) && q.has('trafficSeed') ? Math.round(seed) : TRAFFIC_SEED,
   };
 }

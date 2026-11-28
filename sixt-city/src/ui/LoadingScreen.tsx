@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Play } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Play, Settings } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
 import { getSelectedMapId, MapId } from '../world/GameMap';
 
@@ -8,6 +8,8 @@ interface LoadingScreenProps {
   /** 0..1 */
   progress: number;
   stage: string;
+  onlyMcpAvailable: boolean;
+  onChangeOnlyMcpAvailable: (onlyMcp: boolean) => void;
   onStart: () => void;
 }
 
@@ -62,12 +64,26 @@ function slideLines(slide: LoadingSlide): string[] {
   return [`Von 0 auf ${water}`, 'in 4,2 Sekunden.'];
 }
 
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, onStart }) => {
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({
+  ready,
+  progress,
+  onlyMcpAvailable,
+  onChangeOnlyMcpAvailable,
+  onStart,
+}) => {
   const [slideState, setSlideState] = useState<{ active: number; prev: number | null }>({
     active: 0,
     prev: null,
   });
   const [exiting, setExiting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsWrapRef = useRef<HTMLDivElement | null>(null);
+  // Inverted polarity: "Additional cars" ON = show all 17 cars (onlyMcpAvailable = false)
+  const additionalCars = !onlyMcpAvailable;
+  const setAdditionalCars = useCallback(
+    (enabled: boolean) => onChangeOnlyMcpAvailable(!enabled),
+    [onChangeOnlyMcpAvailable]
+  );
   // loading theme: only on this screen, fades out on PLAY
   useLoadingMusic(exiting);
 
@@ -90,8 +106,32 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
   }, [ready, exiting, onStart]);
 
   useEffect(() => {
+    if (!settingsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!settingsWrapRef.current?.contains(e.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [settingsOpen]);
+
+  useEffect(() => {
     if (!ready) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (settingsOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.gta-settings-wrap')) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         handlePlay();
@@ -99,7 +139,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ready, handlePlay]);
+  }, [ready, settingsOpen, handlePlay]);
 
   return (
     <div className={`gta-loader-root ${exiting ? 'gta-loader-exit' : ''}`}>
@@ -148,7 +188,56 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
         <img src="/loading/gta-sixt-logo.webp" alt="GTA SIXT VI" draggable={false} />
       </div>
 
-      {/* Minimal loader when loading, SIXT orange PLAY button when ready */}
+      {/* Minimalist Settings button in top-left corner */}
+      <div ref={settingsWrapRef} className="gta-settings-wrap">
+        <button
+          type="button"
+          className={`gta-settings-btn ${settingsOpen ? 'open' : ''}`}
+          aria-label="Settings"
+          title="Settings"
+          aria-expanded={settingsOpen}
+          aria-haspopup="dialog"
+          onClick={() => setSettingsOpen((v) => !v)}
+        >
+          <Settings size={17} />
+        </button>
+
+        {settingsOpen && (
+          <div className="gta-settings-popover" role="dialog" aria-label="Settings">
+            <div className="gta-settings-row">
+              <span className="gta-settings-label">Additional cars</span>
+              <div className="gta-switch-group">
+                <button
+                  type="button"
+                  className={`gta-switch-text ${!additionalCars ? 'active' : ''}`}
+                  onClick={() => setAdditionalCars(false)}
+                >
+                  off
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={additionalCars}
+                  aria-label="Additional cars"
+                  className={`gta-rect-box ${additionalCars ? 'on' : 'off'}`}
+                  onClick={() => setAdditionalCars(!additionalCars)}
+                >
+                  <span className="gta-rect-knob" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`gta-switch-text ${additionalCars ? 'active' : ''}`}
+                  onClick={() => setAdditionalCars(true)}
+                >
+                  on
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Minimal loader when loading, neon purple PLAY button when ready */}
       <div className="gta-action-corner">
         {ready ? (
           <button

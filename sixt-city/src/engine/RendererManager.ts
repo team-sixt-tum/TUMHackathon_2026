@@ -139,14 +139,16 @@ export class RendererManager {
   public readonly sunLight: THREE.DirectionalLight;
   public readonly skyMesh: THREE.Mesh;
 
-  private composer: EffectComposer;
-  private composerTarget: THREE.WebGLRenderTarget;
-  private bloomPass: UnrealBloomPass;
+  private composer: EffectComposer | null = null;
+  private composerTarget: THREE.WebGLRenderTarget | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private skyUniforms: { uSunDir: { value: THREE.Vector3 }; uTime: { value: number }; uIntroCalm: { value: number } };
   private quality: GraphicsQuality = 'high';
   private atmosphere: Atmosphere = 'sunset';
   private introMood = false;
+  private readonly mobileMode: boolean;
+  private readonly directRender: boolean;
   // dynamic resolution: render scale 0.55..1 of the preset's pixel ratio, adjusted to hold ~50+ fps
   private renderScale = 1;
   /** Cockpit view: render at full device resolution (interior details are right in front of the camera) */
@@ -154,15 +156,20 @@ export class RendererManager {
   /** booking showroom: full resolution, no adaptive downscaling */
   private showroom = false;
   private contextLost = false;
+  private onContextChange: ((lost: boolean) => void) | null = null;
+  private lastResizeW = 0;
+  private lastResizeH = 0;
+  private lastResizeDpr = 0;
+  private renderFrameIndex = 0;
   private frameTimeAcc = 0;
   private frameCount = 0;
   private readonly sunDirection = SUN_DIRECTION.clone();
   /** sky/ground fill light (the cabin mirror brightens it while rendering the dark interior) */
   public hemiLight!: THREE.HemisphereLight;
   private sunsetAccentLights: THREE.DirectionalLight[] = [];
-  private gradePass!: OutputPass;
+  private gradePass: OutputPass | null = null;
   private gradeOn = false;
-  private fxaaPass!: ShaderPass;
+  private fxaaPass: ShaderPass | null = null;
   private sunFlare: THREE.Object3D | null = null;
   private readonly container: HTMLElement;
   private readonly onContextLostBound: (e: Event) => void;
@@ -171,56 +178,85 @@ export class RendererManager {
   constructor(
     container: HTMLElement,
     initialQuality: GraphicsQuality = 'high',
-    initialAtmosphere: Atmosphere = 'sunset'
+    initialAtmosphere: Atmosphere = 'sunset',
+    mobileMode = false
   ) {
     this.container = container;
     this.quality = initialQuality;
     this.atmosphere = initialAtmosphere;
+    this.mobileMode = mobileMode;
     const preset = GRAPHICS_PRESETS[initialQuality];
     const isDaylight = initialAtmosphere === 'daylight';
     if (isDaylight) this.sunDirection.copy(GTA_SUN_DIRECTION);
 
     // EffectComposer renders into an offscreen HalfFloat render target (non-MSAA), so allocating
     // a default MSAA backbuffer wastes tens of MB of unified GPU memory on Apple Silicon.
+    // On mobile phones we skip EffectComposer & HalfFloat FBOs entirely and render directly to
+    // the default backbuffer with native ACESFilmicToneMapping + sRGB output.
     this.renderer = new THREE.WebGLRenderer({
       antialias: false,
-      powerPreference: 'high-performance',
+      powerPreference: mobileMode ? 'default' : 'high-performance',
       stencil: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    const maxDpr = mobileMode ? Math.min(preset.maxPixelRatio, 1.0) : preset.maxPixelRatio;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(
-      container.clientWidth || window.innerWidth,
-      container.clientHeight || window.innerHeight
+      Math.max(1, container.clientWidth || window.innerWidth),
+      Math.max(1, container.clientHeight || window.innerHeight)
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = isDaylight ? GTA_LIGHTING.exposure : 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
-    // soft PCF: with plain PCF the long low-sun shadows of poles and flags fell across the cars
-    // as visible stair-stepped stripes (no measurable cost difference; ?hardshadow for A/B)
-    this.renderer.shadowMap.type = /[?&]hardshadow\b/.test(location.search) ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    if (this.mobileMode && preset.shadowsEnabled) {
+      // Refresh shadows every 2nd frame on mobile to halve shadow-pass draw calls & vertex load
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    // Mobile tiled GPUs (Adreno/Mali) struggle with 9-tap PCFSoftShadowMap; plain PCFShadowMap is
+    // 3x faster and avoids watchdog timeouts while preserving crisp car/building shadows.
+    this.renderer.shadowMap.type =
+      mobileMode || /[?&]hardshadow\b/.test(location.search) ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
+
+    // Verify HalfFloat render-target capability before allocating EffectComposer FBOs
+    const gl = this.renderer.getContext();
+    const supportsHalfFloatRt =
+      this.renderer.capabilities.isWebGL2
+        ? Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))
+        : Boolean(gl.getExtension('EXT_color_buffer_half_float') && gl.getExtension('OES_texture_half_float'));
+    this.directRender = mobileMode || !supportsHalfFloatRt;
 
     this.onContextLostBound = (e: Event) => {
       e.preventDefault();
       this.contextLost = true;
       console.warn('[RendererManager] WebGL context lost — pausing render loop until restored');
+      this.onContextChange?.(true);
     };
     this.onContextRestoredBound = () => {
       this.contextLost = false;
       console.info('[RendererManager] WebGL context restored — rebuilding environment & render targets');
+      if (this.mobileMode) {
+        // After a mobile GPU reset, recover conservatively so the context stays stable
+        this.renderScale = Math.min(this.renderScale, 0.75);
+      }
       if (this.envRenderTarget) {
         this.envRenderTarget.dispose();
         this.envRenderTarget = null;
       }
+      this.lastResizeW = 0;
+      this.lastResizeH = 0;
       this.bakeEnvironmentMap();
-      this.resize();
+      this.applyPixelRatio();
+      this.onContextChange?.(false);
     };
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound, false);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
 
     this.scene = new THREE.Scene();
-    const drawDistance = { low: 420, medium: 520, high: 620 }[initialQuality];
+    const drawDistance = mobileMode
+      ? { low: 300, medium: 340, high: 400 }[initialQuality]
+      : { low: 420, medium: 520, high: 620 }[initialQuality];
     this.scene.fog = isDaylight
       ? new THREE.Fog(GTA_LIGHTING.fog, drawDistance * 0.22, drawDistance - 30)
       : new THREE.Fog('#df8378', preset.fogNear, preset.fogFar);
@@ -236,7 +272,7 @@ export class RendererManager {
       uTime: { value: 0 },
       uIntroCalm: { value: 0 },
     };
-    const skyGeo = new THREE.SphereGeometry(560, 36, 26);
+    const skyGeo = new THREE.SphereGeometry(560, mobileMode ? 24 : 36, mobileMode ? 16 : 26);
     const skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: isDaylight ? GTA_SKY_FRAGMENT_SHADER : SKY_FRAGMENT_SHADER,
@@ -265,10 +301,11 @@ export class RendererManager {
     );
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(210);
     this.sunLight.castShadow = preset.shadowsEnabled;
-    this.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+    const shadowSize = mobileMode ? Math.min(preset.shadowMapSize, 512) : preset.shadowMapSize;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 450;
-    const shadowExtent = 138;
+    const shadowExtent = mobileMode ? 96 : 138;
     this.sunLight.shadow.camera.left = -shadowExtent;
     this.sunLight.shadow.camera.right = shadowExtent;
     this.sunLight.shadow.camera.top = shadowExtent;
@@ -291,39 +328,47 @@ export class RendererManager {
     this.scene.add(duskFill);
     this.sunsetAccentLights = [oceanRim, duskFill];
 
-    if (isDaylight) {
+    // Lensflare calls gl.copyTexImage2D every frame to read framebuffer occlusion — skip on mobile
+    // where tile-based GPUs stall or lose context on per-frame framebuffer readbacks.
+    if (isDaylight && !mobileMode) {
       this.sunFlare = createSunFlare();
       this.scene.add(this.sunFlare);
     }
 
-    // Post-processing pipeline (bloom + ACES Filmic + daylight grade)
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
-    // half-float target for the post chain (MSAA here costs ~40 % frame time, so lines are made
-    // wide enough instead, see streetDetails / SixtPopup)
-    this.composerTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
-    this.composer = new EffectComposer(this.renderer, this.composerTarget);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Half-resolution bloom cuts blur VRAM & Metal fill-rate by 75% with identical soft glow
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
-      isDaylight ? preset.bloomStrength * 0.85 : preset.bloomStrength,
-      preset.bloomRadius,
-      isDaylight ? Math.max(0.92, preset.bloomThreshold) : preset.bloomThreshold
-    );
-    this.bloomPass.enabled = preset.bloomEnabled;
-    this.composer.addPass(this.bloomPass);
-    // tone mapping + sRGB + the cinematic colour grade (daylight / GTA look only) in ONE
-    // full-screen pass: same maths as OutputPass followed by the grade pass, one write less
-    this.gradePass = createGradedOutputPass();
-    this.setGrade(isDaylight);
-    this.composer.addPass(this.gradePass);
-    // edge anti-aliasing on the final (tone-mapped, sRGB) image: the post chain renders without
-    // MSAA, so without this every car trim, wheel arch and road marking shows stair steps
-    this.fxaaPass = new ShaderPass(FXAAShader);
-    this.fxaaPass.enabled = !/[?&]noaa\b/.test(location.search);
-    this.composer.addPass(this.fxaaPass);
+    // Post-processing pipeline (desktop only: bloom + ACES Filmic + daylight grade + FXAA)
+    if (!this.directRender) {
+      const width = Math.max(1, container.clientWidth || window.innerWidth);
+      const height = Math.max(1, container.clientHeight || window.innerHeight);
+      // half-float target for the post chain (MSAA here costs ~40 % frame time, so lines are made
+      // wide enough instead, see streetDetails / SixtPopup)
+      this.composerTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
+      this.composer = new EffectComposer(this.renderer, this.composerTarget);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      // Half-resolution bloom cuts blur VRAM & Metal fill-rate by 75% with identical soft glow
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+        isDaylight ? preset.bloomStrength * 0.85 : preset.bloomStrength,
+        preset.bloomRadius,
+        isDaylight ? Math.max(0.92, preset.bloomThreshold) : preset.bloomThreshold
+      );
+      this.bloomPass.enabled = preset.bloomEnabled;
+      this.composer.addPass(this.bloomPass);
+      // tone mapping + sRGB + the cinematic colour grade (daylight / GTA look only) in ONE
+      // full-screen pass: same maths as OutputPass followed by the grade pass, one write less
+      this.gradePass = createGradedOutputPass();
+      this.setGrade(isDaylight);
+      this.composer.addPass(this.gradePass);
+      // edge anti-aliasing on the final (tone-mapped, sRGB) image: the post chain renders without
+      // MSAA, so without this every car trim, wheel arch and road marking shows stair steps
+      this.fxaaPass = new ShaderPass(FXAAShader);
+      this.fxaaPass.enabled = !/[?&]noaa\b/.test(location.search);
+      this.composer.addPass(this.fxaaPass);
+    }
     this.resize();
+  }
+
+  public setContextChangeHandler(fn: ((lost: boolean) => void) | null): void {
+    this.onContextChange = fn;
   }
 
   /**
@@ -353,7 +398,7 @@ export class RendererManager {
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(GTA_LIGHTING.fog);
 
     this.setGrade(true);
-    if (!this.sunFlare) {
+    if (!this.sunFlare && !this.mobileMode) {
       this.sunFlare = createSunFlare();
       this.scene.add(this.sunFlare);
     }
@@ -376,7 +421,7 @@ export class RendererManager {
   }
 
   private applyIntroMood(): void {
-    const uniforms = this.gradePass.uniforms as Record<string, THREE.IUniform>;
+    const uniforms = this.gradePass ? (this.gradePass.uniforms as Record<string, THREE.IUniform>) : null;
     if (this.introMood) {
       this.skyUniforms.uIntroCalm.value = 1;
       this.sunLight.color.set('#ffa38c');
@@ -386,11 +431,13 @@ export class RendererManager {
       this.hemiLight.intensity = 1.18;
       if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#e4a6b5');
       this.setGrade(true);
-      uniforms.uContrast.value = 1.08;
-      uniforms.uSaturation.value = 1.14;
-      (uniforms.uLift.value as THREE.Vector3).set(0.015, 0.004, 0.017);
-      (uniforms.uGain.value as THREE.Vector3).set(1.05, 0.97, 0.99);
-      uniforms.uVignette.value = 0.24;
+      if (uniforms) {
+        uniforms.uContrast.value = 1.08;
+        uniforms.uSaturation.value = 1.14;
+        (uniforms.uLift.value as THREE.Vector3).set(0.015, 0.004, 0.017);
+        (uniforms.uGain.value as THREE.Vector3).set(1.05, 0.97, 0.99);
+        uniforms.uVignette.value = 0.24;
+      }
       return;
     }
 
@@ -405,6 +452,7 @@ export class RendererManager {
       this.scene.fog.color.set(isDaylight ? GTA_LIGHTING.fog : '#df8378');
     }
     this.setGrade(isDaylight);
+    if (!uniforms) return;
     const g = GtaGradeShader.uniforms;
     uniforms.uContrast.value = g.uContrast.value;
     uniforms.uSaturation.value = g.uSaturation.value;
@@ -440,27 +488,39 @@ export class RendererManager {
     this.quality = quality;
     const preset = GRAPHICS_PRESETS[quality];
     this.renderScale = 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    const maxDpr = this.mobileMode ? Math.min(preset.maxPixelRatio, 1.0) : preset.maxPixelRatio;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.renderer.setPixelRatio(dpr);
+    this.composer?.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
+    if (this.mobileMode && preset.shadowsEnabled) {
+      // Refresh shadows every 2nd frame on mobile to halve shadow-pass draw calls & vertex load
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.sunLight.castShadow = preset.shadowsEnabled;
-    if (this.sunLight.shadow.mapSize.x !== preset.shadowMapSize) {
-      this.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+    const targetShadowSize = this.mobileMode ? Math.min(preset.shadowMapSize, 512) : preset.shadowMapSize;
+    if (this.sunLight.shadow.mapSize.x !== targetShadowSize) {
+      this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
       if (this.sunLight.shadow.map) {
         this.sunLight.shadow.map.dispose();
         this.sunLight.shadow.map = null;
       }
     }
-    this.bloomPass.enabled = preset.bloomEnabled;
-    this.bloomPass.strength = preset.bloomStrength;
-    this.bloomPass.radius = preset.bloomRadius;
-    // Let Vice City neon signs, glowing windows, streetlights and sunset highlights bloom nicely
-    this.bloomPass.threshold = this.atmosphere === 'daylight' ? Math.max(0.84, preset.bloomThreshold) : preset.bloomThreshold;
-    if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 1.02;
+    if (this.bloomPass) {
+      this.bloomPass.enabled = preset.bloomEnabled;
+      this.bloomPass.strength = preset.bloomStrength;
+      this.bloomPass.radius = preset.bloomRadius;
+      // Let Vice City neon signs, glowing windows, streetlights and sunset highlights bloom nicely
+      this.bloomPass.threshold = this.atmosphere === 'daylight' ? Math.max(0.84, preset.bloomThreshold) : preset.bloomThreshold;
+      if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 1.02;
+    }
     if (this.scene.fog instanceof THREE.Fog) {
       if (this.atmosphere === 'daylight') {
         // Lean draw distance on the big city map: fades distant buildings smoothly into warm sunset haze
-        const drawDistance = { low: 340, medium: 420, high: 490 }[this.quality];
+        const drawDistance = this.mobileMode
+          ? { low: 280, medium: 320, high: 380 }[this.quality]
+          : { low: 340, medium: 420, high: 490 }[this.quality];
         this.camera.far = drawDistance;
         this.camera.updateProjectionMatrix();
         this.skyMesh.scale.setScalar((drawDistance * 0.9) / 560); // sky dome inside the far plane
@@ -471,7 +531,7 @@ export class RendererManager {
         this.scene.fog.far = preset.fogFar;
       }
     }
-    this.resize();
+    this.resize(true);
   }
 
   /** Call once per frame with the frame time; lowers / raises the render resolution as needed */
@@ -485,11 +545,13 @@ export class RendererManager {
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     if (this.showroom) return;
-    const floor = this.detailBoost ? 0.85 : 0.65;
+    const floor = this.mobileMode ? 0.65 : this.detailBoost ? 0.85 : 0.65;
     let next = this.renderScale;
-    // wide dead band (45..70 fps) so the resolution does not oscillate
-    if (avg > 1 / 45) next = Math.max(floor, this.renderScale - (avg > 1 / 32 ? 0.15 : 0.1));
-    else if (avg < 1 / 70) next = Math.min(1, this.renderScale + 0.1);
+    // wide dead band so the resolution does not oscillate
+    const slowThreshold = this.mobileMode ? 1 / 32 : 1 / 45;
+    const fastThreshold = this.mobileMode ? 1 / 52 : 1 / 70;
+    if (avg > slowThreshold) next = Math.max(floor, this.renderScale - (avg > 1 / 24 ? 0.15 : 0.1));
+    else if (avg < fastThreshold) next = Math.min(1, this.renderScale + 0.1);
     if (Math.abs(next - this.renderScale) > 0.001) {
       this.renderScale = next;
       this.applyPixelRatio();
@@ -500,7 +562,7 @@ export class RendererManager {
   public setDetailBoost(on: boolean): void {
     if (on === this.detailBoost) return;
     this.detailBoost = on;
-    if (on) this.renderScale = Math.max(this.renderScale, 0.85);
+    if (on && !this.mobileMode) this.renderScale = Math.max(this.renderScale, 0.85);
     this.applyPixelRatio();
   }
 
@@ -508,7 +570,7 @@ export class RendererManager {
   public setShowroomQuality(on: boolean): void {
     if (on === this.showroom) return;
     this.showroom = on;
-    if (on) this.renderScale = 1;
+    if (on && !this.mobileMode) this.renderScale = 1;
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     this.applyPixelRatio();
@@ -516,13 +578,16 @@ export class RendererManager {
 
   private setGrade(on: boolean): void {
     this.gradeOn = on;
-    (this.gradePass.uniforms as Record<string, THREE.IUniform>).uGrade.value = on ? 1 : 0;
+    if (this.gradePass) {
+      (this.gradePass.uniforms as Record<string, THREE.IUniform>).uGrade.value = on ? 1 : 0;
+    }
   }
 
   /** measurement only: switch bloom / shadow rendering */
   public debugFeature(feature: 'bloom' | 'shadows', on: boolean): void {
-    if (feature === 'bloom') this.bloomPass.enabled = on;
-    else {
+    if (feature === 'bloom') {
+      if (this.bloomPass) this.bloomPass.enabled = on;
+    } else {
       this.renderer.shadowMap.autoUpdate = on;
       this.sunLight.castShadow = on;
     }
@@ -536,18 +601,25 @@ export class RendererManager {
     return this.contextLost;
   }
 
+  public isDirectRender(): boolean {
+    return this.directRender;
+  }
+
   private applyPixelRatio(): void {
     const preset = GRAPHICS_PRESETS[this.quality];
-    // Cap Retina pixel ratio (1.5x cockpit, 1.75x showroom) to avoid 4x fragment/VRAM spikes on M1
-    const cap = this.showroom
-      ? Math.max(preset.maxPixelRatio, 1.75)
-      : this.detailBoost
-        ? Math.max(preset.maxPixelRatio, 1.5)
-        : preset.maxPixelRatio;
-    const ratio = Math.min(window.devicePixelRatio, cap) * this.renderScale;
+    // On mobile, strictly cap DPR at <= 1.0 even in cockpit/showroom to avoid 4x-9x fragment/VRAM
+    // spikes on high-DPI (3x) phones. Desktop keeps full Retina cockpit/showroom crispness.
+    const cap = this.mobileMode
+      ? Math.min(preset.maxPixelRatio, 1.0)
+      : this.showroom
+        ? Math.max(preset.maxPixelRatio, 1.75)
+        : this.detailBoost
+          ? Math.max(preset.maxPixelRatio, 1.5)
+          : preset.maxPixelRatio;
+    const ratio = Math.min(window.devicePixelRatio || 1, cap) * this.renderScale;
     this.renderer.setPixelRatio(ratio);
-    this.composer.setPixelRatio(ratio);
-    this.resize();
+    this.composer?.setPixelRatio(ratio);
+    this.resize(true);
   }
 
   /**
@@ -598,6 +670,8 @@ export class RendererManager {
     const changed: Array<{ o: THREE.Object3D; culled: boolean; visible: boolean }> = [];
     for (const root of objects) {
       root.traverse((o) => {
+        // On mobile, skip forcing high-poly hidden cabin interiors on during prewarm
+        if (this.mobileMode && o.userData?.interior) return;
         changed.push({ o, culled: o.frustumCulled, visible: o.visible });
         o.frustumCulled = false;
         o.visible = true;
@@ -614,20 +688,40 @@ export class RendererManager {
     return this.quality;
   }
 
-  public resize(): void {
+  public resize(force = false): void {
+    if (this.contextLost) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    if (width < 2 || height < 2) return;
+    const dpr = this.renderer.getPixelRatio();
+    // Deduplicate redundant mobile resize / visualViewport events so the drawing buffer is never
+    // unnecessarily reallocated during browser URL-bar animations.
+    if (!force && width === this.lastResizeW && height === this.lastResizeH && Math.abs(dpr - this.lastResizeDpr) < 0.001) {
+      return;
+    }
+    this.lastResizeW = width;
+    this.lastResizeH = height;
+    this.lastResizeDpr = dpr;
+
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
-    this.composer.setSize(width, height);
-    // Keep UnrealBloomPass blur pyramid at half backing resolution (75% less bloom VRAM & fill-rate)
-    const dpr = this.renderer.getPixelRatio();
-    (this.fxaaPass.material as THREE.ShaderMaterial).uniforms.resolution.value.set(1 / (width * dpr), 1 / (height * dpr));
-    this.bloomPass.setSize(
-      Math.max(1, Math.floor(width * dpr * 0.5)),
-      Math.max(1, Math.floor(height * dpr * 0.5))
-    );
+    if (this.composer) {
+      this.composer.setSize(width, height);
+      if (this.fxaaPass) {
+        (this.fxaaPass.material as THREE.ShaderMaterial).uniforms.resolution.value.set(
+          1 / (width * dpr),
+          1 / (height * dpr)
+        );
+      }
+      if (this.bloomPass) {
+        // Keep UnrealBloomPass blur pyramid at half backing resolution (75% less bloom VRAM & fill-rate)
+        this.bloomPass.setSize(
+          Math.max(1, Math.floor(width * dpr * 0.5)),
+          Math.max(1, Math.floor(height * dpr * 0.5))
+        );
+      }
+    }
   }
 
   /**
@@ -648,11 +742,15 @@ export class RendererManager {
     // count draw calls of all passes of one frame (scene, shadows, bloom, grade)
     this.renderer.info.autoReset = false;
     this.renderer.info.reset();
+    this.renderFrameIndex++;
+    if (this.mobileMode && this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = (this.renderFrameIndex & 1) === 0;
+    }
     this.skyUniforms.uTime.value = elapsedTime;
     this.skyMesh.position.copy(this.camera.position);
     if (this.sunFlare) this.sunFlare.position.copy(this.camera.position).addScaledVector(this.sunDirection, 800);
 
-    if (this.bloomPass.enabled || this.gradeOn || this.fxaaPass.enabled) {
+    if (this.composer && ((this.bloomPass?.enabled ?? false) || this.gradeOn || (this.fxaaPass?.enabled ?? false))) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -660,13 +758,14 @@ export class RendererManager {
   }
 
   public dispose(): void {
+    this.onContextChange = null;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound, false);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound, false);
-    this.bloomPass.dispose();
-    this.gradePass.dispose();
-    this.fxaaPass.dispose();
-    this.composer.dispose();
-    this.composerTarget.dispose();
+    this.bloomPass?.dispose();
+    this.gradePass?.dispose();
+    this.fxaaPass?.dispose();
+    this.composer?.dispose();
+    this.composerTarget?.dispose();
     if (this.envRenderTarget) {
       this.envRenderTarget.dispose();
       this.envRenderTarget = null;
