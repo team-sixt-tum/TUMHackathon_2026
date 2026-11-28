@@ -11,9 +11,13 @@ const INITIAL_HUD: HudSnapshot = {
   cameraPerspective: 'chase',
   speedKmh: 0,
   gearLabel: 'P',
+  rpmRatio: 0,
   isDrifting: false,
   isHandbraking: false,
   isSprinting: false,
+  toast: null,
+  fade: false,
+  audioMuted: false,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -46,18 +50,23 @@ export const App: React.FC = () => {
       setHud(snapshot);
     });
     engineRef.current = engine;
+    // React StrictMode mounts twice in dev; ignore results from the discarded engine.
+    let cancelled = false;
 
     engine
       .init('high')
       .then(() => {
+        if (cancelled) return;
         engine.setPausedForMenu(true);
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error('Failed to initialize SIXT City:', err);
         setInitError(err instanceof Error ? err.message : String(err));
       });
 
     return () => {
+      cancelled = true;
       engine.dispose();
       engineRef.current = null;
     };
@@ -83,11 +92,13 @@ export const App: React.FC = () => {
   const handleStartWorld = useCallback(() => {
     setHasEnteredWorld(true);
     engineRef.current?.setPausedForMenu(false);
+    engineRef.current?.startAudio();
     engineRef.current?.requestPointerLock();
   }, []);
 
   const handleCanvasClick = useCallback(() => {
     if (hasEnteredWorld && !bookingVehicle) {
+      engineRef.current?.startAudio();
       engineRef.current?.requestPointerLock();
     }
   }, [hasEnteredWorld, bookingVehicle]);

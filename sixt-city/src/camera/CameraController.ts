@@ -39,6 +39,17 @@ export class CameraController {
   private currentFov = 60;
   private transitionBlend = 1.0;
 
+  // Smooth pose blend when switching camera mode / perspective
+  private readonly blendFromPos = new THREE.Vector3();
+  private readonly blendFromQuat = new THREE.Quaternion();
+  private readonly blendTargetQuat = new THREE.Quaternion();
+  private blendFromFov = 60;
+  private blendT = 1;
+  private blendDuration = 0.5;
+
+  // Collision camera shake (0..1, decays exponentially)
+  private shake = 0;
+
   constructor(camera: THREE.PerspectiveCamera, physics: PhysicsWorld) {
     this.camera = camera;
     this.physics = physics;
@@ -57,8 +68,22 @@ export class CameraController {
       this.perspective = 'chase';
     }
     this.transitionBlend = 0.2;
+    this.startBlend(0.45);
     this.syncNearPlane('vehicle');
     return this.perspective;
+  }
+
+  /** Kick the camera after a collision; strength is the velocity change in m/s */
+  public addShake(impactStrength: number): void {
+    this.shake = Math.min(1, Math.max(this.shake, impactStrength / 14));
+  }
+
+  private startBlend(duration: number): void {
+    this.blendFromPos.copy(this.camera.position);
+    this.blendFromQuat.copy(this.camera.quaternion);
+    this.blendFromFov = this.camera.fov;
+    this.blendT = 0;
+    this.blendDuration = duration;
   }
 
   public getPerspective(): CameraPerspective {
@@ -67,6 +92,7 @@ export class CameraController {
 
   public onModeChanged(newMode: ControlMode, vehicle?: VehicleController | null): void {
     this.transitionBlend = 0.15;
+    this.startBlend(newMode === 'vehicle' ? 0.9 : 0.7);
     if (newMode === 'vehicle' && vehicle) {
       this.vehicleOrbitOffset = 0;
       this.vehiclePitch = 0.20;
@@ -116,13 +142,30 @@ export class CameraController {
       this.updateCharacterCamera(dt, mouse, mouseSensitivity, characterPos);
     }
 
-    if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
-      this.camera.fov = this.currentFov;
-      this.camera.updateProjectionMatrix();
-    }
-
+    let fov = this.currentFov;
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
+
+    if (this.blendT < 1) {
+      this.blendT = Math.min(1, this.blendT + dt / this.blendDuration);
+      const k = this.blendT * this.blendT * (3 - 2 * this.blendT);
+      this.blendTargetQuat.copy(this.camera.quaternion);
+      this.camera.position.lerpVectors(this.blendFromPos, this.currentPos, k);
+      this.camera.quaternion.slerpQuaternions(this.blendFromQuat, this.blendTargetQuat, k);
+      fov = this.blendFromFov + (this.currentFov - this.blendFromFov) * k;
+    }
+
+    if (this.shake > 0.01) {
+      const amp = mode === 'vehicle' && this.perspective !== 'chase' ? 0.06 : 0.25;
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * amp;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * amp * 0.8;
+      this.shake *= Math.exp(-7 * dt);
+    }
+
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   private updateCharacterCamera(
@@ -192,6 +235,12 @@ export class CameraController {
 
       this.tempUp.set(0, 1, 0).applyQuaternion(carQuat).normalize();
       this.tempRight.set(1, 0, 0).applyQuaternion(carQuat).normalize();
+
+      // Driver's head leans with the g-forces (into corners, back on throttle, forward on brakes)
+      const g = vehicle.getSmoothedAcceleration();
+      this.desiredPos
+        .addScaledVector(this.tempRight, -THREE.MathUtils.clamp(g.lat / 9.81, -1, 1) * 0.035)
+        .addScaledVector(forward, -THREE.MathUtils.clamp(g.long / 9.81, -1, 1) * 0.04);
 
       const cosP = Math.cos(this.cockpitLookPitch);
       const localLookX = Math.sin(this.cockpitLookYaw) * cosP;

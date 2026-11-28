@@ -115,15 +115,28 @@ export interface MinimapVehicleMarker {
   color: string;
 }
 
+export interface HudToast {
+  id: number;
+  title: string;
+  text: string;
+}
+
 export interface HudSnapshot {
   ready: boolean;
   mode: ControlMode;
   cameraPerspective: CameraPerspective;
   speedKmh: number;
   gearLabel: string;
+  /** 0..1 engine speed for the rev bar */
+  rpmRatio: number;
   isDrifting: boolean;
   isHandbraking: boolean;
   isSprinting: boolean;
+  /** Short notification (rescue, hints); id changes for every new toast */
+  toast: HudToast | null;
+  /** Black screen fade during roadside rescue */
+  fade: boolean;
+  audioMuted: boolean;
   playerX: number;
   playerZ: number;
   playerYaw: number;

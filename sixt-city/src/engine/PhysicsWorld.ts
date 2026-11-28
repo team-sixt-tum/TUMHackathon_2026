@@ -1,6 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 
+let rapierReady: Promise<void> | null = null;
+
 export const COLLISION_GROUP_WORLD = 0x0001;
 export const COLLISION_GROUP_VEHICLE = 0x0002;
 export const COLLISION_GROUP_PLAYER = 0x0004;
@@ -28,7 +30,9 @@ export class PhysicsWorld {
   private readonly tempQuat = new THREE.Quaternion();
 
   public async init(): Promise<void> {
-    await RAPIER.init();
+    // Initialise the WASM module only once, even if two engines boot concurrently.
+    rapierReady ??= RAPIER.init();
+    await rapierReady;
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = this.fixedTimestep;
   }

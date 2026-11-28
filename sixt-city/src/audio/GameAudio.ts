@@ -1,0 +1,235 @@
+/**
+ * Procedural vehicle audio (Web Audio API, no sample files):
+ * combustion engine (detuned oscillators -> waveshaper -> lowpass with idle "lope"),
+ * electric motor whine, tyre squeal, wind/road noise and collision thuds.
+ * The AudioContext is created lazily on the first user gesture (browser autoplay policy).
+ */
+export interface VehicleAudioState {
+  /** True while the player drives a car */
+  active: boolean;
+  /** Cockpit camera: muffle the engine a little */
+  inside: boolean;
+  electric: boolean;
+  cylinders: number;
+  rpm: number;
+  /** 0..1 */
+  throttle: number;
+  /** m/s */
+  speed: number;
+  /** 0..1 tyre slip intensity */
+  slip: number;
+}
+
+const MASTER_VOLUME = 0.5;
+
+export class GameAudio {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private engGain!: GainNode;
+  private engFilter!: BiquadFilterNode;
+  private engOsc: Array<{ osc: OscillatorNode; mult: number }> = [];
+  private lfo!: OscillatorNode;
+  private lfoGain!: GainNode;
+  private evOsc!: OscillatorNode;
+  private evOsc2!: OscillatorNode;
+  private evGain!: GainNode;
+  private tyreGain!: GainNode;
+  private tyreFilter!: BiquadFilterNode;
+  private windGain!: GainNode;
+  private windFilter!: BiquadFilterNode;
+  private noiseBuffer!: AudioBuffer;
+  private muted = false;
+  private suspended = false;
+
+  /** Must be called from a user gesture (click / key press). Safe to call repeatedly. */
+  public start(): void {
+    if (this.ctx) {
+      if (!this.suspended) void this.ctx.resume();
+      return;
+    }
+    const AC =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    this.ctx = ctx;
+
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : MASTER_VOLUME;
+    this.master.connect(ctx.destination);
+
+    // --- combustion engine
+    this.engGain = ctx.createGain();
+    this.engGain.gain.value = 0;
+    this.engFilter = ctx.createBiquadFilter();
+    this.engFilter.type = 'lowpass';
+    this.engFilter.frequency.value = 400;
+    this.engFilter.Q.value = 1.2;
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 512 - 1) * 3.2);
+    shaper.curve = curve;
+    const pre = ctx.createGain();
+    pre.gain.value = 0.6;
+    const voices: Array<[OscillatorType, number, number]> = [
+      ['sawtooth', 1, 0.6],
+      ['square', 0.5, 0.45],
+      ['sawtooth', 2.01, 0.2],
+      ['triangle', 1.5, 0.25],
+    ];
+    for (const [type, mult, gain] of voices) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      osc.connect(g);
+      g.connect(pre);
+      osc.start();
+      this.engOsc.push({ osc, mult });
+    }
+    // uneven firing "lope" at idle
+    this.lfo = ctx.createOscillator();
+    this.lfo.type = 'sine';
+    this.lfoGain = ctx.createGain();
+    this.lfoGain.gain.value = 0.25;
+    this.lfo.connect(this.lfoGain);
+    this.lfoGain.connect(pre.gain);
+    this.lfo.start();
+    pre.connect(shaper);
+    shaper.connect(this.engFilter);
+    this.engFilter.connect(this.engGain);
+    this.engGain.connect(this.master);
+
+    // --- electric motor whine
+    this.evGain = ctx.createGain();
+    this.evGain.gain.value = 0;
+    this.evOsc = ctx.createOscillator();
+    this.evOsc.type = 'sine';
+    this.evOsc2 = ctx.createOscillator();
+    this.evOsc2.type = 'triangle';
+    const evOsc2Gain = ctx.createGain();
+    evOsc2Gain.gain.value = 0.35;
+    this.evOsc.connect(this.evGain);
+    this.evOsc2.connect(evOsc2Gain);
+    evOsc2Gain.connect(this.evGain);
+    this.evGain.connect(this.master);
+    this.evOsc.start();
+    this.evOsc2.start();
+
+    // --- shared noise source
+    const len = ctx.sampleRate * 2;
+    this.noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const noise = (): AudioBufferSourceNode => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+      src.start();
+      return src;
+    };
+
+    // tyre squeal
+    this.tyreGain = ctx.createGain();
+    this.tyreGain.gain.value = 0;
+    this.tyreFilter = ctx.createBiquadFilter();
+    this.tyreFilter.type = 'bandpass';
+    this.tyreFilter.frequency.value = 1500;
+    this.tyreFilter.Q.value = 5;
+    noise().connect(this.tyreFilter);
+    this.tyreFilter.connect(this.tyreGain);
+    this.tyreGain.connect(this.master);
+
+    // wind + road roar
+    this.windGain = ctx.createGain();
+    this.windGain.gain.value = 0;
+    this.windFilter = ctx.createBiquadFilter();
+    this.windFilter.type = 'lowpass';
+    this.windFilter.frequency.value = 600;
+    noise().connect(this.windFilter);
+    this.windFilter.connect(this.windGain);
+    this.windGain.connect(this.master);
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.master) this.master.gain.value = muted ? 0 : MASTER_VOLUME;
+  }
+
+  /** Pause all sound while menus (booking) are open */
+  public setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    if (!this.ctx) return;
+    if (suspended) void this.ctx.suspend();
+    else void this.ctx.resume();
+  }
+
+  public update(s: VehicleAudioState): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const k = 0.06;
+    const on = s.active ? 1 : 0;
+
+    if (s.electric) {
+      this.engGain.gain.setTargetAtTime(0, t, k);
+      // motor whine rises with speed, slightly louder under load
+      const f = 140 + s.speed * 38;
+      this.evOsc.frequency.setTargetAtTime(f, t, 0.05);
+      this.evOsc2.frequency.setTargetAtTime(f * 1.5, t, 0.05);
+      const vol = on * (0.015 + Math.min(1, s.speed / 40) * 0.05 + s.throttle * 0.03);
+      this.evGain.gain.setTargetAtTime(vol * (s.inside ? 0.6 : 1), t, k);
+    } else {
+      this.evGain.gain.setTargetAtTime(0, t, k);
+      // half of the four-stroke firing frequency
+      const f = Math.max(18, (s.rpm / 60) * (s.cylinders / 4));
+      for (const { osc, mult } of this.engOsc) osc.frequency.setTargetAtTime(f * mult, t, 0.03);
+      this.lfo.frequency.setTargetAtTime(f / 4, t, 0.05);
+      this.lfoGain.gain.setTargetAtTime(s.rpm < 1500 ? 0.3 : 0.1, t, 0.2);
+      this.engFilter.frequency.setTargetAtTime(
+        (220 + s.rpm * 0.22 + s.throttle * 1500) * (s.inside ? 0.7 : 1),
+        t,
+        k
+      );
+      this.engGain.gain.setTargetAtTime(
+        on * (0.1 + s.throttle * 0.2 + (s.rpm / 6800) * 0.08),
+        t,
+        k
+      );
+    }
+
+    this.tyreGain.gain.setTargetAtTime(on * Math.min(0.2, s.slip * 0.22), t, 0.05);
+    this.tyreFilter.frequency.setTargetAtTime(1200 + Math.min(900, s.speed * 18), t, 0.1);
+    this.windGain.gain.setTargetAtTime(on * Math.min(0.3, Math.pow(s.speed / 60, 1.6) * 0.3), t, 0.1);
+    this.windFilter.frequency.setTargetAtTime(350 + s.speed * 22, t, 0.1);
+  }
+
+  /** Short low-passed noise burst for collisions and car doors */
+  public thud(strength: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 260 + strength * 60;
+    const g = ctx.createGain();
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(Math.min(0.9, 0.12 + strength * 0.07), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.master);
+    src.start(t, Math.random());
+    src.stop(t + 0.4);
+  }
+
+  public dispose(): void {
+    if (this.ctx) void this.ctx.close();
+    this.ctx = null;
+  }
+}

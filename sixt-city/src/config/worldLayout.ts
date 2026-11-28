@@ -193,6 +193,18 @@ export function getLocationName(x: number, z: number): string {
   return 'SIXT City Miami';
 }
 
+/** True on a street or inside the SIXT lot — a good spot to put a rescued car back on */
+export function isOnRoadSurface(x: number, z: number): boolean {
+  const lot = SIXT_LAYOUT.lot;
+  if (x >= lot.minX && x <= lot.maxX && z >= lot.minZ && z <= lot.maxZ) return true;
+  for (const road of ROAD_SEGMENTS) {
+    const half = road.width / 2 - 1;
+    if (road.axis === 'z' && Math.abs(x - road.center) <= half && z >= road.min && z <= road.max) return true;
+    if (road.axis === 'x' && Math.abs(z - road.center) <= half && x >= road.min && x <= road.max) return true;
+  }
+  return false;
+}
+
 /** Deterministic PRNG (Mulberry32) so city generation is 100% reproducible */
 export function createSeededRandom(seed: number): () => number {
   let a = seed >>> 0;

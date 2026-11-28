@@ -36,9 +36,22 @@ export const Hud: React.FC<HudProps> = ({
   const arcCircumference = 2 * Math.PI * 42;
   const arcSpan = arcCircumference * 0.72;
   const dashOffset = arcSpan * (1 - speedPct);
+  // Inner rev arc
+  const revCircumference = 2 * Math.PI * 33;
+  const revSpan = revCircumference * 0.72;
+  const revOffset = revSpan * (1 - Math.min(1, hud.rpmRatio));
+  const revColor = hud.rpmRatio > 0.9 ? '#ff3b30' : hud.rpmRatio > 0.78 ? '#ffb347' : '#f4f1e8';
 
   return (
     <div className="hud-root">
+      <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
+
+      {hud.toast && (
+        <div key={hud.toast.id} className="hud-toast">
+          <span className="hud-toast-title">{hud.toast.title}</span>
+          <span className="hud-toast-text">{hud.toast.text}</span>
+        </div>
+      )}
       {/* TOP LEFT: SIXT CITY BRANDING */}
       <div className="hud-top-left">
         <div className="sixt-brand-badge">
@@ -149,6 +162,7 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>E</kbd> Exit Car</span>
                 <span><kbd>R</kbd> Reset Car</span>
                 <span><kbd>B</kbd> Book This Car</span>
+                <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
               </div>
             ) : (
               <div className="controls-grid">
@@ -157,6 +171,7 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>Space</kbd> Jump</span>
                 <span><kbd>Mouse</kbd> Look Around</span>
                 <span><kbd>E</kbd> Enter Nearby Car</span>
+                <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
               </div>
             )}
           </div>
@@ -265,6 +280,30 @@ export const Hud: React.FC<HudProps> = ({
                 strokeLinecap="round"
                 transform="rotate(140 55 55)"
                 style={{ transition: 'stroke-dashoffset 60ms linear' }}
+              />
+              <circle
+                cx="55"
+                cy="55"
+                r="33"
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                strokeWidth="3"
+                strokeDasharray={`${revSpan} ${revCircumference}`}
+                strokeLinecap="round"
+                transform="rotate(140 55 55)"
+              />
+              <circle
+                className="rev-arc"
+                cx="55"
+                cy="55"
+                r="33"
+                fill="none"
+                stroke={revColor}
+                strokeWidth="3"
+                strokeDasharray={`${revSpan} ${revCircumference}`}
+                strokeDashoffset={revOffset}
+                strokeLinecap="round"
+                transform="rotate(140 55 55)"
               />
             </svg>
             <div className="speedo-readout">

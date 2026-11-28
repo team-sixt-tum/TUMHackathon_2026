@@ -16,9 +16,17 @@ export interface VehicleTelemetry {
   speedKmh: number;
   forwardSpeedMs: number;
   gearLabel: string;
+  rpm: number;
+  /** 0..1 of the redline (electric: share of top speed) */
+  rpmRatio: number;
   isDrifting: boolean;
   isHandbraking: boolean;
 }
+
+/** Simulated automatic gearbox (drives HUD + engine sound; Rapier handles the actual forces) */
+const GEAR_RATIOS = [3.6, 2.25, 1.55, 1.18, 0.95, 0.78];
+const IDLE_RPM = 850;
+const REDLINE_RPM = 6800;
 
 /**
  * Physics-driven arcade vehicle controller powered by Rapier's DynamicRayCastVehicleController.
@@ -42,6 +50,20 @@ export class VehicleController {
   private isHandbraking = false;
   private speedKmh = 0;
   private forwardSpeedMs = 0;
+
+  // Drivetrain / feedback telemetry
+  public readonly isElectric: boolean;
+  public readonly cylinders: number;
+  private readonly finalDrive: number;
+  private gear = 0;
+  private shiftTimer = 0;
+  private rpm = 0;
+  private wheelSpin = 0;
+  private tireSlip = 0;
+  private impact = 0;
+  private suppressImpact = false;
+  private readonly preStepVel = new THREE.Vector3();
+  private readonly smoothedAccel = { long: 0, lat: 0 };
 
   // Render interpolation buffers
   private readonly prevPos = new THREE.Vector3();
@@ -67,6 +89,13 @@ export class VehicleController {
     this.config = config;
     this.visuals = visuals;
     this.physics = physics;
+
+    this.isElectric = /electric/i.test(config.specs.fuel);
+    const hp = config.specs.horsepower;
+    this.cylinders = hp >= 500 ? 8 : hp >= 330 ? 6 : 4;
+    // Pick the final drive so top gear sits just below the redline at top speed
+    const topWheelRpm = (config.physics.maxSpeedKmh / 3.6 / config.physics.wheelRadius) * 9.549;
+    this.finalDrive = (REDLINE_RPM * 0.95) / (topWheelRpm * GEAR_RATIOS[GEAR_RATIOS.length - 1]);
 
     const [sx, sy, sz] = config.spawnPosition;
     const halfYaw = config.spawnYaw * 0.5;
@@ -127,9 +156,15 @@ export class VehicleController {
 
   public setDriven(driven: boolean): void {
     this.isDriven = driven;
+    this.impact = 0;
     if (driven) {
       this.chassisBody.wakeUp();
+      this.rpm = this.isElectric ? 0 : IDLE_RPM;
+      this.gear = 0;
     } else {
+      this.rpm = 0;
+      this.wheelSpin = 0;
+      this.tireSlip = 0;
       this.currentThrottle = 0;
       this.isHandbraking = false;
       this.isDrifting = false;
@@ -168,6 +203,7 @@ export class VehicleController {
 
     const linvel = this.chassisBody.linvel();
     this.tempVel.set(linvel.x, linvel.y, linvel.z);
+    this.preStepVel.copy(this.tempVel);
 
     this.forwardSpeedMs = this.tempVel.dot(this.tempForward);
     const lateralSpeedMs = this.tempVel.dot(this.tempRight);
@@ -286,6 +322,22 @@ export class VehicleController {
       this.isHandbraking = handbrake;
       this.isDrifting =
         this.speedKmh > 24 && (Math.abs(lateralSpeedMs) > 3.6 || (handbrake && Math.abs(this.currentSteer) > 0.1));
+
+      // Launch wheelspin for the powerful cars (burnouts from standstill)
+      const powerToWeight = p.engineForce / p.mass;
+      const launch =
+        accelInput > 0 && engineForce > 0
+          ? this.currentThrottle *
+            THREE.MathUtils.clamp(1 - totalSpeedMs / 7, 0, 1) *
+            THREE.MathUtils.clamp((powerToWeight - 3.6) / 1.2, 0, 1)
+          : 0;
+      this.wheelSpin += (launch - this.wheelSpin) * Math.min(1, 8 * dt);
+
+      let slip = totalSpeedMs > 2 ? THREE.MathUtils.clamp((Math.abs(lateralSpeedMs) - 1.8) / 4, 0, 1) : 0;
+      if (handbrake && totalSpeedMs > 4) slip = Math.max(slip, 0.55);
+      this.tireSlip = Math.max(slip, this.wheelSpin);
+
+      this.updateDrivetrain(dt, this.currentThrottle, this.isReversingVisual);
     } else {
       // Parked fleet car: engage parking brake firmly and keep wheels straight
       this.currentSteer = THREE.MathUtils.lerp(this.currentSteer, 0, Math.min(1, 5 * dt));
@@ -303,6 +355,49 @@ export class VehicleController {
 
     // Anti-roll & upright stability assist (prevents flipping while preserving lively corner body roll)
     this.applyStabilityAssist(p.antiRollStrength);
+  }
+
+  private updateDrivetrain(dt: number, throttle: number, reversing: boolean): void {
+    const p = this.config.physics;
+    const wheelRpm = (Math.abs(this.forwardSpeedMs) / p.wheelRadius) * 9.549;
+
+    if (this.isElectric) {
+      // Single-speed motor: "rpm" just follows road speed
+      this.rpm = wheelRpm * 9;
+      return;
+    }
+
+    let ratio: number;
+    if (reversing) {
+      ratio = 3.3;
+      this.gear = 0;
+    } else {
+      const upshiftRpm = 3000 + 3300 * throttle;
+      if (this.shiftTimer <= 0) {
+        const rpmNow = wheelRpm * GEAR_RATIOS[this.gear] * this.finalDrive;
+        if (rpmNow > upshiftRpm && this.gear < GEAR_RATIOS.length - 1) {
+          this.gear++;
+          this.shiftTimer = 0.18;
+        } else if (
+          this.gear > 0 &&
+          wheelRpm * GEAR_RATIOS[this.gear - 1] * this.finalDrive < upshiftRpm * 0.62
+        ) {
+          this.gear--;
+          this.shiftTimer = 0.12;
+        }
+      }
+      ratio = GEAR_RATIOS[this.gear];
+    }
+    if (this.shiftTimer > 0) this.shiftTimer -= dt;
+
+    let target = wheelRpm * ratio * this.finalDrive;
+    // torque-converter style launch: revs rise before the car moves
+    if (this.gear === 0 || reversing) target = Math.max(target, IDLE_RPM + throttle * 2600);
+    target = Math.max(IDLE_RPM, target);
+    if (this.shiftTimer > 0) target *= 0.86;
+    target += this.wheelSpin * 1400;
+    target = Math.min(target, REDLINE_RPM * 1.02);
+    this.rpm += (target - this.rpm) * Math.min(1, 10 * dt);
   }
 
   private applyStabilityAssist(strength: number): void {
@@ -335,6 +430,90 @@ export class VehicleController {
     const r = this.chassisBody.rotation();
     this.currPos.set(t.x, t.y, t.z);
     this.currQuat.set(r.x, r.y, r.z, r.w);
+
+    // Collision detection from sudden horizontal velocity changes the tyres/brakes cannot produce
+    const v = this.chassisBody.linvel();
+    const dvx = v.x - this.preStepVel.x;
+    const dvz = v.z - this.preStepVel.z;
+    const dt = this.physics.fixedTimestep;
+    if (this.suppressImpact) {
+      this.suppressImpact = false;
+    } else {
+      const dv = Math.hypot(dvx, dvz);
+      if (dv > 0.55) this.impact = Math.max(this.impact, dv);
+    }
+
+    // Smoothed acceleration in the car frame (for the cockpit head lean)
+    const ax = dvx / dt;
+    const az = dvz / dt;
+    const k = Math.min(1, 6 * dt);
+    const long = THREE.MathUtils.clamp(ax * this.tempForward.x + az * this.tempForward.z, -25, 25);
+    const lat = THREE.MathUtils.clamp(ax * this.tempRight.x + az * this.tempRight.z, -25, 25);
+    this.smoothedAccel.long += (long - this.smoothedAccel.long) * k;
+    this.smoothedAccel.lat += (lat - this.smoothedAccel.lat) * k;
+  }
+
+  /** Strongest collision (velocity change in m/s) since the last call */
+  public consumeImpact(): number {
+    const i = this.impact;
+    this.impact = 0;
+    return i;
+  }
+
+  public getSmoothedAcceleration(): { long: number; lat: number } {
+    return this.smoothedAccel;
+  }
+
+  public getTireSlip(): number {
+    return this.tireSlip;
+  }
+
+  public getSpeedMs(): number {
+    return this.speedKmh / 3.6;
+  }
+
+  public getThrottle(): number {
+    return this.isDriven ? this.currentThrottle : 0;
+  }
+
+  public getRpm(): number {
+    return this.rpm;
+  }
+
+  /** Vertical component of the car's up vector (1 = upright, < 0 = on the roof) */
+  public getUpY(): number {
+    return this.tempUp.y;
+  }
+
+  public getLinearVelocity(out = new THREE.Vector3()): THREE.Vector3 {
+    const v = this.chassisBody.linvel();
+    return out.set(v.x, v.y, v.z);
+  }
+
+  public countGroundedWheels(): number {
+    let n = 0;
+    for (let i = 0; i < 4; i++) if (this.vehicleController.wheelIsInContact(i)) n++;
+    return n;
+  }
+
+  public getWheelContactPoint(index: number, out: THREE.Vector3): boolean {
+    if (!this.vehicleController.wheelIsInContact(index)) return false;
+    const p = this.vehicleController.wheelContactPoint(index);
+    if (!p) return false;
+    out.set(p.x, p.y, p.z);
+    return true;
+  }
+
+  /** Place the car upright at a world position (roadside rescue) */
+  public teleportTo(x: number, y: number, z: number, yaw: number): void {
+    const half = yaw * 0.5;
+    this.chassisBody.setTranslation({ x, y, z }, true);
+    this.chassisBody.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+    this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.currentSteer = 0;
+    this.suppressImpact = true;
+    this.syncFromBodyImmediate();
   }
 
   public updateVisuals(alpha: number): void {
@@ -395,6 +574,7 @@ export class VehicleController {
     this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.currentSteer = 0;
+    this.suppressImpact = true;
     this.syncFromBodyImmediate();
   }
 
@@ -431,27 +611,29 @@ export class VehicleController {
   }
 
   public getTelemetry(): VehicleTelemetry {
-    let gearLabel = 'N';
-    if (this.isReversingVisual || this.forwardSpeedMs < -0.8) {
-      gearLabel = 'R';
-    } else if (this.speedKmh < 2 && !this.isDriven) {
+    let gearLabel: string;
+    if (!this.isDriven) {
       gearLabel = 'P';
-    } else if (this.speedKmh < 28) {
-      gearLabel = '1';
-    } else if (this.speedKmh < 58) {
-      gearLabel = '2';
-    } else if (this.speedKmh < 92) {
-      gearLabel = '3';
-    } else if (this.speedKmh < 128) {
-      gearLabel = '4';
+    } else if (this.isReversingVisual || this.forwardSpeedMs < -0.8) {
+      gearLabel = 'R';
+    } else if (this.isElectric) {
+      gearLabel = 'D';
+    } else if (this.speedKmh < 1 && this.currentThrottle < 0.05) {
+      gearLabel = 'N';
     } else {
-      gearLabel = '5';
+      gearLabel = String(this.gear + 1);
     }
+
+    const rpmRatio = this.isElectric
+      ? Math.min(1, this.speedKmh / this.config.physics.maxSpeedKmh)
+      : Math.min(1, this.rpm / REDLINE_RPM);
 
     return {
       speedKmh: Math.round(this.speedKmh),
       forwardSpeedMs: this.forwardSpeedMs,
       gearLabel,
+      rpm: Math.round(this.rpm),
+      rpmRatio,
       isDrifting: this.isDrifting,
       isHandbraking: this.isHandbraking,
     };

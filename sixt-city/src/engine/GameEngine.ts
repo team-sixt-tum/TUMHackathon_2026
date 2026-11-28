@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { GameAudio } from '../audio/GameAudio';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
-import { getLocationName } from '../config/worldLayout';
-import { ControlMode, GraphicsQuality, HudSnapshot } from '../types/game';
+import { COASTAL_ZONES, getLocationName, isOnRoadSurface } from '../config/worldLayout';
+import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
+import { TireEffects } from '../vehicles/TireEffects';
+import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { WorldBuilder } from '../world/WorldBuilder';
 import { InputManager } from './InputManager';
@@ -30,6 +33,18 @@ export class GameEngine {
   private character!: CharacterController;
   private cameraController!: CameraController;
   private input!: InputManager;
+  private readonly audio = new GameAudio();
+  private tireEffects!: TireEffects;
+
+  // Notifications & roadside rescue
+  private toast: (HudToast & { expiresAt: number }) | null = null;
+  private toastSeq = 0;
+  private fade = false;
+  private safeSpot: { x: number; y: number; z: number; yaw: number } | null = null;
+  private safeTimer = 0;
+  private rescueTimer = 0;
+  private flipTimer = 0;
+  private lastImpact = 0;
 
   private mode: ControlMode = 'character';
   private debugMode = false;
@@ -74,6 +89,8 @@ export class GameEngine {
 
     this.character = new CharacterController(this.rendererManager.scene, this.physics);
     this.cameraController = new CameraController(this.rendererManager.camera, this.physics);
+    this.tireEffects = new TireEffects();
+    this.rendererManager.scene.add(this.tireEffects.group);
 
     window.addEventListener('resize', this.onResizeBound);
 
@@ -96,6 +113,11 @@ export class GameEngine {
       getSnapshot: () => this.buildHudSnapshot(),
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
+      getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
+      getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
+      getLastImpact: () => this.lastImpact,
+      teleportVehicle: (x: number, y: number, z: number, yaw = 0) =>
+        this.vehicleManager.getActiveVehicle()?.teleportTo(x, y, z, yaw),
     };
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -155,6 +177,7 @@ export class GameEngine {
         charPos,
         this.vehicleManager.getActiveVehicle()
       );
+      this.updateDrivingFeedback(frameDt);
       this.input.endFrame();
     }
 
@@ -177,6 +200,10 @@ export class GameEngine {
       this.cameraController.togglePerspective();
       this.publishHudSnapshot(true);
     }
+    if (this.input.consumePress('KeyM')) {
+      this.audio.setMuted(!this.audio.isMuted());
+      this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
+    }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
       this.publishHudSnapshot(true);
@@ -190,6 +217,9 @@ export class GameEngine {
       if (nearest) {
         this.character.setActive(false);
         this.vehicleManager.enterVehicle(nearest.controller);
+        this.audio.thud(2.2);
+        this.rememberSafeSpot(nearest.controller, true);
+        this.flipTimer = 0;
         this.mode = 'vehicle';
         this.cameraController.onModeChanged('vehicle', nearest.controller);
         this.publishHudSnapshot(true);
@@ -198,6 +228,9 @@ export class GameEngine {
       return false;
     } else {
       const exitPos = this.vehicleManager.exitActiveVehicle();
+      this.audio.thud(2.2);
+      this.rescueTimer = 0;
+      this.fade = false;
       this.mode = 'character';
       if (exitPos) {
         this.character.setActive(true, exitPos);
@@ -213,7 +246,13 @@ export class GameEngine {
   public setPausedForMenu(paused: boolean): void {
     this.pausedForMenu = paused;
     this.input?.setUiBlocked(paused);
+    this.audio.setSuspended(paused);
     this.publishHudSnapshot(true);
+  }
+
+  /** Call from a user gesture: browsers only allow audio after interaction */
+  public startAudio(): void {
+    this.audio.start();
   }
 
   public requestPointerLock(): void {
@@ -253,6 +292,94 @@ export class GameEngine {
     }
   }
 
+  /** Sound, tyre effects, collision feedback and roadside rescue (per frame) */
+  private updateDrivingFeedback(dt: number): void {
+    const vehicle = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+
+    if (vehicle) {
+      const impact = vehicle.consumeImpact();
+      if (impact > 1.2) {
+        this.lastImpact = impact;
+        this.audio.thud(impact);
+        this.cameraController.addShake(impact);
+      }
+      this.updateRoadsideRescue(dt, vehicle);
+    }
+
+    this.tireEffects.update(dt, vehicle);
+    this.audio.update({
+      active: vehicle !== null,
+      inside: this.cameraController.getPerspective() !== 'chase',
+      electric: vehicle?.isElectric ?? false,
+      cylinders: vehicle?.cylinders ?? 8,
+      rpm: vehicle?.getRpm() ?? 0,
+      throttle: vehicle?.getThrottle() ?? 0,
+      speed: vehicle?.getSpeedMs() ?? 0,
+      slip: vehicle?.getTireSlip() ?? 0,
+    });
+  }
+
+  private updateRoadsideRescue(dt: number, vehicle: VehicleController): void {
+    const pos = vehicle.getPosition(this.tempPlayerPos);
+
+    if (this.rescueTimer > 0) {
+      this.rescueTimer -= dt;
+      if (this.rescueTimer <= 0) {
+        const s = this.safeSpot;
+        if (s) vehicle.teleportTo(s.x, s.y, s.z, s.yaw);
+        else vehicle.resetUpright();
+        this.fade = false;
+        this.flipTimer = 0;
+        this.publishHudSnapshot(true);
+      }
+      return;
+    }
+
+    // Drove into the surf (the pier deck is higher up) or fell out of the world
+    const inOcean = pos.x > COASTAL_ZONES.shorelineX && pos.y < 0.6;
+    if (inOcean || pos.y < -3) {
+      this.rescueTimer = 0.9;
+      this.fade = true;
+      this.showToast('Splash!', 'The ocean is not a parking spot — towing you back.', 3);
+      this.publishHudSnapshot(true);
+      return;
+    }
+
+    // Stuck on the roof or side
+    if (vehicle.getUpY() < 0.3 && vehicle.getSpeedMs() < 4) {
+      this.flipTimer += dt;
+      if (this.flipTimer > 2) {
+        this.flipTimer = 0;
+        vehicle.resetUpright();
+        this.showToast('SIXT Assistance', 'Back on four wheels. Drive safe!', 2.5);
+      }
+    } else {
+      this.flipTimer = 0;
+    }
+
+    this.safeTimer += dt;
+    if (this.safeTimer > 0.5) {
+      this.safeTimer = 0;
+      this.rememberSafeSpot(vehicle, false);
+    }
+  }
+
+  private rememberSafeSpot(vehicle: VehicleController, force: boolean): void {
+    const pos = vehicle.getPosition(new THREE.Vector3());
+    const ok =
+      force ||
+      (isOnRoadSurface(pos.x, pos.z) &&
+        vehicle.getUpY() > 0.9 &&
+        vehicle.countGroundedWheels() >= 3 &&
+        vehicle.getSpeedMs() < 30);
+    if (ok) this.safeSpot = { x: pos.x, y: Math.max(pos.y, 0.4) + 0.6, z: pos.z, yaw: vehicle.getYaw() };
+  }
+
+  private showToast(title: string, text: string, seconds = 3): void {
+    this.toast = { id: ++this.toastSeq, title, text, expiresAt: this.elapsedTime + seconds };
+    this.publishHudSnapshot(true);
+  }
+
   private buildHudSnapshot(): HudSnapshot {
     const activeVehicle = this.vehicleManager.getActiveVehicle();
     let px = 0;
@@ -260,6 +387,7 @@ export class GameEngine {
     let pyaw = 0;
     let speedKmh = 0;
     let gearLabel = 'P';
+    let rpmRatio = 0;
     let isDrifting = false;
     let isHandbraking = false;
     let nearbyVehicle = null;
@@ -272,6 +400,7 @@ export class GameEngine {
       const t = activeVehicle.getTelemetry();
       speedKmh = t.speedKmh;
       gearLabel = t.gearLabel;
+      rpmRatio = t.rpmRatio;
       isDrifting = t.isDrifting;
       isHandbraking = t.isHandbraking;
     } else {
@@ -289,6 +418,7 @@ export class GameEngine {
       cameraPerspective: this.cameraController.getPerspective(),
       speedKmh,
       gearLabel,
+      rpmRatio,
       isDrifting,
       isHandbraking,
       isSprinting: this.mode === 'character' && this.character.getIsSprinting(),
@@ -304,6 +434,12 @@ export class GameEngine {
       pointerLocked: this.input.isPointerLocked(),
       quality: this.rendererManager.getQuality(),
       debugMode: this.debugMode,
+      toast:
+        this.toast && this.toast.expiresAt > this.elapsedTime
+          ? { id: this.toast.id, title: this.toast.title, text: this.toast.text }
+          : null,
+      fade: this.fade,
+      audioMuted: this.audio.isMuted(),
     };
   }
 
@@ -320,6 +456,8 @@ export class GameEngine {
     }
     window.removeEventListener('resize', this.onResizeBound);
     this.input?.dispose();
+    this.audio.dispose();
+    this.tireEffects?.dispose();
     this.character?.dispose();
     this.vehicleManager?.dispose();
     this.worldBuilder?.dispose();
