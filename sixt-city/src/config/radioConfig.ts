@@ -22,6 +22,15 @@ export const RADIO_TRACKS: RadioTrack[] = playlist.tracks.map((t) => ({
   url: `/audio/sixt-fm/${t.file}`,
 }));
 
+/**
+ * Loading-screen theme (original track made with the Gemini app). Plays only while the
+ * loading screen is shown, loops, and fades out when the player presses PLAY.
+ */
+export const LOADING_MUSIC_URL = '/audio/loading/loading-theme.mp3';
+export const LOADING_MUSIC_VOLUME = 0.45;
+/** Fade-out when leaving the loading screen (ms) */
+export const LOADING_MUSIC_FADE_MS = 600;
+
 /** Radio on when the game starts */
 export const RADIO_ON_BY_DEFAULT = true;
 /** Gain while driving (relative to master volume) */
