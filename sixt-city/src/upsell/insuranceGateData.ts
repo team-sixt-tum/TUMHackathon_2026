@@ -21,6 +21,8 @@ export interface InsuranceGateOption {
   selectable: boolean;
   badge: 'current' | 'included' | 'best' | null;
   features: string[];
+  /** what the player still pays per crash, as SIXT words it */
+  deductible: string;
 }
 
 export interface InsuranceGateRequest {
@@ -99,6 +101,7 @@ export async function buildInsuranceGateRequest(
       selectable: tier > heldTier,
       badge: tier === heldTier ? 'current' : tier < heldTier ? 'included' : pkg.key === recommendedKey ? 'best' : null,
       features: pkg.features ?? [],
+      deductible: pkg.deductibleText ?? '',
     };
   });
 

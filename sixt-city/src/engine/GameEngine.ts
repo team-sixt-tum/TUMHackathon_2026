@@ -1127,6 +1127,7 @@ export class GameEngine {
         const key = this.insuranceGates.confirm();
         if (key) this.applyGateChoice(key);
       }
+      if (this.input.consumePress('KeyI')) this.insuranceGates.toggleInfo();
       if (this.input.consumePress('KeyX') || this.input.consumePress('Digit0')) this.insuranceGates.skip();
     }
     // Wasted screen: the active car is a total loss; Enter = continue with SIXT Insurance

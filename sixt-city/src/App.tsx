@@ -104,6 +104,7 @@ export const App: React.FC = () => {
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
   const [bookingInitialStep, setBookingInitialStep] = useState<BookingStep>(0);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
+  const [insuranceSummary, setInsuranceSummary] = useState<string | null>(null);
   const [insurancePrompt, setInsurancePrompt] = useState<{
     vehicle: VehicleConfig;
     rawDamageEur: number;
@@ -210,9 +211,15 @@ export const App: React.FC = () => {
     if (!vehicle || bookingVehicle || bookingSuccess || hud.wasted) return;
     if (!isMobile) {
       // desktop: the options stand in the world as gates while the game runs in slow motion
-      void buildInsuranceGateRequest(vehicle, mcpFleet, hud.drivingStyle, picker.rawDamageEur, picker.mode).then((request) =>
-        engineRef.current?.startInsuranceGates(request)
-      );
+      void buildInsuranceGateRequest(vehicle, mcpFleet, hud.drivingStyle, picker.rawDamageEur, picker.mode).then((request) => {
+        const eur = (v: number) => `€${Math.round(v).toLocaleString('de-DE')}`;
+        setInsuranceSummary(
+          request.hasRealDamage
+            ? `THIS DRIVE · ${request.crashes} ${request.crashes === 1 ? 'crash' : 'crashes'} · damage ${eur(request.compareDamageEur)} · today you would pay ${eur(request.currentCostEur)}`
+            : `EXAMPLE CRASH ${eur(request.compareDamageEur)} · today you would pay ${eur(request.currentCostEur)}`
+        );
+        engineRef.current?.startInsuranceGates(request);
+      });
       return;
     }
     setInsurancePrompt({
@@ -514,7 +521,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {hud.insuranceGates && <InsuranceGateHint />}
+      {hud.insuranceGates && <InsuranceGateHint summary={insuranceSummary} />}
 
       {finishing && (
         <div className="finish-tx" key={finishing.seq}>
