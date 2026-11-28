@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -56,6 +56,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Via dei Fori Imperiali',
     finishGate: 'Arco di Costantino',
     outroRoute: 'VIA DEI FORI IMPERIALI → ARCO DI COSTANTINO · ROMA',
+  },
+  amsterdam: {
+    name: 'Amsterdam',
+    city: 'Amsterdam',
+    subtitle: 'AMSTERDAM GRACHTENGORDEL • OPEN WORLD',
+    runStreet: 'Stadhouderskade',
+    finishGate: 'Rijksmuseum',
+    outroRoute: 'STADHOUDERSKADE → RIJKSMUSEUM · AMSTERDAM',
   },
 };
 

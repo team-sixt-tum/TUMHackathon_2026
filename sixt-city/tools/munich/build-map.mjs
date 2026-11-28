@@ -37,6 +37,11 @@ const CITIES = {
     dir: 'rome', raw: 'rome.json',
     bbox: { s: 41.883, w: 12.474, n: 41.901, e: 12.502 },
     lat0: 41.88976, lon0: 12.49067,
+  // Museumplein / canal ring around the Rijksmuseum (origin = the Rijksmuseum passage)
+  amsterdam: {
+    dir: 'amsterdam', raw: 'amsterdam-merged.json',
+    bbox: { s: 52.3526, w: 4.8726, n: 52.3683, e: 4.8958 },
+    lat0: 52.359996, lon0: 4.885239,
   },
 };
 const cfg = CITIES[CITY];

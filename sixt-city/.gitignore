@@ -7,6 +7,7 @@ dist/
 tools/munich/raw/
 tools/berlin/raw/
 tools/barcelona/raw/
+tools/amsterdam/raw/
 
 # Old commercial radio songs: kept only locally, never in the repo
 public/audio/radio.mp3

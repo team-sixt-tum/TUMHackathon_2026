@@ -5,6 +5,7 @@ import { BERLIN_CONFIG } from './berlin/berlinConfig';
 import { PARIS_CONFIG } from './paris/parisConfig';
 import { BARCELONA_CONFIG } from './barcelona/barcelonaConfig';
 import { ROME_CONFIG } from './rome/romeConfig';
+import { AMSTERDAM_CONFIG } from './amsterdam/amsterdamConfig';
 
 /** OSM city maps the game can load (all built by the same city builder) */
 export const CITY_CONFIGS: Partial<Record<MapId, CityConfig>> = {
@@ -13,4 +14,5 @@ export const CITY_CONFIGS: Partial<Record<MapId, CityConfig>> = {
   paris: PARIS_CONFIG,
   barcelona: BARCELONA_CONFIG,
   rome: ROME_CONFIG,
+  amsterdam: AMSTERDAM_CONFIG,
 };
