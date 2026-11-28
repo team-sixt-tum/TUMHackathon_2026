@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import { WorldItemIconKey } from '../inventory/collectedItems';
 import { BookingSuccessPayload } from '../types/booking';
-import { addonImageUrl } from '../upsell/upsellIcons';
 
 interface BookingSuccessOutroProps {
   payload: BookingSuccessPayload;
@@ -277,16 +276,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
                     key={item.chargeCode}
                     className={`outro-gear-item ${item.pickedUpInWorld ? 'world-loot' : ''}`}
                   >
-                    <div className="outro-gear-icon">
-                      {(() => {
-                        const src = addonImageUrl(item.chargeCode, item.mcpName || item.gameName);
-                        return src ? (
-                          <img src={src} alt="" className="outro-gear-img" draggable={false} />
-                        ) : (
-                          renderItemIcon(item.iconKey, 15)
-                        );
-                      })()}
-                    </div>
+                    <div className="outro-gear-icon">{renderItemIcon(item.iconKey, 15)}</div>
                     <div className="outro-gear-info">
                       <div className="outro-gear-name">
                         <b>{item.gameName}</b>

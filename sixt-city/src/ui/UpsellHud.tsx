@@ -2,7 +2,7 @@ import React, { useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { UpsellHud as UpsellHudState, VehicleConfig } from '../types/game';
 import { KIND_COLORS, UpsellItemDef, shortPrice } from '../upsell/upsellCatalog';
-import { upsellIconImageUrl } from '../upsell/upsellIcons';
+import { UPSELL_ICONS } from '../upsell/upsellIcons';
 import { upsellStore } from '../upsell/upsellStore';
 
 /** Re-renders whenever any car's upgrade loadout changes */
@@ -13,17 +13,10 @@ export function useUpsellVersion(): number {
   );
 }
 
-const UpsellChipIcon: React.FC<{ def: UpsellItemDef | undefined; size?: number }> = ({ def, size = 18 }) => {
+const UpsellChipIcon: React.FC<{ def: UpsellItemDef | undefined; size?: number }> = ({ def, size = 15 }) => {
   if (!def) return null;
-  return (
-    <img
-      src={upsellIconImageUrl(def.icon)}
-      alt={def.title}
-      className="ux-chip-img"
-      style={{ width: size, height: size }}
-      draggable={false}
-    />
-  );
+  const Icon = UPSELL_ICONS[def.icon];
+  return <Icon size={size} strokeWidth={2.2} />;
 };
 
 /** GTA-style pickup notifications (centre right) */
@@ -37,7 +30,7 @@ export const UpsellFeed: React.FC<{ state: UpsellHudState; vehicleId: string }> 
         return (
           <div key={f.id} className={`ux-feed-item ${f.tone}`} style={{ ['--ux-c' as string]: color }}>
             <span className="ux-feed-chip">
-              <UpsellChipIcon def={def} size={24} />
+              <UpsellChipIcon def={def} size={18} />
             </span>
             <span className="ux-feed-text">
               <span className="ux-feed-title">
