@@ -111,10 +111,14 @@ const SPARKS = 18;
 
 /* ------------------------------------------------------------------ textures */
 
-/** Oswald / Anton (the HUD fonts) may still be downloading when the first signs are drawn */
+/** Oswald / Anton / Mr Dafoe (the HUD & Vice City script fonts) may still be downloading when the first signs are drawn */
 const fontsReady: Promise<unknown> =
   typeof document !== 'undefined' && document.fonts
-    ? Promise.all([document.fonts.load("600 46px Oswald"), document.fonts.load("84px Anton")]).catch(() => undefined)
+    ? Promise.all([
+        document.fonts.load('600 46px Oswald'),
+        document.fonts.load('84px Anton'),
+        document.fonts.load('400 154px "Mr Dafoe"'),
+      ]).catch(() => undefined)
     : Promise.resolve();
 
 function canvasTex(
@@ -331,29 +335,73 @@ function gtaFinishBannerTexture(): THREE.CanvasTexture {
   }, true);
 }
 
+/** Motorsport SIXT-orange & carbon racing marquee banner for Item Drive gantries */
 function bannerTexture(title: string, sub: string): THREE.CanvasTexture {
-  return canvasTex(1024, 160, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 1024, 0);
-    g.addColorStop(0, '#ff5f00');
-    g.addColorStop(1, '#ff8a1f');
+  return canvasTex(1024, 256, (ctx) => {
+    // Deep matte-carbon racing backdrop
+    const g = ctx.createLinearGradient(0, 0, 1024, 256);
+    g.addColorStop(0, '#0d0f14');
+    g.addColorStop(0.5, '#171922');
+    g.addColorStop(1, '#0d0f14');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1024, 160);
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    for (let x = -160; x < 1024; x += 48) {
+    ctx.fillRect(0, 0, 1024, 256);
+
+    // Subtle angled motorsport stripes across the dark backdrop
+    ctx.fillStyle = 'rgba(255, 95, 0, 0.06)';
+    for (let x = -256; x < 1280; x += 44) {
       ctx.beginPath();
-      ctx.moveTo(x, 160);
-      ctx.lineTo(x + 24, 160);
-      ctx.lineTo(x + 104, 0);
-      ctx.lineTo(x + 80, 0);
+      ctx.moveTo(x, 256);
+      ctx.lineTo(x + 18, 256);
+      ctx.lineTo(x + 114, 0);
+      ctx.lineTo(x + 96, 0);
       ctx.fill();
     }
-    ctx.fillStyle = '#ffffff';
+
+    // Bold SIXT-orange speed chevrons framing left (>>>) and right (<<<) sides
+    const drawChevron = (cx: number, dir: 1 | -1, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(cx, 30);
+      ctx.lineTo(cx + dir * 28, 30);
+      ctx.lineTo(cx + dir * 68, 128);
+      ctx.lineTo(cx + dir * 28, 226);
+      ctx.lineTo(cx, 226);
+      ctx.lineTo(cx + dir * 40, 128);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawChevron(26, 1, '#ff5f00');
+    drawChevron(68, 1, '#ff8c24');
+    drawChevron(998, -1, '#ff5f00');
+    drawChevron(956, -1, '#ff8c24');
+
+    // Crisp SIXT-orange top & bottom racing accent bars
+    ctx.fillStyle = '#ff5f00';
+    ctx.fillRect(0, 0, 1024, 12);
+    ctx.fillRect(0, 244, 1024, 12);
+
+    // Subtle glowing amber inner hairline
+    ctx.strokeStyle = 'rgba(255, 170, 60, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 20, 988, 216);
+
+    // Giant bold white GTA/Motorsport block headline centered vertically (no subtitle)
+    ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = `400 84px Anton, Oswald, Impact, sans-serif`;
-    ctx.fillText(title, 512, 98);
-    ctx.font = `600 26px Oswald, 'Arial Narrow', sans-serif`;
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillText(sub, 512, 140);
+    ctx.textBaseline = 'middle';
+    const titleSize = title.length > 11 ? 130 : 156;
+    ctx.font = `900 ${titleSize}px Anton, Impact, "Arial Black", sans-serif`;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = '#07080c';
+    ctx.strokeText(title, 512, 134);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#ff5f00';
+    ctx.strokeText(title, 512, 134);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(title, 512, 134);
+    ctx.restore();
+    void sub;
   }, true);
 }
 
@@ -501,6 +549,10 @@ export class UpsellRun {
   private readonly flyPool: UpsellToken[] = [];
   private flying: FlyThrough[] = [];
   private readonly flyDir = new THREE.Vector3();
+  /** Shared animated motorsport light materials for the Item Drive gantries */
+  private readonly archChaseMats: THREE.MeshBasicMaterial[] = [];
+  private readonly archPodMats: THREE.MeshBasicMaterial[] = [];
+  private readonly archBeaconMats: THREE.MeshBasicMaterial[] = [];
 
   constructor(scene: THREE.Scene, path: UpsellRunPath, physics?: PhysicsWorld) {
     this.path = path;
@@ -576,11 +628,22 @@ export class UpsellRun {
       });
     });
 
-    this.buildArch(this.startS, 'ITEM DRIVE', 'SELECT YOUR ITEMS  •  Q TO DROP', physics);
+    // Initialize shared animated motorsport gantry light materials (zero custom shaders!)
+    for (let i = 0; i < 6; i++) {
+      this.archChaseMats.push(new THREE.MeshBasicMaterial({ color: '#ff5f00', toneMapped: false }));
+    }
+    for (let i = 0; i < 5; i++) {
+      this.archPodMats.push(new THREE.MeshBasicMaterial({ color: '#ff8a1f', toneMapped: false }));
+    }
+    for (let i = 0; i < 2; i++) {
+      this.archBeaconMats.push(new THREE.MeshBasicMaterial({ color: '#ffaa22', toneMapped: false }));
+    }
+
+    this.buildArch(this.startS, 'ITEM DRIVE', 'COLLECT UPGRADES  •  Q TO DROP', physics);
     this.buildArch(
       this.itemDriveEndS,
       'ITEM DRIVE END',
-      'GO TO THE FINISH LINE',
+      'GO TO THE FINISH LINE  •  SIEGESTOR AHEAD',
       physics,
       path.itemDriveEnd
         ? {
@@ -610,7 +673,7 @@ export class UpsellRun {
     });
 
     if (fg) this.buildGateFinish(fg);
-    else this.buildArch(this.endS, 'FINISH TO BOOK', 'SIXT · BLAU WEISS CITY', physics);
+    else this.buildArch(this.endS, 'FINISH TO BOOK', 'SIXT  •  BLAU WEISS CITY', physics);
     this.cover = this.createToken(COVER_ID, 'pkg:2', -1, 1, 0, 0, 0);
     this.cover.root.scale.setScalar(COVER_SCALE);
     this.cover.label.center.set(0.5, 0.5);
@@ -660,6 +723,10 @@ export class UpsellRun {
     };
   }
 
+  /**
+   * Motorsport SIXT-Orange & matte-carbon steel truss gantry with animated chasing LED pillars,
+   * 5-pod F1 race light cluster, and alternating wing-tip strobe beacons (distinct from the Art-Deco park arches).
+   */
   private buildArch(
     s: number,
     title: string,
@@ -672,49 +739,165 @@ export class UpsellRun {
     const az = override?.z ?? p.z;
     const adx = override?.dx ?? p.dx;
     const adz = override?.dz ?? p.dz;
-    const half = (override?.width ?? this.path.widths?.[p.seg] ?? this.path.width) / 2 + 0.6;
+    const yaw = Math.atan2(adx, adz);
+
+    const roadW = override?.width ?? this.path.widths?.[p.seg] ?? this.path.width;
+    const span = Math.max(15.2, roadW + 2.2);
+    const halfSpan = span * 0.5;
+    const height = 8.4;
+
     const arch = new THREE.Group();
     arch.position.set(ax, 0, az);
-    arch.rotation.y = Math.atan2(adx, adz);
-    const metal = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.7, roughness: 0.35 });
-    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(1.4), toneMapped: false });
-    const pylonGeo = new THREE.BoxGeometry(0.5, 6, 0.5);
-    const stripGeo = new THREE.BoxGeometry(0.08, 5.6, 0.52);
+    arch.rotation.y = yaw;
+
+    const carbonSteel = new THREE.MeshStandardMaterial({ color: '#151820', roughness: 0.45, metalness: 0.65 });
+    const darkTrim = new THREE.MeshStandardMaterial({ color: '#242936', roughness: 0.5, metalness: 0.55 });
+    const sixtOrange = new THREE.MeshStandardMaterial({
+      color: '#ff640a',
+      emissive: '#ff5500',
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      metalness: 0.2,
+    });
+
+    // Local +X rotated by yaw = atan2(adx, adz) maps to world (adz, -adx)
+    const rx = adz;
+    const rz = -adx;
+
+    // 1. Twin steel motorsport truss towers (no flags, sharp racing look)
+    const strutGeo = new THREE.BoxGeometry(0.32, height, 0.32);
+    const rungGeo = new THREE.BoxGeometry(1.1, 0.16, 0.24);
+    const braceGeo = new THREE.BoxGeometry(1.45, 0.12, 0.16);
+    const ledGeo = new THREE.BoxGeometry(0.16, 0.82, 0.46);
+    const beaconGeo = new THREE.CylinderGeometry(0.22, 0.26, 0.34, 10);
+
     for (const sx of [-1, 1]) {
-      const pylon = new THREE.Mesh(pylonGeo, metal);
-      pylon.position.set(sx * half, 3, 0);
-      pylon.castShadow = true;
-      arch.add(pylon);
-      const strip = new THREE.Mesh(stripGeo, glow);
-      strip.position.set(sx * (half - 0.27), 3, 0);
-      arch.add(strip);
-      const wx = ax + -adz * sx * half;
-      const wz = az + adx * sx * half;
-      physics?.addStaticCylinder(wx, 3, wz, 3, 0.35);
+      const px = sx * halfSpan;
+
+      // Heavy bolted dark footplate + orange safety plinth
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.45, 1.5), carbonSteel);
+      foot.position.set(px, 0.225, 0);
+      foot.castShadow = true;
+      arch.add(foot);
+      const footTrim = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, 1.56), sixtOrange);
+      footTrim.position.set(px, 0.52, 0);
+      arch.add(footTrim);
+
+      // Front & rear outer/inner truss legs (4 vertical steel posts per tower)
+      for (const lx of [-0.46, 0.46]) {
+        for (const lz of [-0.42, 0.42]) {
+          const post = new THREE.Mesh(strutGeo, carbonSteel);
+          post.position.set(px + lx, height * 0.5, lz);
+          post.castShadow = true;
+          arch.add(post);
+        }
+      }
+
+      // Horizontal steel rungs + crisp SIXT-orange diagonal X-braces up the tower
+      for (let tier = 0; tier < 4; tier++) {
+        const ty = 1.45 + tier * 1.65;
+        for (const lz of [-0.42, 0.42]) {
+          const rung = new THREE.Mesh(rungGeo, darkTrim);
+          rung.position.set(px, ty + 0.82, lz);
+          arch.add(rung);
+          const diag = new THREE.Mesh(braceGeo, sixtOrange);
+          diag.position.set(px, ty, lz);
+          diag.rotation.z = (tier % 2 === 0 ? 1 : -1) * 0.78;
+          arch.add(diag);
+        }
+      }
+
+      // 6 vertical animated chasing LED light segments facing the roadway
+      for (let i = 0; i < 6; i++) {
+        const led = new THREE.Mesh(ledGeo, this.archChaseMats[i]);
+        led.position.set(px - sx * 0.62, 1.15 + i * 1.12, 0);
+        arch.add(led);
+      }
+
+      // Aggressive cantilevered SIXT-orange racing wing-fin jutting outward from top corner
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.42, 0.95), sixtOrange);
+      wing.position.set(px + sx * 1.1, height + 0.28, 0);
+      wing.rotation.z = sx * 0.26;
+      arch.add(wing);
+
+      // Blinking amber/orange marshal beacon atop each outer wing tip
+      const beaconHood = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.16, 10), carbonSteel);
+      beaconHood.position.set(px + sx * 1.8, height + 0.66, 0);
+      arch.add(beaconHood);
+      const beacon = new THREE.Mesh(beaconGeo, this.archBeaconMats[sx < 0 ? 0 : 1]);
+      beacon.position.set(px + sx * 1.8, height + 0.9, 0);
+      arch.add(beacon);
+
+      // Sidewalk pylon collider (completely clear of the roadway)
+      const wx = ax + rx * px;
+      const wz = az + rz * px;
+      physics?.addStaticBox(wx, height * 0.5, wz, 0.85, height * 0.5, 0.8, 0.5, 0.05, yaw);
     }
-    const beamGeo = new THREE.BoxGeometry(half * 2 + 0.5, 0.35, 0.5);
-    const top = new THREE.Mesh(beamGeo, metal);
-    top.position.y = 6.1;
-    arch.add(top);
+
+    // 2. Overhead matte-carbon steel gantry beam + SIXT-orange tubular truss rails (clearance > 6.6 m)
+    const beamY = height - 0.6;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(span + 1.8, 2.25, 1.1), carbonSteel);
+    beam.position.set(0, beamY, 0);
+    beam.castShadow = true;
+    arch.add(beam);
+
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(span + 2.3, 0.26, 1.3), sixtOrange);
+    topRail.position.set(0, beamY + 1.22, 0);
+    arch.add(topRail);
+
+    const botRail = new THREE.Mesh(new THREE.BoxGeometry(span + 1.7, 0.2, 1.26), sixtOrange);
+    botRail.position.set(0, beamY - 1.2, 0);
+    arch.add(botRail);
+
+    // 3. F1 / Street-Race 5-Light Chasing Start-Pod Cluster mounted along the top crest (visible from BOTH sides!)
+    const podBar = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.42, 0.85), carbonSteel);
+    podBar.position.set(0, beamY + 1.68, 0);
+    arch.add(podBar);
+    const podHoodGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.95, 14);
+    podHoodGeo.rotateX(Math.PI / 2);
+    const podLensGeo = new THREE.CylinderGeometry(0.28, 0.28, 1.02, 14);
+    podLensGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < 5; i++) {
+      const xOff = (i - 2) * 1.32;
+      const hood = new THREE.Mesh(podHoodGeo, darkTrim);
+      hood.position.set(xOff, beamY + 1.82, 0);
+      arch.add(hood);
+      const lens = new THREE.Mesh(podLensGeo, this.archPodMats[i]);
+      lens.position.set(xOff, beamY + 1.82, 0);
+      arch.add(lens);
+    }
+
+    // 4. Crisp double-sided SIXT Motorsport marquee board (below bloom threshold for sharp legibility)
     const tex = bannerTexture(title, sub);
     this.textures.push(tex);
-    const bannerMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color('#d2d4dc') });
-    const bw = Math.min(half * 2 - 1.2, 14);
-    const bannerGeo = new THREE.PlaneGeometry(bw, bw * (160 / 1024));
-    for (const dir of [1, -1]) {
-      const banner = new THREE.Mesh(bannerGeo, bannerMat);
-      banner.position.set(0, 5.25, -dir * 0.27);
-      banner.rotation.y = dir === 1 ? Math.PI : 0;
-      arch.add(banner);
-    }
-    // glowing threshold line across the road
+    const bannerMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color('#d0d2da') });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(Math.min(14.0, span - 1.2), 2.02, 1.22), [
+      carbonSteel,
+      carbonSteel,
+      carbonSteel,
+      carbonSteel,
+      bannerMat,
+      bannerMat,
+    ]);
+    board.position.set(0, beamY, 0);
+    arch.add(board);
+
+    // 5. Crisp SIXT-orange threshold racing stripe across the asphalt
     const line = new THREE.Mesh(
-      new THREE.PlaneGeometry(half * 2 - 1.2, 0.5),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(1.35), toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
+      new THREE.PlaneGeometry(span - 1.8, 0.6),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#ff6a00'),
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+      })
     );
     line.rotation.x = -Math.PI / 2;
     line.position.y = 0.03;
     arch.add(line);
+
     this.group.add(arch);
   }
 
@@ -996,6 +1179,24 @@ export class UpsellRun {
     }
     const cam = camera.position;
     const t = this.time;
+
+    // Animate motorsport gantry lights (upward pillar LED wave, 5-pod F1 race sequence, alternating beacons)
+    for (let i = 0; i < this.archChaseMats.length; i++) {
+      const wave = Math.max(0, Math.sin(t * 6.5 - i * 0.9));
+      const boost = 0.28 + wave * wave * 1.45;
+      this.archChaseMats[i].color.setRGB(boost, boost * 0.42, boost * 0.05);
+    }
+    const cycle = (t * 2.4) % 7; // 0..4 light up sequentially, 5..6 all flash bright!
+    for (let i = 0; i < this.archPodMats.length; i++) {
+      const lit = cycle >= 5 ? (Math.sin(t * 24) > 0 ? 1.85 : 0.45) : cycle >= i ? 1.65 : 0.16;
+      const g = cycle >= 5 ? lit * 0.78 : lit * 0.48;
+      this.archPodMats[i].color.setRGB(lit, g, lit * 0.06);
+    }
+    for (let i = 0; i < this.archBeaconMats.length; i++) {
+      const flash = Math.sin(t * 9.0 + i * Math.PI) > 0.15 ? 1.85 : 0.22;
+      this.archBeaconMats[i].color.setRGB(flash, flash * 0.58, flash * 0.08);
+    }
+
     this.updateFlying(dt, camera, car, carForward);
     for (const tk of [...this.tokens, this.cover, ...this.flyPool]) {
       if (tk.state === 'hidden') {
