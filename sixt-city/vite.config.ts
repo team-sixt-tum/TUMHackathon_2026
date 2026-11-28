@@ -856,7 +856,7 @@ function sharedParentModelsPlugin(): Plugin {
 
 /**
  * POST /api/intro/realtime-session (Rico, intro), /api/cara/realtime-session (Cara, in-game
- * calls): shared handlers that also run as serverless functions on a deployment (api/).
+ * calls): handlers from lib/realtime.js.
  */
 const REALTIME_ROUTES: Record<string, ReturnType<typeof realtimeSessionHandler>> = {
   '/api/intro/realtime-session': realtimeSessionHandler('intro'),

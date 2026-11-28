@@ -1,6 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm --prefix sixt-city install",
-  "buildCommand": "npm --prefix sixt-city run build",
-  "outputDirectory": "sixt-city/dist"
-}

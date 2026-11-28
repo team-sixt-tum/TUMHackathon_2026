@@ -39,9 +39,8 @@ import {
   START_PARKED_SHARE,
 } from './policeConfig';
 import { TrafficNetwork } from './TrafficNetwork';
+import { restingRideHeight, staticSuspensionLength } from '../vehicles/rideHeight';
 
-/** Car body height above the road while an AI drives it (same as a settled physics car) */
-const ROOT_Y = 0.76;
 /** Patrol cars only leave the kerb / officers only appear while the player is this far away */
 const UNSEEN_DISTANCE = 38;
 
@@ -77,6 +76,9 @@ export const POLICE_CAR_CONFIG: VehicleConfig = {
   },
   isPolice: true,
 };
+
+/** Car body height above the road while an AI drives it (same as a settled physics car) */
+const ROOT_Y = restingRideHeight(POLICE_CAR_CONFIG);
 
 interface Patrol {
   driver: PatrolDriver;
@@ -817,7 +819,7 @@ export class PoliceSystem {
       if (node.name.startsWith('VirtualWheel_')) return;
       const spinChild = node.getObjectByName(`WheelSpin_${i}`);
       if (spinChild) {
-        node.position.set(wp[i][0], wp[i][1] - POLICE_CAR_CONFIG.physics.suspensionRestLength * 0.84, wp[i][2]);
+        node.position.set(wp[i][0], wp[i][1] - staticSuspensionLength(POLICE_CAR_CONFIG), wp[i][2]);
         node.rotation.set(0, i < 2 ? p.steer : 0, 0);
         spinChild.rotation.x = p.spin;
       } else {
