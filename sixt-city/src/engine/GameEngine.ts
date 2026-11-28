@@ -857,8 +857,11 @@ export class GameEngine {
       }
       this.publishHudSnapshot(true);
     }
-    if (this.input.consumePress('KeyF')) {
-      this.repairActiveOrNearestVehicle();
+    if (this.input.consumePress('KeyF') && this.mode === 'vehicle') {
+      const active = this.vehicleManager.getActiveVehicle();
+      if (active && (active.damage.getSnapshot().conditionPercent < 100 || active.getUpY() < 0.85)) {
+        this.repairVehicleInstance(active);
+      }
     }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
