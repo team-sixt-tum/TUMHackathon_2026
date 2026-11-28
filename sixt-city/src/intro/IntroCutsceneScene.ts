@@ -28,8 +28,9 @@ interface Shot {
 }
 
 const SHOTS: Shot[] = [
-  // front quarter, through the windshield
-  { from: [-2.3, 0.55, 3.6], to: [-1.5, 0.4, 2.7], look: [-0.1, -0.12, 0], fov: 38, seconds: 8 },
+  // front quarter from the road side (the driver's side), through the windshield: the whole car
+  // in frame and the lay-by meadow and trees behind it, not the road with its crash barrier
+  { from: [3.8, 0.9, 6.4], to: [3.2, 0.8, 5.5], look: [-0.5, -0.25, 0.2], fov: 40, seconds: 8 },
   // driver's window, profile close-up
   { from: [1.35, 0.1, 0.95], to: [1.2, 0.08, 0.62], look: [0, -0.14, 0.16], fov: 36, seconds: 8 },
   // head-on over the bonnet
@@ -747,6 +748,8 @@ export class IntroCutsceneScene {
       this.camera.clearViewOffset();
       return;
     }
-    this.camera.setViewOffset(w, h, dx, dy, w, h);
+    // work in camera units (full width = aspect, full height = 1) so a canvas that is not the
+    // whole window cannot distort the picture
+    this.camera.setViewOffset(this.camera.aspect, 1, (dx / w) * this.camera.aspect, dy / h, this.camera.aspect, 1);
   }
 }
