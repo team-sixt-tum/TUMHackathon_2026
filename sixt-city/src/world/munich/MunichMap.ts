@@ -149,6 +149,7 @@ export class MunichMap implements GameMap {
   private readonly buildings: RepairedBuilding[];
   private readonly edgeAprons: EdgeApron[];
   private readonly edgePlazas: EdgePlaza[];
+  private siegestorRondell: { x: number; z: number; radius: number } | null = null;
   private readonly edgeBuildingBoxes: Box[];
   private readonly physics: PhysicsWorld;
   private readonly view: Box;
@@ -233,6 +234,14 @@ export class MunichMap implements GameMap {
     this.buildings.push(...edge.buildings);
     this.edgeAprons = edge.aprons;
     this.edgePlazas = edge.plazas;
+    // the turnaround island behind the Siegestor carries a copy of the LMU fountain
+    for (const p of this.edgePlazas) {
+      if (p.rondell && Math.hypot(p.rondell.x - SIEGESTOR.x, p.rondell.z - SIEGESTOR.z) < 260) {
+        p.rondell.bespokeFountain = true;
+        this.siegestorRondell = p.rondell;
+        break;
+      }
+    }
     this.edgeBuildingBoxes = edge.boxes;
     this.physics = physics;
     this.vehicleCount = vehicleCount;
@@ -254,6 +263,7 @@ export class MunichMap implements GameMap {
     const bespoke = buildMunichLandmarks({
       physics: this.physics,
       waterPolys: this.waterPolys,
+      siegestorRondell: this.siegestorRondell,
       isFree: (x, z, r) => this.isFree(x, z, r),
       onCarriageway: (x, z) => {
         const rd = this.roadAt(x, z, 14);
