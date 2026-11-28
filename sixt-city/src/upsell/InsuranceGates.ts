@@ -4,7 +4,7 @@ import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
 const SPACING = 6.0;
 const PANEL_W = 4.7;
-const PANEL_H = 6.2;
+const PANEL_H = 6.7;
 /** height of the card centre above the middle of the screen (metres at card distance) */
 const PANEL_Y = 0;
 const FADE_IN = 0.8;
@@ -135,16 +135,16 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   spaced(ctx, 0);
   const val = euro(opt.yourCost);
   fit(ctx, val, inner, 224, DISPLAY);
-  text(ctx, val, pad, 676, zero ? GREEN : '#f3f5f2');
+  text(ctx, val, pad, 728, zero ? GREEN : '#f3f5f2');
   if (opt.savings > 0) {
     ctx.font = `600 52px ${BODY}`;
     spaced(ctx, 2);
-    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 752, GREEN);
+    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 812, GREEN);
     spaced(ctx, 0);
   }
 
   // at most two useful points
-  let fy = 856;
+  let fy = 916;
   for (const f of opt.features.filter(Boolean).slice(0, 2)) {
     ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.55)';
     ctx.beginPath();
