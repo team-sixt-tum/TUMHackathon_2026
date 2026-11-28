@@ -215,11 +215,13 @@ export function createSunFlare(): Lensflare {
   });
 
   const flare = new Lensflare();
-  flare.addElement(new LensflareElement(glow, 660, 0, new THREE.Color(1.0, 0.78, 0.82)));
-  flare.addElement(new LensflareElement(hex, 78, 0.52, new THREE.Color(1.0, 0.48, 0.76)));
-  flare.addElement(new LensflareElement(hex, 118, 0.68, new THREE.Color(0.38, 0.88, 1.0)));
-  flare.addElement(new LensflareElement(ring, 240, 0.85, new THREE.Color(1.0, 0.68, 0.78)));
-  flare.addElement(new LensflareElement(hex, 60, 1.0, new THREE.Color(0.78, 0.52, 1.0)));
+  // the ghosts are only a hint (colour scaled right down): at full strength they read as
+  // glowing blobs floating in the street whenever the sun is in front of the camera
+  flare.addElement(new LensflareElement(glow, 560, 0, new THREE.Color(0.85, 0.66, 0.7)));
+  flare.addElement(new LensflareElement(hex, 60, 0.52, new THREE.Color(0.22, 0.1, 0.17)));
+  flare.addElement(new LensflareElement(hex, 90, 0.68, new THREE.Color(0.08, 0.2, 0.23)));
+  flare.addElement(new LensflareElement(ring, 200, 0.85, new THREE.Color(0.3, 0.2, 0.22)));
+  flare.addElement(new LensflareElement(hex, 46, 1.0, new THREE.Color(0.17, 0.11, 0.22)));
   flare.frustumCulled = false;
   return flare;
 }
