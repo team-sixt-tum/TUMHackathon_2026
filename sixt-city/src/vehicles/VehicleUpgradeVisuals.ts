@@ -938,13 +938,9 @@ export class VehicleUpgradeVisuals {
       this.root.add(this.petObj.group);
     }
 
-    // GPS & Apple CarPlay (NG): glowing widescreen nav display on the center dash
-    if ((addons.NG ?? 0) > 0) {
-      const display = buildCarPlayDisplay();
-      display.position.copy(this.dashGpsPos);
-      display.rotation.y = 0.16; // angled slightly toward driver
-      this.root.add(display);
-    }
+    // GPS & Apple CarPlay (NG): upgrades the built-in live Dashboard Navi badge (no overlapping second screen)
+    void buildCarPlayDisplay;
+    void this.dashGpsPos;
 
     // Ski Rack (SR): brushed aluminum crossbars + 2 pairs of skis on the roof
     if ((addons.SR ?? 0) > 0) {

@@ -11,6 +11,7 @@ import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
 import { StickerSystem } from '../stickers/StickerSystem';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
+import { getBumpLineIndex, NpcBumpEvent, PlayerMotionSnapshot } from '../npcs/npcBump';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
@@ -19,6 +20,7 @@ import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
 import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
+import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -77,6 +79,7 @@ export class GameEngine {
   // Notifications & roadside rescue
   private toast: (HudToast & { expiresAt: number }) | null = null;
   private toastSeq = 0;
+  private lastBumpSpeechAt = -10;
   private fade = false;
   /** active car totalled: "wasted" screen until Enter (SIXT Insurance) */
   private wasted = false;
@@ -307,8 +310,27 @@ export class GameEngine {
       const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
       return car ? car.getPosition(policePlayerPos) : this.character.getPosition(policePlayerPos);
     };
+    const playerMotionPos = new THREE.Vector3();
+    const playerMotionSnapshot: PlayerMotionSnapshot = { x: 0, y: 0, z: 0, vx: 0, vz: 0, onFoot: false };
+    const getPlayerMotion = (): PlayerMotionSnapshot => {
+      const onFoot = this.mode === 'character' && !this.wasted && !this.pausedForMenu;
+      const pos = this.character.getPosition(playerMotionPos);
+      const vel = this.character.getDesiredVelocity();
+      playerMotionSnapshot.x = pos.x;
+      playerMotionSnapshot.y = pos.y;
+      playerMotionSnapshot.z = pos.z;
+      playerMotionSnapshot.vx = onFoot ? vel.x : 0;
+      playerMotionSnapshot.vz = onFoot ? vel.z : 0;
+      playerMotionSnapshot.onFoot = onFoot;
+      return playerMotionSnapshot;
+    };
+    const onNpcBump = (ev: NpcBumpEvent) => this.handleNpcBump(ev);
     this.police?.setPlayerSource(getPlayerPos);
+    this.police?.setPlayerMotionSource(getPlayerMotion);
+    this.police?.setOnBump(onNpcBump);
     this.npcs?.setPlayerSource(getPlayerPos);
+    this.npcs?.setPlayerMotionSource(getPlayerMotion);
+    this.npcs?.setOnBump(onNpcBump);
     this.cameraController.snapBehindCharacter(this.character.getPosition(this.tempPlayerPos), spawn.yaw);
     this.cabinLight = new THREE.PointLight('#ffe6cf', 0, 2.8, 1.5);
     this.cabinLight.castShadow = false;
@@ -329,9 +351,7 @@ export class GameEngine {
 
     // Place decorative SIXT stickers on curated Munich house facades and selected fleet cars
     this.stickerSystem = new StickerSystem(this.rendererManager.scene, this.gameMap.group);
-    const houseSpots = this.gameMap.getStickerWallSpots?.() ?? [];
-    this.stickerSystem.placeMapHouseStickers(houseSpots);
-    this.stickerSystem.placeFleetCarStickers(this.vehicleManager.vehicles);
+    // no stickers at start: they only get into the world when the player places them (K wheel)
     finalizeFraction = 0.6;
     updateProgress('Compiling shaders & staging scene');
     await new Promise((r) => setTimeout(r, 0));
@@ -376,6 +396,15 @@ export class GameEngine {
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
+      getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
+      stickerAimAt: (from: [number, number, number], to: [number, number, number]) =>
+        this.stickerSystem?.debugAimAt(
+          new THREE.Vector3(...from),
+          new THREE.Vector3(...to),
+          this.stickerWheelSelected,
+          this.character.getPosition(this.tempPlayerPos),
+          this.vehicleManager.vehicles
+        ) ?? null,
       setStickerWheelOpen: (open: boolean) => this.setStickerWheelOpen(open),
       placeSelectedSticker: () => this.placeSelectedSticker(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
@@ -674,13 +703,28 @@ export class GameEngine {
       if (this.upsell) {
         const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
         let carState = null;
+        let carPos: THREE.Vector3 | null = null;
         if (car) {
+          carPos = car.getPosition(this.tempFocusPos);
           car.getQuaternion(this.tempVehQuat);
           const fwd = this.tempImpactDelta.set(0, 0, 1).applyQuaternion(this.tempVehQuat);
           const fl = Math.hypot(fwd.x, fwd.z) || 1;
           carState = { fwdX: fwd.x / fl, fwdZ: fwd.z / fl, speed: car.getSpeedMs(), condition: car.damage.getSnapshot() };
         }
-        this.upsell.update(frameDt, this.rendererManager.camera, car ? car.getPosition(this.tempFocusPos) : null, carState);
+        this.upsell.update(frameDt, this.rendererManager.camera, carPos, carState);
+        if (car && carPos && carState) {
+          const target = this.upsell.getDashboardNaviTarget(carPos.x, carPos.z);
+          const hasCarPlay = upsellStore.getItems(car.config.id).some((x) => x.def.code === 'NG');
+          updateSharedDashboardNavi(
+            carPos.x,
+            carPos.z,
+            carState.fwdX,
+            carState.fwdZ,
+            target,
+            hasCarPlay,
+            this.elapsedTime
+          );
+        }
       }
       this.lodTimer += frameDt;
       if (this.lodTimer > 0.1) {
@@ -868,8 +912,9 @@ export class GameEngine {
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('Enter')) {
-      this.placeSelectedSticker();
-      this.setStickerWheelOpen(false);
+      // no spot where the sticker lies flat (red preview): keep the wheel open and say so
+      if (this.placeSelectedSticker()) this.setStickerWheelOpen(false);
+      else this.showToast('Sticker', 'Hier passt er nicht drauf. Ziel auf eine andere Stelle.', 1.8);
     } else if (this.input.consumePress('Escape')) {
       this.setStickerWheelOpen(false);
     }
@@ -1745,6 +1790,22 @@ export class GameEngine {
   private showToast(title: string, text: string, seconds = 3): void {
     this.toast = { id: ++this.toastSeq, title, text, expiresAt: this.elapsedTime + seconds };
     this.publishHudSnapshot(true);
+  }
+
+  /** Player bumped into a solid pedestrian or foot police officer */
+  private handleNpcBump(ev: NpcBumpEvent): void {
+    if (this.wasted || this.pausedForMenu || this.disposed) return;
+    this.audio.thud(1.3 + ev.strength * 0.8);
+
+    // Play pre-recorded ultra-realistic human voice clip (audio-only, no subtitle; never talks over CARa)
+    if (
+      !this.audio.isMuted() &&
+      !this.caraCallActive &&
+      this.elapsedTime - this.lastBumpSpeechAt >= 0.75
+    ) {
+      this.lastBumpSpeechAt = this.elapsedTime;
+      this.audio.playNpcBumpVoice(ev.speaker, getBumpLineIndex(ev.line));
+    }
   }
 
   private buildHudSnapshot(): HudSnapshot {

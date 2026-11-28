@@ -369,6 +369,31 @@ export class UpsellController {
     };
   }
 
+  /**
+   * Live navigation target for the in-car dashboard compass screen:
+   * - Before Item Drive Start Gate: points straight to the Item Drive Start Gate ("ITEM DRIVE")
+   * - Inside the Item Drive: points straight along Ludwigstraße to the Item Drive End Gate ("ITEM DRIVE")
+   * - Level 3 (after Item Drive End Gate): points straight to the Siegestor Finish Line ("FINISH LINE")
+   */
+  public getDashboardNaviTarget(carX: number, carZ: number): {
+    label: string;
+    targetX: number;
+    targetZ: number;
+    phase: 'approach' | 'drive' | 'finish';
+  } {
+    const fg = this.map.upsellRun?.finishGate;
+    if (this.itemDriveCompleted && fg) {
+      return { label: 'FINISH LINE', targetX: fg.x, targetZ: fg.z, phase: 'finish' };
+    }
+    const loc = this.run.locate(carX, carZ);
+    if (loc.onRun && loc.s >= this.run.startS - 6) {
+      const ep = this.run.itemDriveEndPlane;
+      return { label: 'ITEM DRIVE', targetX: ep.x, targetZ: ep.z, phase: 'drive' };
+    }
+    const entry = this.run.entry();
+    return { label: 'ITEM DRIVE', targetX: entry.x, targetZ: entry.z, phase: 'approach' };
+  }
+
   /* ------------------------------------------------------------ damage cover */
 
   /**

@@ -286,10 +286,6 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* TOP LEFT: logo + one status line */}
       <div className="hud-top-left fx-top-left">
-        <div className="fx-brand">
-          <span className="fx-logo">SIXT</span>
-
-        </div>
         <button
           type="button"
           className={`fx-status ${mcpStatus.tone}`}
