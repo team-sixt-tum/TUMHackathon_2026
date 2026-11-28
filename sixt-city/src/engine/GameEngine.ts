@@ -19,11 +19,9 @@ import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource } from '../world/GameMap';
-import { MiamiMap } from '../world/MiamiMap';
 import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
-import { ProceduralTextures } from './ProceduralTextures';
 import { RendererManager } from './RendererManager';
 
 /** Keys the radio wheel takes over from steering while it is open */
@@ -33,7 +31,7 @@ export type HudListener = (snapshot: HudSnapshot) => void;
 
 /**
  * Core SIXT City game engine orchestrator.
- * Owns Three.js renderer, Rapier physics world, procedural Miami city,
+ * Owns Three.js renderer, Rapier physics world, Munich city map,
  * fleet vehicles, player character, camera, and input loop completely outside React
  * so UI updates never trigger 3D scene reconstruction.
  */
@@ -43,9 +41,8 @@ export class GameEngine {
 
   private rendererManager!: RendererManager;
   private physics!: PhysicsWorld;
-  private textures!: ProceduralTextures;
   private gameMap!: GameMap;
-  private mapId: MapId = 'munich';
+  private readonly mapId: MapId = 'munich';
   private landmarkTimer = 0;
   private lastLandmark: string | null = null;
   private vehicleManager!: VehicleManager;
@@ -121,10 +118,8 @@ export class GameEngine {
     this.onResizeBound = () => this.rendererManager?.resize();
   }
 
-  public async init(initialQuality: GraphicsQuality = 'high', mapId: MapId = 'munich'): Promise<void> {
-    this.mapId = mapId;
+  public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
     this.rendererManager = new RendererManager(this.container, initialQuality);
-    this.textures = new ProceduralTextures();
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
@@ -150,18 +145,12 @@ export class GameEngine {
       return !v || v.getSpeedMs() < 0.5;
     });
 
-    if (mapId === 'miami') {
-      progress('Building Miami Beach');
-      this.gameMap = new MiamiMap(this.rendererManager.scene, this.physics, this.textures);
-      worldFraction = 1;
-    } else {
-      this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
-        worldFraction = p;
-        progress(stage);
-      });
-      if (this.disposed) return;
-      this.rendererManager.scene.add(this.gameMap.group);
-    }
+    this.gameMap = await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, (p, stage) => {
+      worldFraction = p;
+      progress(stage);
+    });
+    if (this.disposed) return;
+    this.rendererManager.scene.add(this.gameMap.group);
     progress('Preparing the SIXT fleet');
     setActiveMinimapSource(this.gameMap.minimap);
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
@@ -473,6 +462,8 @@ export class GameEngine {
     if (this.introCutscene) {
       this.introCutscene.update(frameDt);
     } else if (this.driveOffCutscene) {
+      // the finale seats its own driver: no second copy of the character in the same seat
+      this.vehicleManager.setCockpitDriverHidden(true);
       this.driveOffCutscene.update(frameDt);
       this.audio.update(this.driveOffCutscene.getAudioState());
     } else if (this.bookingShowroom) {
@@ -912,16 +903,6 @@ export class GameEngine {
     }
   }
 
-  public resetActiveVehicle(): void {
-    const active = this.vehicleManager.getActiveVehicle();
-    if (!active) return;
-    if (active.damage.isWrecked()) {
-      this.repairVehicleInstance(active);
-    } else {
-      active.resetUpright();
-    }
-  }
-
   public repairActiveOrNearestVehicle(): boolean {
     const active = this.vehicleManager.getActiveVehicle();
     if (this.mode === 'vehicle' && active) {
@@ -1267,7 +1248,7 @@ export class GameEngine {
       this.syncFleetTelemetryNow(true);
       this.showToast(
         'Splash!',
-        this.mapId === 'munich' ? 'The Isar is not a parking spot — towing you back.' : 'The ocean is not a parking spot — towing you back.',
+        'The Isar is not a parking spot — towing you back.',
         3
       );
       this.publishHudSnapshot(true);
@@ -1429,7 +1410,6 @@ export class GameEngine {
     this.vehicleManager?.dispose();
     this.gameMap?.dispose();
     setActiveMinimapSource(null);
-    this.textures?.dispose();
     this.physics?.dispose();
     this.rendererManager?.dispose();
   }

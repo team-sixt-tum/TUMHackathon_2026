@@ -6,6 +6,7 @@ import { VehicleConditionSnapshot } from '../types/damage';
 import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types/game';
 import { SpawnPose } from '../world/GameMap';
 import { upsellStore } from '../upsell/upsellStore';
+import { seatedOccupants } from '../character/SeatedOccupants';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
 import { ParkedCarBatch } from './ParkedCarBatch';
 import { VehicleController } from './VehicleController';
@@ -36,11 +37,14 @@ export class VehicleManager {
   private readonly tempRight = new THREE.Vector3();
   private readonly tempForward = new THREE.Vector3();
   private readonly unsubscribeUpgrades: () => void;
+  private readonly unsubscribeOccupants: () => void;
 
   constructor(scene: THREE.Scene, physics: PhysicsWorld) {
     this.scene = scene;
     this.physics = physics;
     this.unsubscribeUpgrades = upsellStore.subscribe(() => this.syncAllUpgradeVisuals());
+    // a character model finished loading: swap the stand-in figures for it
+    this.unsubscribeOccupants = seatedOccupants.onChange(() => this.syncAllUpgradeVisuals());
   }
 
   public syncAllUpgradeVisuals(): void {
@@ -442,6 +446,7 @@ export class VehicleManager {
   public dispose(): void {
     this.disposed = true;
     this.unsubscribeUpgrades();
+    this.unsubscribeOccupants();
     for (const b of this.parked.values()) b.dispose();
     this.parked.clear();
     for (const v of this.vehicles) {

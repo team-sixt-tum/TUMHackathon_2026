@@ -223,7 +223,7 @@ export interface HudSnapshot {
   /** 0..1 loading progress and the current loading step (start screen) */
   loadProgress: number;
   loadStage: string;
-  /** Active map ('munich' | 'miami') and its HUD subtitle */
+  /** Active map ('munich') and its HUD subtitle */
   mapId: string;
   mapSubtitle: string;
   /** Map data attribution that must be shown (OpenStreetMap), if any */
