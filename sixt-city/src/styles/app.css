@@ -4595,6 +4595,15 @@ body,
   text-align: right;
 }
 
+.deal-manifest-when {
+  display: block;
+  margin-top: 4px;
+  font: 500 10.5px/1 var(--fx-mono);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--fx-dim);
+}
+
 .deal-contract-chips {
   display: flex;
   flex-direction: column;
@@ -5207,33 +5216,115 @@ body,
   gap: 4px;
 }
 
-.outro-schedule {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.outro-route {
+  display: flex;
+  flex-direction: column;
 }
 
-.outro-sched-col {
+.outro-route-stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+}
+
+.outro-route-node {
+  width: 9px;
+  height: 9px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--fx-accent);
+  background: transparent;
+  justify-self: center;
+}
+
+.outro-route-stop.return .outro-route-node {
+  background: var(--fx-accent);
+  box-shadow: 0 0 9px rgba(255, 95, 0, 0.65);
+}
+
+.outro-route-body {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
 }
 
-.outro-sched-col.right {
-  text-align: right;
+.outro-route-body strong {
+  font: 600 13px/1.2 var(--fx-mono);
+  letter-spacing: 0.04em;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.outro-route-addr {
+  font: 500 10.5px/1.3 var(--fx-mono);
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.62);
+  overflow-wrap: anywhere;
+}
+
+.outro-route-hours {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 9px/1 var(--fx-mono);
+  letter-spacing: 0.14em;
+  color: var(--fx-dim);
+}
+
+.outro-route-when {
+  display: flex;
+  flex-direction: column;
   align-items: flex-end;
+  gap: 4px;
+  padding-top: 12px;
+  text-align: right;
+  white-space: nowrap;
 }
 
-.outro-sched-col strong {
-  font: 600 13px/1.15 var(--fx-mono);
+.outro-route-when strong {
+  font: 600 12px/1.15 var(--fx-mono);
   letter-spacing: 0.04em;
   color: #fff;
 }
 
-.outro-sched-sub {
-  font: 500 10px/1 var(--fx-mono);
+.outro-route-when span {
+  font: 600 11px/1 var(--fx-mono);
   letter-spacing: 0.1em;
-  color: var(--fx-dim);
+  color: #ffb88c;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the leg between the two stops: dashed rail under the nodes + duration / trip kind */
+.outro-route-leg {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 5px;
+  padding: 9px 0 9px 15px;
+  border-left: 1px dashed rgba(255, 95, 0, 0.5);
+}
+
+.outro-route-days,
+.outro-route-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font: 600 9px/1 var(--fx-mono);
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.outro-route-kind.oneway {
+  color: #ffb88c;
+  background: rgba(255, 95, 0, 0.14);
+  border-color: rgba(255, 95, 0, 0.4);
 }
 
 .outro-sec-title {
@@ -7132,3 +7223,7 @@ body,
   padding: 9px 16px 10px;
   border-top: 1px solid var(--fx-line);
 }
+
+/* real SIXT logo (black wordmark + orange) in Cara's call avatar */
+.cara-avatar { background: #fff; }
+.cara-avatar img { width: 78%; height: auto; display: block; }

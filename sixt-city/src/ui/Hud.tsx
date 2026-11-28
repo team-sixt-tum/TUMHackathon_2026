@@ -554,6 +554,12 @@ export const Hud: React.FC<HudProps> = ({
                     <span>Station</span>
                     <b>{nearbyMcpOffer.pickupLocation || mcpFleet.station?.title || 'München'}</b>
                   </div>
+                  {mcpFleet.returnStation && mcpFleet.returnStation.locationId !== mcpFleet.station?.locationId && (
+                    <div className="fx-info-row">
+                      <span>Rückgabe</span>
+                      <b>{nearbyMcpOffer.returnLocation || mcpFleet.returnStation.title}</b>
+                    </div>
+                  )}
                   <div className="fx-info-row">
                     <span>Zeitraum</span>
                     <b>{formatShortDateRange(mcpFleet.pickupDate, mcpFleet.returnDate)}</b>

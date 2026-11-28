@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
 import { IntroCutsceneScene } from '../intro/IntroCutsceneScene';
-import { DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
+import { DonutCircle, DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
 import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
@@ -425,6 +425,30 @@ export class GameEngine {
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
       getLastImpact: () => this.lastImpact,
       enterVehicleById: (id: string) => this.debugEnterVehicleById(id),
+      getVehiclePose: (id: string) => {
+        const v = this.vehicleManager.vehicles.find((c) => c.config.id === id);
+        if (!v) return null;
+        const p = v.visuals.root.getWorldPosition(new THREE.Vector3());
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.visuals.root.getWorldQuaternion(new THREE.Quaternion()));
+        return { x: p.x, y: p.y, z: p.z, fx: f.x, fz: f.z };
+      },
+      startFinishFinale: (id?: string) => this.debugStartFinishFinale(id),
+      startDriveOff: (id: string) => this.startDriveOffCutscene(id),
+      stepFinale: (seconds: number) => this.debugStepFinale(seconds),
+      getCameraPose: () => {
+        const c = this.rendererManager.camera;
+        const d = c.getWorldDirection(new THREE.Vector3());
+        return {
+          x: c.position.x,
+          y: c.position.y,
+          z: c.position.z,
+          dx: d.x,
+          dy: d.y,
+          dz: d.z,
+          fov: c.fov,
+          ...this.driveOffCutscene?.getShotState(),
+        };
+      },
       getRenderInfo: () => {
         const i = this.rendererManager.renderer.info;
         return {
@@ -753,6 +777,8 @@ export class GameEngine {
       // the finale seats its own driver: no second copy of the character in the same seat
       this.vehicleManager.setCockpitDriverHidden(true);
       this.driveOffCutscene.update(frameDt);
+      // the finale's donut lays real rubber and smoke through the driving effects
+      this.tireEffects.updateFromSource(frameDt, this.driveOffCutscene.getTireFx());
       this.audio.update(this.driveOffCutscene.getAudioState());
     } else if (this.bookingShowroom) {
       this.vehicleManager.setCockpitDriverHidden(false);
@@ -846,8 +872,11 @@ export class GameEngine {
       }
       this.publishHudSnapshot(true);
     }
-    if (this.input.consumePress('KeyF')) {
-      this.repairActiveOrNearestVehicle();
+    if (this.input.consumePress('KeyF') && this.mode === 'vehicle') {
+      const active = this.vehicleManager.getActiveVehicle();
+      if (active && (active.damage.getSnapshot().conditionPercent < 100 || active.getUpY() < 0.85)) {
+        this.repairVehicleInstance(active);
+      }
     }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
@@ -1059,6 +1088,58 @@ export class GameEngine {
     return true;
   }
 
+  /** Debug: put a car in front of the finish gate and run the booking finale from there */
+  private debugStartFinishFinale(id?: string): Record<string, unknown> | null {
+    const fg = this.gameMap.upsellRun?.finishGate;
+    const vehicle = this.vehicleManager.vehicles.find((v) => v.config.id === id) ?? this.vehicleManager.vehicles[0];
+    if (!fg || !vehicle) return null;
+    this.stageAtFinishGate(vehicle);
+    this.startDriveOffCutscene(vehicle.config.id);
+    const plan = this.buildFinishRollRoute(vehicle);
+    const plaza = plan?.donut ? this.gameMap.getDonutPlaza?.(plan.donut.cx, plan.donut.cz, 5) ?? null : null;
+    const nearest = this.gameMap.getDonutPlaza?.(fg.x, fg.z, 3000) ?? null;
+    return { gate: fg, donut: plan?.donut ?? null, route: plan?.route ?? null, plaza, nearest };
+  }
+
+  /**
+   * Debug: fast-forward the running finale and report how close the car's footprint came to the
+   * plaza island and props on the way (negative = it went through something).
+   */
+  private debugStepFinale(seconds: number): Record<string, number> | null {
+    const scene = this.driveOffCutscene;
+    if (!scene) return null;
+    const vehicle = scene.getVehicle();
+    const root = vehicle.visuals.root;
+    const plaza = this.gameMap.getDonutPlaza?.(root.position.x, root.position.z, 400) ?? null;
+    const wp = vehicle.config.wheelPositions;
+    const halfLen = Math.max(Math.abs(wp[0][2]), Math.abs(wp[2][2])) + 1.1;
+    const halfWid = Math.abs(wp[0][0]) + 0.2;
+    const local = new THREE.Vector3();
+    let islandGap = Infinity;
+    let propGap = Infinity;
+    const dt = 1 / 60;
+    for (let i = 0; i < Math.round(seconds / dt); i++) {
+      scene.update(dt);
+      this.tireEffects.updateFromSource(dt, scene.getTireFx());
+      if (!plaza) continue;
+      // distance from a circle to the car's footprint rectangle
+      const gap = (x: number, z: number, r: number) => {
+        root.worldToLocal(local.set(x, root.position.y, z));
+        const dx = Math.max(0, Math.abs(local.x) - halfWid);
+        const dz = Math.max(0, Math.abs(local.z) - halfLen);
+        return Math.hypot(dx, dz) - r;
+      };
+      islandGap = Math.min(islandGap, gap(plaza.x, plaza.z, plaza.islandRadius));
+      for (const o of plaza.obstacles) propGap = Math.min(propGap, gap(o.x, o.z, o.r));
+    }
+    return {
+      elapsed: scene.getElapsed(),
+      islandGap,
+      propGap,
+      skidSegments: this.tireEffects.getSkidSegmentCount(),
+    };
+  }
+
   public setPausedForMenu(paused: boolean, keepAudio = false): void {
     if (paused) {
       this.setRadioWheelOpen(false);
@@ -1115,8 +1196,14 @@ export class GameEngine {
     if (!vehicle) return;
 
     // booked at the upgrade run's finish gate: the finale carries on from where the car was left
-    const rollOn = this.buildFinishRollRoute(vehicle);
-    const route = rollOn ?? this.gameMap.getDriveOffRoute?.() ?? [];
+    let rollOn = this.buildFinishRollRoute(vehicle);
+    // booked anywhere else (car park, mid-drive): the outro's opening flash covers a cut to the
+    // gate, so every booking ends with the donuts round the plaza
+    if (!rollOn?.donut && this.stageAtFinishGate(vehicle)) {
+      const staged = this.buildFinishRollRoute(vehicle);
+      if (staged?.donut) rollOn = staged;
+    }
+    const route = rollOn?.route ?? this.gameMap.getDriveOffRoute?.() ?? [];
     this.setPausedForMenu(true, true);
     this.audio.start();
     this.audio.thud(1.8);
@@ -1128,6 +1215,7 @@ export class GameEngine {
       allVehicles: this.vehicleManager.vehicles,
       route,
       continueFromCar: rollOn !== null,
+      donut: rollOn?.donut ?? null,
       getCharacterModel: () => this.character.getModelGroup(),
       setShadowFocus: (x, z) => {
         if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
@@ -1136,11 +1224,28 @@ export class GameEngine {
     this.vehicleManager.updateLod(vehicle.visuals.root.position);
   }
 
+  /** Puts the car on the road just before the finish gate, facing through it. False: the map has no gate */
+  private stageAtFinishGate(vehicle: VehicleController): boolean {
+    const fg = this.gameMap.upsellRun?.finishGate;
+    if (!fg) return false;
+    const d = fg.depth / 2 + 6;
+    vehicle.teleportTo(
+      fg.x + Math.sin(fg.yaw) * d,
+      vehicle.config.spawnPosition[1],
+      fg.z + Math.cos(fg.yaw) * d,
+      fg.yaw + Math.PI
+    );
+    vehicle.updateVisuals(1);
+    return true;
+  }
+
   /**
    * A short route from the car's own position out through the finish gate (Munich: the Siegestor)
    * and a little way up the road behind it. Null when the car is not standing at the gate.
    */
-  private buildFinishRollRoute(vehicle: VehicleController): Array<{ x: number; z: number }> | null {
+  private buildFinishRollRoute(
+    vehicle: VehicleController
+  ): { route: Array<{ x: number; z: number }>; donut: DonutCircle | null } | null {
     const fg = this.gameMap.upsellRun?.finishGate;
     if (!fg) return null;
     const pos = vehicle.visuals.root.position;
@@ -1171,8 +1276,102 @@ export class GameEngine {
         z: u * u * u * p0.z + 3 * u * u * t * c1.z + 3 * u * t * t * c2.z + t * t * t * p3.z,
       });
     }
+
+    const donut = this.buildFinishDonut(vehicle, route, { nx, nz }, axis(Math.max(joinD, fg.depth / 2 + 5)));
+    if (donut) return { route, donut };
     route.push(axis(endD));
-    return route;
+    return { route, donut: null };
+  }
+
+  /**
+   * Extends the roll-out route from `exit` (on the gate axis, clear of the gate) onto a circle
+   * round the island of the turnaround plaza beyond the gate, where the finale drifts donuts.
+   * The circle is sized so the sideways car clears the island, the plaza's bollards, lanterns and
+   * planters and the buildings round it. Null (route untouched) when no plaza fits.
+   */
+  private buildFinishDonut(
+    vehicle: VehicleController,
+    route: Array<{ x: number; z: number }>,
+    dir: { nx: number; nz: number },
+    exit: { x: number; z: number }
+  ): DonutCircle | null {
+    const plaza = this.gameMap.getDonutPlaza?.(exit.x + dir.nx * 80, exit.z + dir.nz * 80, 220);
+    if (!plaza) return null;
+
+    // Footprint of the car sliding at the donut's drift angle: how far its corners reach
+    // inside and outside the circle its centre travels on
+    const wp = vehicle.config.wheelPositions;
+    const halfLen = Math.max(Math.abs(wp[0][2]), Math.abs(wp[2][2])) + 1.1;
+    const halfWid = Math.abs(wp[0][0]) + 0.2;
+    const slide = THREE.MathUtils.degToRad(35 * 1.1);
+    // corners in (along the travel direction, away from the island) coordinates: the nose-in and
+    // tail-out corners reach furthest across the circle, the other two furthest along it
+    const reachA = halfLen * Math.sin(slide) + halfWid * Math.cos(slide);
+    const sideA = halfLen * Math.cos(slide) - halfWid * Math.sin(slide);
+    const reachB = Math.abs(halfLen * Math.sin(slide) - halfWid * Math.cos(slide));
+    const sideB = halfLen * Math.cos(slide) + halfWid * Math.sin(slide);
+    const margin = 0.6;
+
+    let outer = plaza.clearRadius;
+    for (const o of plaza.obstacles) {
+      outer = Math.min(outer, Math.hypot(o.x - plaza.x, o.z - plaza.z) - o.r);
+    }
+    // a corner sits hypot(R ± reach, side) from the centre: solve for R against island and props
+    const inner = plaza.islandRadius + margin;
+    const outerReach = outer - margin;
+    if (outerReach <= sideB) return null;
+    const minR = Math.sqrt(Math.max(0, inner * inner - sideA * sideA)) + reachA;
+    const maxR = Math.min(
+      Math.sqrt(outerReach * outerReach - sideA * sideA) - reachA,
+      Math.sqrt(outerReach * outerReach - sideB * sideB) - reachB
+    );
+    if (maxR < minR) return null;
+    // midway between island and props: the same clearance on both sides of the car
+    const radius = (minR + maxR) / 2;
+
+    const ex = exit.x - plaza.x;
+    const ez = exit.z - plaza.z;
+    const d = Math.hypot(ex, ez);
+    const along = -(ex * dir.nx + ez * dir.nz);
+    const lateral = Math.abs(ex * dir.nz - ez * dir.nx);
+    // the plaza has to lie ahead down the road behind the gate
+    if (d < radius + 14 || along < radius + 14 || lateral > 16) return null;
+
+    // tangent point from the exit, on the side that keeps the car's heading
+    const base = Math.atan2(ez, ex);
+    const alpha = Math.acos(radius / d);
+    let best: { x: number; z: number; tx: number; tz: number } | null = null;
+    let bestDot = -Infinity;
+    for (const sgn of [1, -1]) {
+      const th = base + sgn * alpha;
+      const x = plaza.x + Math.cos(th) * radius;
+      const z = plaza.z + Math.sin(th) * radius;
+      const l = Math.hypot(x - exit.x, z - exit.z) || 1;
+      const tx = (x - exit.x) / l;
+      const tz = (z - exit.z) / l;
+      const dot = tx * dir.nx + tz * dir.nz;
+      if (dot > bestDot) {
+        bestDot = dot;
+        best = { x, z, tx, tz };
+      }
+    }
+    if (!best) return null;
+
+    const last = route[route.length - 1];
+    if (Math.hypot(exit.x - last.x, exit.z - last.z) > 0.5) route.push(exit);
+    // ease off the gate axis onto the tangent
+    const reach = Math.hypot(best.x - exit.x, best.z - exit.z) * 0.35;
+    const c1 = { x: exit.x + dir.nx * reach, z: exit.z + dir.nz * reach };
+    const c2 = { x: best.x - best.tx * reach, z: best.z - best.tz * reach };
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16;
+      const u = 1 - t;
+      route.push({
+        x: u * u * u * exit.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * best.x,
+        z: u * u * u * exit.z + 3 * u * u * t * c1.z + 3 * u * t * t * c2.z + t * t * t * best.z,
+      });
+    }
+    return { cx: plaza.x, cz: plaza.z, radius };
   }
 
   public replayDriveOffCutscene(): void {
@@ -1206,6 +1405,7 @@ export class GameEngine {
    * at a random spot in the SIXT car park, next to the fleet cars.
    */
   public bookAnotherCar(): void {
+    const booked = this.driveOffCutscene?.getVehicle() ?? null;
     this.stopDriveOffCutscene(false);
     if (this.mode === 'vehicle') {
       this.setRadioWheelOpen(false);
@@ -1213,6 +1413,10 @@ export class GameEngine {
       this.upsell?.setVehicle(null);
       this.mode = 'character';
     }
+    // the booked car is rented out: SIXT closes its booking, so it cannot be booked again and
+    // leaves the world (left at the finish gate it would also stand where the next finale
+    // stages its car)
+    if (booked) this.vehicleManager.despawnVehicle(booked);
 
     const spot = this.pickCarParkSpot();
     this.character.placeAt(spot.x, spot.z, spot.yaw);

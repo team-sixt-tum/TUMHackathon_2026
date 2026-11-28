@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { createSunFlare, GTA_LIGHTING, GTA_SKY_FRAGMENT_SHADER, GTA_SUN_DIRECTION, GtaGradeShader } from './gtaLook';
 import { GRAPHICS_PRESETS } from '../config/graphicsPresets';
 import { patchDormantPointLights } from './shaderPatches';
@@ -158,6 +160,7 @@ export class RendererManager {
   private sunsetAccentLights: THREE.DirectionalLight[] = [];
   private gradePass!: OutputPass;
   private gradeOn = false;
+  private fxaaPass!: ShaderPass;
   private sunFlare: THREE.Object3D | null = null;
   private readonly container: HTMLElement;
   private readonly onContextLostBound: (e: Event) => void;
@@ -191,8 +194,9 @@ export class RendererManager {
     this.renderer.toneMappingExposure = isDaylight ? GTA_LIGHTING.exposure : 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
-    // plain PCF: much cheaper than PCFSoft, still soft enough with a 2k map
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // soft PCF: with plain PCF the long low-sun shadows of poles and flags fell across the cars
+    // as visible stair-stepped stripes (no measurable cost difference; ?hardshadow for A/B)
+    this.renderer.shadowMap.type = /[?&]hardshadow\b/.test(location.search) ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.onContextLostBound = (e: Event) => {
@@ -311,6 +315,11 @@ export class RendererManager {
     this.gradePass = createGradedOutputPass();
     this.setGrade(isDaylight);
     this.composer.addPass(this.gradePass);
+    // edge anti-aliasing on the final (tone-mapped, sRGB) image: the post chain renders without
+    // MSAA, so without this every car trim, wheel arch and road marking shows stair steps
+    this.fxaaPass = new ShaderPass(FXAAShader);
+    this.fxaaPass.enabled = !/[?&]noaa\b/.test(location.search);
+    this.composer.addPass(this.fxaaPass);
     this.resize();
   }
 
@@ -537,6 +546,7 @@ export class RendererManager {
     this.composer.setSize(width, height);
     // Keep UnrealBloomPass blur pyramid at half backing resolution (75% less bloom VRAM & fill-rate)
     const dpr = this.renderer.getPixelRatio();
+    (this.fxaaPass.material as THREE.ShaderMaterial).uniforms.resolution.value.set(1 / (width * dpr), 1 / (height * dpr));
     this.bloomPass.setSize(
       Math.max(1, Math.floor(width * dpr * 0.5)),
       Math.max(1, Math.floor(height * dpr * 0.5))
@@ -565,7 +575,7 @@ export class RendererManager {
     this.skyMesh.position.copy(this.camera.position);
     if (this.sunFlare) this.sunFlare.position.copy(this.camera.position).addScaledVector(this.sunDirection, 800);
 
-    if (this.bloomPass.enabled || this.gradeOn) {
+    if (this.bloomPass.enabled || this.gradeOn || this.fxaaPass.enabled) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -577,6 +587,7 @@ export class RendererManager {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound, false);
     this.bloomPass.dispose();
     this.gradePass.dispose();
+    this.fxaaPass.dispose();
     this.composer.dispose();
     this.composerTarget.dispose();
     if (this.envRenderTarget) {

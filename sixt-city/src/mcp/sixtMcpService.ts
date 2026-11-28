@@ -732,7 +732,14 @@ class SixtMcpFleetStore {
       this.emit({
         station: enrichedStation,
         stations: updatedStations,
-        returnStation: returnStation ? { ...returnStation, title: returnSel.title || returnStation.title } : null,
+        returnStation: returnStation
+          ? {
+              ...stationMap.get(returnStation.locationId),
+              ...returnStation,
+              title: returnSel.title || returnStation.title,
+              formattedAddress: returnSel.formatted_address || returnStation.formattedAddress,
+            }
+          : null,
       });
 
       // 3. Fetch Page 1 of GetOffers for Munich (omit page on initial call)
@@ -889,6 +896,11 @@ class SixtMcpFleetStore {
 
     this.draftInFlight.set(key, promise);
     return promise;
+  }
+
+  /** A confirmed booking is closed at SIXT: its draft must not be handed out again */
+  public dropCachedDraft(draft: McpBookingDraft): void {
+    this.draftCache.delete(`${draft.offerMatrixId}:${draft.offerId}`);
   }
 
   public updateCachedDraft(draft: McpBookingDraft): void {

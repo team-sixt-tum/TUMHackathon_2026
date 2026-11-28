@@ -1,7 +1,27 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { VehicleAudioState } from '../audio/GameAudio';
+import type { TireFxSource } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
+
+/** A drift circle around a plaza's centre island; the route ends on it, tangent to it */
+export interface DonutCircle {
+  cx: number;
+  cz: number;
+  /** radius the car's centre travels on */
+  radius: number;
+}
+
+/** how far the nose points into the circle while the tail hangs out */
+const DONUT_DRIFT_ANGLE = THREE.MathUtils.degToRad(35);
+const DONUT_SPEED = 8.8;
+/** the tail steps out this far before the circle starts */
+const DONUT_LEAD_IN = 9;
+
+/** the car's pose is taken from a chord this far either side of its route position: corners are driven as arcs */
+const PATH_SMOOTH = 3;
+/** seconds a camera move takes between two shots (no hard cuts) */
+const SHOT_BLEND = 1.15;
 
 export interface DriveOffWaypoint {
   x: number;
@@ -36,6 +56,28 @@ export class DriveOffCutsceneScene {
   private readonly shortRoll: boolean;
   private braking = false;
 
+  /** the route runs onto this circle and the car keeps drifting round it */
+  private readonly donut: DonutCircle | null;
+  private donutTheta0 = 0;
+  /** +1 / -1: sense in which the circle angle grows along the drive */
+  private donutDir = 1;
+  /** 0 = gripping, 1 = fully sideways */
+  private drift = 0;
+  private donutTime = 0;
+  private rearSpinAngle = 0;
+  private readonly approachDir = new THREE.Vector3();
+  private readonly tireFx: TireFxSource = {
+    slip: 0,
+    speed: 0,
+    halfWidth: 0.15,
+    velocity: new THREE.Vector3(),
+    contacts: [new THREE.Vector3(), new THREE.Vector3()],
+    smokeBoost: 1.7,
+  };
+  private readonly rearContacts: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly rollQuat = new THREE.Quaternion();
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+
   private readonly savedFov: number;
   private readonly savedNear: number;
   private readonly savedCarPos = new THREE.Vector3();
@@ -54,6 +96,22 @@ export class DriveOffCutsceneScene {
   private speedMs = 0;
   private wheelSpinAngle = 0;
   private prevShot = -1;
+  /** heading the car-fixed cameras follow: lags the car a little so a turn pans instead of snapping */
+  private readonly camQuat = new THREE.Quaternion();
+  private readonly yawQuat = new THREE.Quaternion();
+  private camQuatReady = false;
+  // camera move between two shots
+  private readonly blendFromPos = new THREE.Vector3();
+  private readonly blendFromLook = new THREE.Vector3();
+  private blendFromFov = 42;
+  /** the shot being left rides with the car: its pose is kept relative to the car during the move */
+  private blendFromCar = false;
+  private blendT = 1;
+  private readonly prevCarPos = new THREE.Vector3();
+  private readonly outPos = new THREE.Vector3();
+  private readonly outLook = new THREE.Vector3();
+  private outFov = 42;
+  private outReady = false;
   private craneAnchor = new THREE.Vector3();
   private craneReady = false;
 
@@ -83,6 +141,8 @@ export class DriveOffCutsceneScene {
     route: DriveOffWaypoint[];
     /** the route starts at the car's own position and is only a short roll to a stop */
     continueFromCar?: boolean;
+    /** the route ends tangent to this circle: the car drifts donuts round it instead of stopping */
+    donut?: DonutCircle | null;
     getCharacterModel: () => THREE.Object3D | null;
     setShadowFocus: (x: number, z: number) => void;
   }) {
@@ -124,12 +184,28 @@ export class DriveOffCutsceneScene {
     }
     this.totalLen = this.cumLen[this.cumLen.length - 1];
 
+    this.donut = this.shortRoll && opts.donut && opts.route.length >= 2 ? opts.donut : null;
+    if (this.donut) {
+      const end = this.route[this.route.length - 1];
+      const prev = this.route[this.route.length - 2];
+      this.donutTheta0 = Math.atan2(end.z - this.donut.cz, end.x - this.donut.cx);
+      const tx = -Math.sin(this.donutTheta0);
+      const tz = Math.cos(this.donutTheta0);
+      this.donutDir = (end.x - prev.x) * tx + (end.z - prev.z) * tz >= 0 ? 1 : -1;
+      // cameras stand on the road the car came down: the one side of the plaza known to be open
+      this.approachDir.set(this.route[0].x - this.donut.cx, 0, this.route[0].z - this.donut.cz).normalize();
+      this.tireFx.halfWidth = this.vehicle.config.physics.wheelWidth * 0.6;
+    }
+
     // Hide any other parked car that might sit directly on our launch lane
     const startPt = this.sampleRoute(0);
     for (const other of this.allVehicles) {
       if (other === this.vehicle) continue;
       const op = other.visuals.root.position;
-      if (Math.hypot(op.x - startPt.x, op.z - startPt.z) < 4.5) {
+      const onDonut =
+        this.donut !== null &&
+        Math.hypot(op.x - this.donut.cx, op.z - this.donut.cz) < this.donut.radius + 5.5;
+      if (onDonut || Math.hypot(op.x - startPt.x, op.z - startPt.z) < 4.5) {
         if (other.visuals.root.visible) {
           other.visuals.root.visible = false;
           this.hiddenVehicles.push(other);
@@ -152,7 +228,24 @@ export class DriveOffCutsceneScene {
     this.prevShot = -1;
     this.craneReady = false;
     this.braking = false;
+    this.drift = 0;
+    this.donutTime = 0;
+    this.rearSpinAngle = 0;
+    this.camQuatReady = false;
+    this.outReady = false;
+    this.blendT = 1;
     this.placeVehicleAtDistance(0, 0);
+  }
+
+  /** Rear-tyre state for smoke and skid marks while the tail is out; null while the car grips */
+  public getTireFx(): TireFxSource | null {
+    if (!this.donut || this.drift < 0.3) return null;
+    return this.tireFx;
+  }
+
+  /** Debug: active camera shot and how far the move into it has got (1 = settled) */
+  public getShotState(): { shot: number; blend: number } {
+    return { shot: this.prevShot, blend: this.blendT };
   }
 
   public getElapsed(): number {
@@ -169,7 +262,7 @@ export class DriveOffCutsceneScene {
     const safeDist = this.shortRoll
       ? this.distTraveled
       : Math.min(Math.max(18, this.distTraveled), Math.max(18, this.totalLen - 30));
-    const pt = this.sampleRoute(safeDist);
+    const pt = this.samplePose(safeDist);
     return {
       x: pt.x,
       y: this.rideHeight + 0.15,
@@ -196,6 +289,18 @@ export class DriveOffCutsceneScene {
   }
 
   private sampleRoute(s: number): SampledRoutePoint {
+    if (this.donut && s >= this.totalLen) {
+      const th = this.donutTheta0 + (this.donutDir * (s - this.totalLen)) / this.donut.radius;
+      const dx = -Math.sin(th) * this.donutDir;
+      const dz = Math.cos(th) * this.donutDir;
+      return {
+        x: this.donut.cx + Math.cos(th) * this.donut.radius,
+        z: this.donut.cz + Math.sin(th) * this.donut.radius,
+        dx,
+        dz,
+        yaw: Math.atan2(dx, dz),
+      };
+    }
     const clamped = Math.max(0, Math.min(this.totalLen - 0.01, s));
     let i = 0;
     while (i < this.cumLen.length - 2 && this.cumLen[i + 1] < clamped) i++;
@@ -214,13 +319,58 @@ export class DriveOffCutsceneScene {
     };
   }
 
-  private placeVehicleAtDistance(s: number, pitchRad: number): SampledRoutePoint {
+  /**
+   * Route pose the car actually drives: the midpoint and direction of a chord across the route, so
+   * the heading turns continuously through a corner instead of snapping from one segment to the next.
+   * The chord shrinks to nothing at the start (and at the end of a route that stops) so both ends
+   * stay exactly on the route.
+   */
+  private samplePose(s: number): SampledRoutePoint {
     const pt = this.sampleRoute(s);
+    let b = Math.min(PATH_SMOOTH, Math.max(0, s));
+    if (!this.donut) b = Math.min(b, Math.max(0, this.totalLen - 0.02 - s));
+    if (b < 0.05) return pt;
+    const a = this.sampleRoute(s - b);
+    const c = this.sampleRoute(s + b);
+    const cx = c.x - a.x;
+    const cz = c.z - a.z;
+    const len = Math.hypot(cx, cz);
+    if (len < 0.01) return pt;
+    // weight towards the true route point: keeps the car close to the lane, the chord rounds the corner
+    const mx = (a.x + c.x) * 0.25 + pt.x * 0.5;
+    const mz = (a.z + c.z) * 0.25 + pt.z * 0.5;
+    return { x: mx, z: mz, dx: cx / len, dz: cz / len, yaw: Math.atan2(cx, cz) };
+  }
+
+  private placeVehicleAtDistance(s: number, pitchRad: number): SampledRoutePoint {
+    const pt = this.samplePose(s);
     this.carPos.set(pt.x, this.rideHeight, pt.z);
-    this.carQuat.setFromAxisAngle(this.upVec, pt.yaw);
+
+    // Drifting: the nose points into the circle, the tail hangs out, the body leans outward and
+    // the front wheels stay on opposite lock, pointing where the car is actually going
+    let bodyYaw = pt.yaw;
+    let steer = 0;
+    let roll = 0;
+    if (this.donut && this.drift > 0.001) {
+      const inX = this.donut.cx - pt.x;
+      const inZ = this.donut.cz - pt.z;
+      // sign of the yaw change that turns the travel direction towards the island
+      const inward = inX * pt.dz - inZ * pt.dx >= 0 ? 1 : -1;
+      const wobble = 1 + Math.sin(this.donutTime * 2.3) * 0.07 + Math.sin(this.donutTime * 5.1) * 0.03;
+      const slide = DONUT_DRIFT_ANGLE * this.drift * wobble;
+      bodyYaw += inward * slide;
+      steer = -inward * Math.min(0.6, slide * 0.9);
+      roll = inward * THREE.MathUtils.degToRad(3.2) * this.drift;
+    }
+    this.carQuat.setFromAxisAngle(this.upVec, bodyYaw);
+    this.yawQuat.copy(this.carQuat);
     if (Math.abs(pitchRad) > 0.0001) {
       this.pitchQuat.setFromAxisAngle(this.xAxis, pitchRad);
       this.carQuat.multiply(this.pitchQuat);
+    }
+    if (roll !== 0) {
+      this.rollQuat.setFromAxisAngle(this.zAxis, roll);
+      this.carQuat.multiply(this.rollQuat);
     }
     this.vehicle.visuals.root.position.copy(this.carPos);
     this.vehicle.visuals.root.quaternion.copy(this.carQuat);
@@ -231,9 +381,9 @@ export class DriveOffCutsceneScene {
       for (let i = 0; i < 4; i++) {
         const wheelPivot = this.vehicle.visuals.wheelNodes[i];
         if (!wheelPivot) continue;
-        wheelPivot.rotation.set(0, 0, 0);
+        wheelPivot.rotation.set(0, i < 2 ? steer : 0, 0);
         const spinChild = wheelPivot.getObjectByName(`WheelSpin_${i}`);
-        if (spinChild) spinChild.rotation.x = this.wheelSpinAngle;
+        if (spinChild) spinChild.rotation.x = i < 2 ? this.wheelSpinAngle : this.rearSpinAngle;
       }
       this.vehicle.visuals.brakeLightMat.emissiveIntensity = this.time < 0.55 || this.braking ? 2.4 : 0.65;
       this.vehicle.visuals.reverseLightMat.emissiveIntensity = 0.05;
@@ -242,8 +392,18 @@ export class DriveOffCutsceneScene {
         const node = this.vehicle.visuals.wheelNodes[i];
         if (!node || node.name.startsWith('VirtualWheel_')) continue;
         node.rotation.order = 'YXZ';
-        node.rotation.y = 0;
-        node.rotation.x = this.wheelSpinAngle;
+        node.rotation.y = i < 2 ? steer : 0;
+        node.rotation.x = i < 2 ? this.wheelSpinAngle : this.rearSpinAngle;
+      }
+    }
+
+    if (this.donut) {
+      // where the rear tyres touch the road: they lay the skid marks and the smoke
+      const wp = this.vehicle.config.wheelPositions;
+      for (let k = 0; k < 2; k++) {
+        const c = this.rearContacts[k];
+        c.set(wp[2 + k][0], 0, wp[2 + k][2]).applyQuaternion(this.carQuat).add(this.carPos);
+        c.y = this.carPos.y - this.rideHeight;
       }
     }
 
@@ -392,7 +552,25 @@ export class DriveOffCutsceneScene {
     }
 
     this.braking = false;
-    if (this.shortRoll) {
+    if (this.donut) {
+      // Charge the plaza, throw the tail out just before the island and hold the slide round it
+      const toCircle = this.totalLen - this.distTraveled;
+      const entrySpeed = Math.sqrt(DONUT_SPEED * DONUT_SPEED + 2 * 4.5 * Math.max(0, toCircle - 4));
+      targetSpeed = Math.min(targetSpeed, 15.5, entrySpeed);
+      const sliding = t >= launchEnd && toCircle < DONUT_LEAD_IN;
+      this.drift += ((sliding ? 1 : 0) - this.drift) * Math.min(1, 3.2 * dt);
+      if (sliding) {
+        this.donutTime += dt;
+        targetSpeed = DONUT_SPEED + Math.sin(this.donutTime * 1.3) * 0.5;
+        // pinned throttle, the engine bouncing off the limiter
+        this.simThrottle = 1;
+        this.simSlip = 0.55 + 0.4 * this.drift;
+        this.simRpm = 5600 + Math.sin(this.donutTime * 9) * 420 + Math.sin(this.donutTime * 31) * 160;
+        launchSquat = -0.014 * this.drift;
+      } else if (t >= launchEnd && entrySpeed < 15.5) {
+        this.simThrottle = 0.3;
+      }
+    } else if (this.shortRoll) {
       // An easy pull-away, then brake smoothly to a stop at the end of the short route
       targetSpeed = Math.min(targetSpeed, 8.5);
       const remaining = Math.max(0, this.totalLen - 1 - this.distTraveled);
@@ -414,7 +592,9 @@ export class DriveOffCutsceneScene {
     if (this.braking && this.speedMs < 0.05) this.speedMs = 0;
     this.distTraveled += this.speedMs * dt;
 
-    if (this.shortRoll) {
+    if (this.donut) {
+      // keeps circling
+    } else if (this.shortRoll) {
       this.distTraveled = Math.min(this.distTraveled, this.totalLen - 0.5);
     } else {
       // Loop gracefully back onto the boulevard if left open for a very long time
@@ -426,8 +606,18 @@ export class DriveOffCutsceneScene {
 
     const wheelR = Math.max(0.28, this.vehicle.config.physics.wheelRadius);
     this.wheelSpinAngle += (this.speedMs * dt) / wheelR;
+    // the driven rear wheels spin up well past road speed while the tail is out
+    this.rearSpinAngle += ((this.speedMs + 17 * this.drift) * dt) / wheelR;
 
     const pt = this.placeVehicleAtDistance(this.distTraveled, launchSquat);
+
+    if (this.donut) {
+      this.tireFx.slip = 0.35 + 0.85 * this.drift;
+      this.tireFx.speed = this.speedMs;
+      this.tireFx.velocity.set(pt.dx * this.speedMs, 0, pt.dz * this.speedMs);
+      this.tireFx.contacts[0] = this.rearContacts[0];
+      this.tireFx.contacts[1] = this.rearContacts[1];
+    }
 
     // Subtle driver idle life (head glance + breathing)
     if (this.spineBone) {
@@ -450,15 +640,76 @@ export class DriveOffCutsceneScene {
     // Shot 1 (2.6..6.0s): Driver-window / front-quarter tracking shot (framed left of right dossier)
     // Shot 2 (6.0..10.2s): Iconic GTA crane pull-away — camera rises as car drives off toward Siegestor!
     // Shot 3 (10.2s+): Sweeping high aerial chase cruising down Munich indefinitely
-    const shot = t < 2.6 ? 0 : t < 6.0 ? 1 : t < 10.2 ? 2 : 3;
+    // Donut finale: car-fixed shots only until the slide starts (4/5), then world-anchored cameras
+    // on the approach road so the spinning car never drags the view through the plaza
+    const donutShot = this.donut === null ? -1 : this.donutTime <= 0 ? -1 : this.donutTime % 21 < 5.5 ? 4 : 5;
+    const shot =
+      donutShot >= 0 ? donutShot : t < 2.6 ? 0 : t < 6.0 || (this.donut && t < 7.5) ? 1 : this.donut ? 3 : t < 10.2 ? 2 : 3;
     let fov = 42;
 
-    if (shot === 0 && this.shortRoll) {
+    // car-fixed cameras ride a damped copy of the car's heading (no launch squat, no body roll)
+    if (!this.camQuatReady) {
+      this.camQuat.copy(this.yawQuat);
+      this.camQuatReady = true;
+    } else {
+      this.camQuat.slerp(this.yawQuat, 1 - Math.exp(-3.6 * dt));
+    }
+    const camQuat = this.camQuat;
+    // the car-fixed shots stand on the side of the car the plaza camera is on, so the move into the
+    // drift shot swings round the car instead of through it
+    const camSide = this.donut ? -this.donutDir : 1;
+
+    if (shot === 4 && this.donut) {
+      // Low trackside camera at the mouth of the plaza: the car slides past, smoke rolling at it
+      const d = this.donut;
+      const side = -this.donutDir;
+      this.tmpA.set(-this.approachDir.z, 0, this.approachDir.x);
+      this.camPos
+        .set(d.cx, 0.62, d.cz)
+        .addScaledVector(this.approachDir, d.radius + 7.2)
+        .addScaledVector(this.tmpA, side * 2.6);
+      this.tmpB.copy(this.carPos).setY(0.75);
+      if (this.prevShot !== 4) this.camLook.copy(this.tmpB);
+      else this.camLook.lerp(this.tmpB, 1 - Math.exp(-7 * dt));
+      // keep the car left of the booking dossier
+      this.tmpB.copy(this.camLook);
+      this.rightVec.subVectors(this.tmpB, this.camPos).setY(0);
+      const dist = this.rightVec.length();
+      this.rightVec.normalize().cross(this.upVec).normalize();
+      this.tmpB.addScaledVector(this.rightVec, dist * 0.17);
+      this.tmpA.copy(this.tmpB);
+      fov = 44;
+    } else if (shot === 5 && this.donut) {
+      // Crane over the approach road: the whole circle of rubber and smoke round the fountain
+      const d = this.donut;
+      const u = Math.min(1, ((this.donutTime % 21) - 5.5) / 7);
+      const ease = u * u * (3 - 2 * u);
+      const sway = Math.sin(this.donutTime * 0.21) * 3.2;
+      this.tmpA.set(-this.approachDir.z, 0, this.approachDir.x);
+      this.camPos
+        .set(d.cx, THREE.MathUtils.lerp(3.2, 11.5, ease), d.cz)
+        .addScaledVector(this.approachDir, d.radius + THREE.MathUtils.lerp(9, 15.5, ease))
+        .addScaledVector(this.tmpA, sway);
+      this.tmpB.set(d.cx, 0.8, d.cz).lerp(this.tmpA.copy(this.carPos).setY(0.8), 0.3);
+      if (this.prevShot !== 5) this.camLook.copy(this.tmpB);
+      else this.camLook.lerp(this.tmpB, 1 - Math.exp(-4 * dt));
+      this.tmpB.copy(this.camLook);
+      this.rightVec.subVectors(this.tmpB, this.camPos).setY(0);
+      const dist = this.rightVec.length();
+      this.rightVec.normalize().cross(this.upVec).normalize();
+      this.tmpB.addScaledVector(this.rightVec, dist * 0.2);
+      this.tmpA.copy(this.tmpB);
+      fov = THREE.MathUtils.lerp(44, 50, ease);
+    } else if (shot === 0 && this.shortRoll) {
       // Front-quarter hero: the car pulls away from where it was left, the finish gate behind it
       const u = Math.min(1, t / 2.6);
       this.tmpA
-        .set(THREE.MathUtils.lerp(2.5, 3.1, u), THREE.MathUtils.lerp(0.85, 1.1, u), THREE.MathUtils.lerp(5.4, 6.6, u))
-        .applyQuaternion(this.carQuat)
+        .set(
+          camSide * THREE.MathUtils.lerp(2.5, 3.1, u),
+          THREE.MathUtils.lerp(0.85, 1.1, u),
+          THREE.MathUtils.lerp(5.4, 6.6, u)
+        )
+        .applyQuaternion(camQuat)
         .add(this.carPos);
       this.tmpB.set(0, 0.8, 0.4).applyQuaternion(this.carQuat).add(this.carPos);
       this.rightVec.subVectors(this.tmpB, this.tmpA).setY(0).normalize().cross(this.upVec).normalize();
@@ -471,7 +722,7 @@ export class DriveOffCutsceneScene {
       const localX = THREE.MathUtils.lerp(-2.5, -3.4, u);
       const localY = THREE.MathUtils.lerp(0.88, 1.18, u);
       const localZ = THREE.MathUtils.lerp(-4.2, -5.8, u);
-      this.tmpA.set(localX, localY, localZ).applyQuaternion(this.carQuat).add(this.carPos);
+      this.tmpA.set(localX, localY, localZ).applyQuaternion(camQuat).add(this.carPos);
       this.tmpB.set(0.15, 0.72, 1.4).applyQuaternion(this.carQuat).add(this.carPos);
       this.camPos.copy(this.tmpA);
       this.camLook.copy(this.tmpB);
@@ -479,10 +730,10 @@ export class DriveOffCutsceneScene {
     } else if (shot === 1) {
       const u = Math.min(1, (t - 2.6) / 3.4);
       // Tracking alongside front-left quarter (framed slightly left so the right-hand dossier stays clear!)
-      const localX = THREE.MathUtils.lerp(3.2, 2.75, u);
+      const localX = camSide * THREE.MathUtils.lerp(3.2, 2.75, u);
       const localY = THREE.MathUtils.lerp(1.18, 1.08, u);
       const localZ = THREE.MathUtils.lerp(3.6, 2.1, u);
-      this.tmpA.set(localX, localY, localZ).applyQuaternion(this.carQuat).add(this.carPos);
+      this.tmpA.set(localX, localY, localZ).applyQuaternion(camQuat).add(this.carPos);
       this.tmpB.set(0.0, 0.86, 0.35).applyQuaternion(this.carQuat).add(this.carPos);
       // Shift look slightly right of camera view so car sits left-of-center
       this.rightVec
@@ -530,7 +781,7 @@ export class DriveOffCutsceneScene {
       const sway = Math.sin(u * 0.25) * 2.8;
       this.tmpA
         .set(-4.2 + sway, 4.4 + Math.sin(u * 0.18) * 0.5, -9.8)
-        .applyQuaternion(this.carQuat)
+        .applyQuaternion(camQuat)
         .add(this.carPos);
       this.tmpB.set(0, 0.9, 3.2).applyQuaternion(this.carQuat).add(this.carPos);
       this.rightVec
@@ -552,12 +803,49 @@ export class DriveOffCutsceneScene {
       fov = 44;
     }
 
-    this.prevShot = shot;
+    // shots 4/5 keep their own damped look point in camLook and hand the framed target over in tmpA
+    const lookTarget = shot >= 4 ? this.tmpA : this.camLook;
 
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camLook);
-    if (Math.abs(this.camera.fov - fov) > 0.02) {
-      this.camera.fov = fov;
+    // A new shot is flown to, not cut to: ease from where the camera was to where the shot wants it
+    if (this.outReady && this.prevShot !== -1 && shot !== this.prevShot) {
+      // leaving a car-fixed shot: the outgoing camera keeps travelling with the car, otherwise the
+      // car would drive past a camera frozen on the road and whip the view round
+      this.blendFromCar = this.prevShot === 0 || this.prevShot === 1 || this.prevShot === 3;
+      this.blendFromPos.copy(this.outPos);
+      this.blendFromLook.copy(this.outLook);
+      if (this.blendFromCar) {
+        this.blendFromPos.sub(this.prevCarPos);
+        this.blendFromLook.sub(this.prevCarPos);
+      }
+      this.blendFromFov = this.outFov;
+      this.blendT = 0;
+    }
+    this.prevShot = shot;
+    this.prevCarPos.copy(this.carPos);
+
+    if (this.blendT < 1) {
+      this.blendT = Math.min(1, this.blendT + dt / SHOT_BLEND);
+      const k = this.blendT * this.blendT * this.blendT * (this.blendT * (this.blendT * 6 - 15) + 10);
+      this.tmpB.copy(this.blendFromPos);
+      this.rightVec.copy(this.blendFromLook);
+      if (this.blendFromCar) {
+        this.tmpB.add(this.carPos);
+        this.rightVec.add(this.carPos);
+      }
+      this.outPos.lerpVectors(this.tmpB, this.camPos, k);
+      this.outLook.lerpVectors(this.rightVec, lookTarget, k);
+      this.outFov = THREE.MathUtils.lerp(this.blendFromFov, fov, k);
+    } else {
+      this.outPos.copy(this.camPos);
+      this.outLook.copy(lookTarget);
+      this.outFov = fov;
+    }
+    this.outReady = true;
+
+    this.camera.position.copy(this.outPos);
+    this.camera.lookAt(this.outLook);
+    if (Math.abs(this.camera.fov - this.outFov) > 0.02) {
+      this.camera.fov = this.outFov;
       this.camera.updateProjectionMatrix();
     }
 
