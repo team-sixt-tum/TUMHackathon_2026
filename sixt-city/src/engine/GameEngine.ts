@@ -433,6 +433,9 @@ export class GameEngine {
         for (const v of this.vehicleManager.vehicles) v.visuals.root.visible = !hidden || (keepActive && v === active);
         this.lodTimer = -1e9; // freeze LOD so it does not re-show them
       },
+      teleportPlayer: (x: number, y: number, z: number) => {
+        if (this.mode === 'character') this.character.setActive(true, new THREE.Vector3(x, y, z));
+      },
       setCharacterHidden: (hidden: boolean) => {
         this.rendererManager.scene.traverse((o) => {
           if (o.name === 'PlayerCharacter') o.visible = !hidden;

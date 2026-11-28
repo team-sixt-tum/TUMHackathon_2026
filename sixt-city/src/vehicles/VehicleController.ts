@@ -143,6 +143,7 @@ export class VehicleController {
         )
       );
     this.chassisCollider = physics.world.createCollider(colliderDesc, this.chassisBody);
+    this.addCabinCollider(physics);
 
     // Create Rapier raycast vehicle controller (+Y up, +Z forward)
     this.vehicleController = physics.world.createVehicleController(this.chassisBody);
@@ -786,6 +787,44 @@ export class VehicleController {
    * Removes this car's physics (body, collider, wheel controller) but keeps the visuals, so the
    * model can be handed back to an AI driver (police patrol leaving the kerb).
    */
+  /**
+   * The chassis box is only ~0.8 m tall, the visible body reaches up to the roof. Without this the
+   * player standing on a car lands on the low box and sinks knee-deep into the roof. The cabin box
+   * matches the visible roofline (middle part of the car) and only collides with the player, so
+   * driving physics, mass and car-to-car crashes stay unchanged.
+   */
+  private addCabinCollider(physics: PhysicsWorld): void {
+    const root = this.visuals.root;
+    const pos = root.position.clone();
+    const quat = root.quaternion.clone();
+    root.position.set(0, 0, 0);
+    root.quaternion.identity();
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.visible && !o.userData.interior) box.expandByObject(o);
+    });
+    root.position.copy(pos);
+    root.quaternion.copy(quat);
+    root.updateMatrixWorld(true);
+    if (box.isEmpty()) return;
+
+    const [cw, ch, cl] = this.config.chassisDimensions;
+    const chassisTop = this.config.physics.centerOfMassYOffset + ch * 0.5;
+    const roof = box.max.y;
+    if (roof < chassisTop + 0.15) return;
+    const halfH = (roof - chassisTop) * 0.5;
+    const length = Math.min(cl, box.max.z - box.min.z) * 0.48;
+    const width = Math.min(cw, box.max.x - box.min.x) * 0.84;
+    const desc = RAPIER.ColliderDesc.cuboid(width * 0.5, halfH, length * 0.5)
+      .setTranslation((box.min.x + box.max.x) * 0.5, chassisTop + halfH, (box.min.z + box.max.z) * 0.5 - cl * 0.04)
+      .setDensity(0)
+      .setFriction(0.6)
+      .setCollisionGroups(makeCollisionGroups(COLLISION_GROUP_VEHICLE, COLLISION_GROUP_PLAYER))
+      .setSolverGroups(makeCollisionGroups(COLLISION_GROUP_VEHICLE, 0));
+    physics.world.createCollider(desc, this.chassisBody);
+  }
+
   public detachPhysics(): void {
     if (this.physicsDetached) return;
     this.physicsDetached = true;
