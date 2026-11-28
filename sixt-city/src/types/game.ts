@@ -152,6 +152,8 @@ export interface UpsellHud {
   /** tokens still on the road: x, z, kind index (0 extra, 1 protection, 2 voucher) */
   markers: number[];
   onRun: boolean;
+  /** true while driving between the Item Drive Start Gate and End Gate */
+  inItemDrive: boolean;
   /** true once the car has driven past the end of the Ludwigstraße Item Drive (switches HUD from Level 2 to Level 3) */
   itemDriveCompleted: boolean;
   remaining: number;

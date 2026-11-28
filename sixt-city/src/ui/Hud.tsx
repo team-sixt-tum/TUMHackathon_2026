@@ -88,11 +88,13 @@ export const Hud: React.FC<HudProps> = ({
   const runTotal = hud.upsell?.onRun ? hud.upsell.total : 0;
   const runRemaining = hud.upsell?.onRun ? hud.upsell.remaining : 0;
   const allItemsCollected = Boolean(hud.upsell?.onRun && runTotal > 0 && runRemaining === 0);
-  const currentLevel: 1 | 2 | 3 = !inVehicle
+  const currentLevel: 1 | 2 | 3 | 4 = !inVehicle
     ? 1
     : hud.upsell?.itemDriveCompleted || allItemsCollected
-      ? 3
-      : 2;
+      ? 4
+      : hud.upsell?.inItemDrive
+        ? 3
+        : 2;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
@@ -225,7 +227,7 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* TOP CENTER: 3-LEVEL OBJECTIVE HUD */}
+      {/* TOP CENTER: 4-LEVEL OBJECTIVE HUD */}
       {!hud.wasted && (
         <div key={`lvl-${currentLevel}`} className="fx-level-hud single">
           <div className="fx-level-step active">
@@ -235,7 +237,7 @@ export const Hud: React.FC<HudProps> = ({
                 LEVEL {currentLevel}
               </span>
               <span className="fx-level-right">
-                {currentLevel === 2 && collectedUpgradesCount > 0 && (
+                {currentLevel === 3 && collectedUpgradesCount > 0 && (
                   <span className="fx-level-badge">
                     {runTotal > 0
                       ? `${Math.min(collectedUpgradesCount, runTotal)}/${runTotal}`
@@ -245,39 +247,39 @@ export const Hud: React.FC<HudProps> = ({
                 <span className="fx-level-pips" aria-hidden="true">
                   <span className={`pip ${currentLevel === 1 ? 'active' : 'done'}`} />
                   <span className={`pip ${currentLevel === 2 ? 'active' : currentLevel > 2 ? 'done' : ''}`} />
-                  <span className={`pip ${currentLevel === 3 ? 'active' : ''}`} />
+                  <span className={`pip ${currentLevel === 3 ? 'active' : currentLevel > 3 ? 'done' : ''}`} />
+                  <span className={`pip ${currentLevel === 4 ? 'active' : ''}`} />
                 </span>
               </span>
             </div>
 
             {currentLevel === 1 && (
               <>
-                <div className="fx-level-title">SELECT A CAR</div>
+                <div className="fx-level-title">CHOOSE A CAR</div>
                 <div className="fx-level-sub">
-                  {hud.nearbyVehicle ? (
-                    <>
-                      Press <kbd>E</kbd> to enter {hud.nearbyVehicle.displayName}
-                    </>
-                  ) : (
-                    <>
-                      Walk up to a car &amp; press <kbd>E</kbd> to enter
-                    </>
-                  )}
+                  Approach it and press <kbd>E</kbd> to enter
                 </div>
               </>
             )}
 
             {currentLevel === 2 && (
               <>
-                <div className="fx-level-title">SELECT ITEMS</div>
-                <div className="fx-level-sub">Follow the Item Drive up Ludwigstraße</div>
+                <div className="fx-level-title">ENTER THE ITEM DRIVE</div>
+                <div className="fx-level-sub">Follow the arrow on the navigation system to find it</div>
               </>
             )}
 
             {currentLevel === 3 && (
               <>
-                <div className="fx-level-title">GO TO THE FINISH LINE</div>
-                <div className="fx-level-sub">Drive through the Siegestor to book</div>
+                <div className="fx-level-title">COLLECT ITEMS</div>
+                <div className="fx-level-sub">Drive over them &amp; follow the nav arrow to exit</div>
+              </>
+            )}
+
+            {currentLevel === 4 && (
+              <>
+                <div className="fx-level-title">FINISH TO BOOK</div>
+                <div className="fx-level-sub">Take your time to cruise · follow the nav arrow to the finish line</div>
               </>
             )}
           </div>
@@ -572,7 +574,7 @@ export const Hud: React.FC<HudProps> = ({
 
           <div className="fx-car-actions">
             <span className="fx-action">
-              <kbd>E</kbd>DRIVE
+              <kbd>E</kbd>ENTER
             </span>
             <button
               type="button"

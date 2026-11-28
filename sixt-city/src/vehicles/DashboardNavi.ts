@@ -158,18 +158,25 @@ function drawNaviCanvas(
   ctx.fill();
   ctx.restore();
 
-  // Right half: bold crisp destination label ("ITEM DRIVE" or "FINISH LINE")
+  // Right half: bold crisp destination label ("ITEM DRIVE", "ITEM DRIVE END", or "FINISH LINE")
   const rx = 186;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   const parts = label.split(' ');
-  if (parts.length >= 2) {
+  if (parts.length >= 3) {
+    ctx.font = '900 22px Anton, Impact, "Arial Black", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(parts.slice(0, -1).join(' '), rx, 66);
+    ctx.font = '900 28px Anton, Impact, "Arial Black", sans-serif';
+    ctx.fillStyle = accent;
+    ctx.fillText(parts[parts.length - 1], rx, 98);
+  } else if (parts.length === 2) {
     ctx.font = '900 28px Anton, Impact, "Arial Black", sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.fillText(parts[0], rx, 66);
     ctx.fillStyle = accent;
-    ctx.fillText(parts.slice(1).join(' '), rx, 98);
+    ctx.fillText(parts[1], rx, 98);
   } else {
     ctx.font = '900 28px Anton, Impact, "Arial Black", sans-serif';
     ctx.fillStyle = '#ffffff';
@@ -180,7 +187,7 @@ function drawNaviCanvas(
     phase === 'approach'
       ? 'FOLLOW ARROW'
       : phase === 'drive'
-        ? 'COLLECT ITEMS'
+        ? 'FOLLOW ARROW'
         : 'SIEGESTOR';
   ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.fillRect(128, 120, 116, 20);

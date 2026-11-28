@@ -69,6 +69,7 @@ export class UpsellController {
   private lastRouteFrom: { x: number; z: number } | null = null;
   private approachCache: { key: string; pts: number[] | null } | null = null;
   private onRun = false;
+  private inItemDrive = false;
   private itemDriveCompleted = false;
   private finishedShown = false;
   /** the car has really driven the run (non-gate fallback) */
@@ -139,6 +140,7 @@ export class UpsellController {
     this.approachCache = null;
     this.routeTimer = ROUTE_INTERVAL;
     this.finishedShown = false;
+    this.inItemDrive = false;
     this.itemDriveCompleted = false;
     this.armed = false;
     this.gateArmed = false;
@@ -262,8 +264,16 @@ export class UpsellController {
     const backOnItemDrive = alongEnd < -18 && latEnd < 55 && this.remainingCount > 0;
     if (pastItemDrive) {
       this.itemDriveCompleted = true;
+      this.inItemDrive = false;
     } else if (backOnItemDrive) {
       this.itemDriveCompleted = false;
+      this.inItemDrive = true;
+    } else if (!this.itemDriveCompleted) {
+      if (loc.onRun && loc.s >= this.run.startS - 4) {
+        this.inItemDrive = true;
+      } else if (loc.onRun && loc.s < this.run.startS - 20) {
+        this.inItemDrive = false;
+      }
     }
     if (fg) {
       // Allow entering the Siegestor finish gate cleanly from EITHER the front (south) OR the back (north)!
@@ -357,6 +367,7 @@ export class UpsellController {
       route: this.route,
       markers: this.markers,
       onRun: this.onRun,
+      inItemDrive: this.inItemDrive,
       itemDriveCompleted: this.itemDriveCompleted,
       remaining: this.remainingCount,
       // options the car already has in a better form (not collected here) drop out of the count
@@ -385,11 +396,12 @@ export class UpsellController {
     if (this.itemDriveCompleted && fg) {
       return { label: 'FINISH LINE', targetX: fg.x, targetZ: fg.z, phase: 'finish' };
     }
-    const loc = this.run.locate(carX, carZ);
-    if (loc.onRun && loc.s >= this.run.startS - 6) {
+    if (this.inItemDrive) {
       const ep = this.run.itemDriveEndPlane;
-      return { label: 'ITEM DRIVE', targetX: ep.x, targetZ: ep.z, phase: 'drive' };
+      return { label: 'ITEM DRIVE END', targetX: ep.x, targetZ: ep.z, phase: 'drive' };
     }
+    void carX;
+    void carZ;
     const entry = this.run.entry();
     return { label: 'ITEM DRIVE', targetX: entry.x, targetZ: entry.z, phase: 'approach' };
   }

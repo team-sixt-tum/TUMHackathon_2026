@@ -969,16 +969,9 @@ export class VehicleUpgradeVisuals {
       this.root.add(cup);
     }
 
-    // Priority Service (M1) / Cross-Border (UF): sleek hanging mirror pass
-    if ((addons.M1 ?? 0) > 0) {
-      const vipPass = buildMirrorPass('gold');
-      vipPass.position.copy(this.mirrorPos);
-      this.root.add(vipPass);
-    } else if ((addons.UF ?? 0) > 0) {
-      const euPass = buildMirrorPass('eu');
-      euPass.position.copy(this.mirrorPos);
-      this.root.add(euPass);
-    }
+    // Hanging rearview-mirror passes disabled to keep the cockpit windshield view completely unobstructed
+    void buildMirrorPass;
+    void this.mirrorPos;
   }
 
   /** Subtle alive animations for the co-driver & Golden Retriever while cruising/showroom */
