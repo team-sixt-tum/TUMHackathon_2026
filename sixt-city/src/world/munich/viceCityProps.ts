@@ -605,6 +605,8 @@ export interface ViceCityArchOptions {
   dx: number;
   dz: number;
   roadWidth: number;
+  /** pylon-to-pylon distance; defaults to the road width plus pavement */
+  span?: number;
   physics: PhysicsWorld;
   windUniform: { value: number };
 }
@@ -620,7 +622,7 @@ export function buildViceWelcomeArch(o: ViceCityArchOptions): THREE.Group {
   const yaw = Math.atan2(o.dx, o.dz);
   g.rotation.y = yaw;
 
-  const span = Math.max(15.5, o.roadWidth + 2.4);
+  const span = o.span ?? Math.max(15.5, o.roadWidth + 2.4);
   const height = 9.2;
   const halfSpan = span * 0.5;
 

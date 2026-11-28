@@ -1,3 +1,4 @@
+import { StaticObstacleGrid } from '../engine/StaticObstacleGrid';
 import {
   PATROL_ACCEL,
   PATROL_COMFORT_DECEL,
@@ -44,6 +45,8 @@ export interface DriverOptions {
   preferMainRoads?: boolean;
   /** Seconds waiting at < 0.45 m/s before smoothly overtaking / clearing a deadlock (0 = off) */
   bypassWaitSeconds?: number;
+  /** solid street props (lamp posts, masts, bollards, pylons): brake for / steer around them */
+  staticObstacles?: StaticObstacleGrid;
 }
 
 /** How far before a junction the lane is left for the turning curve (m) */
@@ -53,6 +56,10 @@ const PLAN_AHEAD = 170;
 /** Car geometry (BMW 3 series) */
 export const WHEELBASE = 2.85;
 const HALF_LENGTH = 2.36;
+/** half the car's width plus a little air, for the static prop look-ahead (m) */
+const PROP_HALF_WIDTH = 1.15;
+/** how far the path is scanned for static props (m) */
+const PROP_LOOK = 30;
 
 /**
  * One patrol car's brain: plans a route lane by lane over the network (no U-turns unless a road
@@ -62,6 +69,7 @@ const HALF_LENGTH = 2.36;
  */
 export class PatrolDriver {
   public state: DriverState = 'driving';
+  private readonly staticObstacles: StaticObstacleGrid | null;
   /** distance travelled along the path (m), counted from the first kept point */
   private s = 0;
   private v = 0;
@@ -104,6 +112,7 @@ export class PatrolDriver {
     this.speedScale = opts.speedScale ?? 1;
     this.preferMainRoads = !!opts.preferMainRoads;
     this.bypassWaitSeconds = opts.bypassWaitSeconds ?? 0;
+    this.staticObstacles = opts.staticObstacles ?? null;
     this.tailLane = startLane;
     // start a little into the lane, then plan ahead
     const startDist = Math.max(HALF_LENGTH + 1, Math.min(startLane.length - CUT_BACK - 1, startLane.length * startFraction));
@@ -425,6 +434,7 @@ export class PatrolDriver {
     let closestBlockerSignedSide = 0;
     let closestBlockerAlong = Infinity;
     let closestBlockerIsPed = false;
+    let closestBlockerIsProp = false;
 
     for (let oi = 0; oi < obstacles.length; oi++) {
       const o = obstacles[oi];
@@ -458,7 +468,39 @@ export class PatrolDriver {
           closestBlockerAlong = along;
           closestBlockerSignedSide = signedSide;
           closestBlockerIsPed = isPedestrian;
+          closestBlockerIsProp = false;
         }
+      }
+    }
+    // 3a – solid static props on the path ahead (the body is kinematic: Rapier never stops it).
+    // Scanned along the planned path itself so bends and the kerb shift are covered; while
+    // steering around something, the side we are moving to counts.
+    const grid = this.staticObstacles;
+    if (grid && grid.count > 0) {
+      const scanTo = Math.min(PROP_LOOK, (this.v * this.v) / (2 * PATROL_COMFORT_DECEL) + 12);
+      for (let d = 0.5; d <= scanTo + HALF_LENGTH; d += 1.0) {
+        const p = this.sample(this.s + d);
+        const sh = bypassing ? this.bypassTarget : this.shiftAt(this.s + d);
+        const qx = p.x - p.dz * sh;
+        const qz = p.z + p.dx * sh;
+        const id = grid.firstOverlap(qx, qz, PROP_HALF_WIDTH);
+        if (id < 0) continue;
+        // bumper-to-prop distance, measured straight ahead from the car (the prop is close by)
+        const ox = grid.getX(id) - pose.x;
+        const oz = grid.getZ(id) - pose.z;
+        const along = Math.max(0, ox * fx + oz * fz);
+        // stop well short (more for wide props): room to swing out before the front corner gets there
+        const r = grid.getR(id);
+        const gap = along - HALF_LENGTH - r - (2.2 + 1.6 * r);
+        const vObs = gap <= 0 ? 0 : Math.sqrt(2 * PATROL_COMFORT_DECEL * gap);
+        if (vObs < obsTarget) {
+          obsTarget = vObs;
+          closestBlockerAlong = along;
+          closestBlockerSignedSide = ox * -fz + oz * fx;
+          closestBlockerIsPed = false;
+          closestBlockerIsProp = true;
+        }
+        break;
       }
     }
     if (this.holdForPlayer) {
@@ -491,6 +533,13 @@ export class PatrolDriver {
           const canPassRight = closestBlockerSignedSide < -0.4 && lane && lane.kerb - lane.offset > 2.4;
           const maxLeft = lane ? Math.min(2.6, Math.max(1.7, lane.offset + 0.9)) : 2.2;
           this.bypassTarget = canPassRight ? 2.1 : -maxLeft;
+          // a solid prop (mast, pylon, bollard): take whichever swerve is actually clear of props
+          if (closestBlockerIsProp && grid && lane) {
+            const maxRight = Math.max(0, lane.kerb - lane.offset - 1.0);
+            const candidates = [this.bypassTarget, -maxLeft, maxRight, -(maxLeft + 1.2)];
+            const free = candidates.find((sh) => sh !== 0 && this.pathClearOfProps(grid, sh, closestBlockerAlong + 8));
+            if (free !== undefined) this.bypassTarget = free;
+          }
         }
       } else {
         this.waitTime = Math.max(0, this.waitTime - dt * 2);
@@ -515,6 +564,15 @@ export class PatrolDriver {
     this.lastV = this.v;
     this.s += this.v * dt;
     this.hint = this.indexAt(this.s);
+  }
+
+  /** is the path ahead (up to `ahead` m), shifted sideways by `shift`, free of static props? */
+  private pathClearOfProps(grid: StaticObstacleGrid, shift: number, ahead: number): boolean {
+    for (let d = 0.5; d <= ahead; d += 1.0) {
+      const p = this.sample(this.s + d);
+      if (grid.firstOverlap(p.x - p.dz * shift, p.z + p.dx * shift, PROP_HALF_WIDTH) >= 0) return false;
+    }
+    return true;
   }
 
   /** Car centre, heading and wheel angle: rear axle and front axle both follow the path */

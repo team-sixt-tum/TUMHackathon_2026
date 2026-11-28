@@ -340,6 +340,7 @@ export class TrafficSystem {
           startMoving: true,
           preferMainRoads: true,
           bypassWaitSeconds,
+          staticObstacles: this.physics.obstacleGrid,
         }
       );
       const pose = driver.getPose();
@@ -788,6 +789,7 @@ export class TrafficSystem {
         startMoving: true,
         preferMainRoads: true,
         bypassWaitSeconds: car.bypassWaitSeconds,
+        staticObstacles: this.physics.obstacleGrid,
       }
     );
     const pose = car.driver.getPose();
