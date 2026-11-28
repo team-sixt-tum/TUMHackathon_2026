@@ -67,7 +67,7 @@ function cloneBuiltVehicleVisuals(template: BuiltVehicleVisuals): BuiltVehicleVi
 
   const pair = (src: THREE.Object3D, dst: THREE.Object3D): void => {
     nodeMap.set(src, dst);
-    if (src === template.driverDoorPivot) {
+    if (src === template.driverDoorPivot || src === template.passengerDoorPivot) {
       dst.userData = { ...src.userData };
     }
     if (dst instanceof THREE.Mesh && src !== template.shadowProxy) {
@@ -91,6 +91,7 @@ function cloneBuiltVehicleVisuals(template: BuiltVehicleVisuals): BuiltVehicleVi
     reverseLightMat: cloneMat(template.reverseLightMat) as THREE.MeshStandardMaterial,
     steeringWheelNode: template.steeringWheelNode ? mapNode(template.steeringWheelNode) : undefined,
     driverDoorPivot: template.driverDoorPivot ? mapNode(template.driverDoorPivot) : undefined,
+    passengerDoorPivot: template.passengerDoorPivot ? mapNode(template.passengerDoorPivot) : undefined,
     isExternalModel: template.isExternalModel,
     interiorParts: template.interiorParts?.map(mapNode),
     lodMeshes: template.lodMeshes?.map(mapNode),
@@ -326,7 +327,9 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
 
   // Driver's door (front-left, +X side): re-pivot named door nodes OR extract door triangle islands
   // onto an A-pillar hinge pivot so every car smoothly swings its 3D door open when entering
-  const driverDoorPivot = extractDriverDoor(modelScene, chassisMesh, config, restingWheelBottomY);
+  const driverDoorPivot = extractDriverDoor(modelScene, chassisMesh, config, restingWheelBottomY, 1);
+  // Front-right (passenger, -X) door: opened when the way around to the driver's door is blocked
+  const passengerDoorPivot = extractDriverDoor(modelScene, chassisMesh, config, restingWheelBottomY, -1);
 
   // Bind optional named wheel meshes only if their local pivot is localized near the wheel hub
   const names = config.wheelMeshNames;
@@ -358,10 +361,12 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     ...wheelNodes,
     ...(steeringWheelNode ? [steeringWheelNode] : []),
     ...(driverDoorPivot ? [driverDoorPivot] : []),
+    ...(passengerDoorPivot ? [passengerDoorPivot] : []),
   ];
   await tagInteriorMeshes(modelScene, chassisMesh, [
     ...wheelNodes,
     ...(driverDoorPivot ? [driverDoorPivot] : []),
+    ...(passengerDoorPivot ? [passengerDoorPivot] : []),
   ]);
   mergeStaticMeshes(modelScene, chassisMesh, movingNodes);
   // drop the empty GLB scaffolding left after merging (thousands of nodes otherwise updated every frame)
@@ -372,7 +377,7 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
   });
   if (steeringWheelNode) interiorParts.push(steeringWheelNode);
   // ...and the many cut-out parts of each moving wheel / the steering wheel / the driver door inside their pivots
-  for (const node of [...wheelNodes, steeringWheelNode, driverDoorPivot]) {
+  for (const node of [...wheelNodes, steeringWheelNode, driverDoorPivot, passengerDoorPivot]) {
     if (node && !node.name.startsWith('VirtualWheel_')) mergeStaticMeshes(node, node as THREE.Group, []);
   }
 
@@ -387,6 +392,7 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     reverseLightMat: dummyReverseMat,
     steeringWheelNode,
     driverDoorPivot,
+    passengerDoorPivot,
     isExternalModel: true,
     interiorParts,
     ...(await buildShadowProxy(root)),
@@ -1076,6 +1082,11 @@ const FL_DOOR_NAME =
 const FL_DOOR_EXCL =
   /(?:^|[^a-z0-9])(?:limiter|rear|rl|rr|fr|rf|lr|rb|lb|bl|br|right)(?:[^a-z0-9]|$)/i;
 
+const FR_DOOR_NAME =
+  /(?:^|[^a-z])(?:right[\s_-]?door|door[\s_-]?fr|rf[\s_-]?door|door[\s_-]?rf|fr[\s_-]?door|front[\s_-]?right[\s_-]?door|passenger[\s_-]?door|dfr)(?:[0-9]|[^a-z]|$)/i;
+const FR_DOOR_EXCL =
+  /(?:^|[^a-z0-9])(?:limiter|rear|rl|rr|fl|lf|lr|rb|lb|bl|br|left)(?:[^a-z0-9]|$)/i;
+
 interface DoorBoundsMeta {
   minX: number;
   maxX: number;
@@ -1103,8 +1114,14 @@ function extractDriverDoor(
   modelScene: THREE.Group,
   chassisSpace: THREE.Group,
   config: VehicleConfig,
-  groundY: number
+  groundY: number,
+  /** 1 = driver's door (+X), -1 = front passenger door (-X, mirrored: positive rotation.y opens it) */
+  side: 1 | -1 = 1
 ): THREE.Object3D | undefined {
+  const isDriver = side === 1;
+  const pivotName = isDriver ? 'DriverDoorPivot' : 'PassengerDoorPivot';
+  const nameRe = isDriver ? FL_DOOR_NAME : FR_DOOR_NAME;
+  const exclRe = isDriver ? FL_DOOR_EXCL : FR_DOOR_EXCL;
   chassisSpace.updateMatrixWorld(true);
   const invChassis = chassisSpace.matrixWorld.clone().invert();
 
@@ -1114,6 +1131,12 @@ function extractDriverDoor(
   const halfW = Math.max(carBox.max.x, -carBox.min.x, config.chassisDimensions[0] * 0.5);
   const eyeZ = config.cockpitEyeOffset[2];
   const meshBox = new THREE.Box3();
+  // everything below works in "door side = +X" coordinates; the passenger side is mirrored into them
+  const sideMaxX = isDriver ? carBox.max.x : -carBox.min.x;
+  const sideBox = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): THREE.Box3 =>
+    isDriver
+      ? new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ))
+      : new THREE.Box3(new THREE.Vector3(-maxX, minY, minZ), new THREE.Vector3(-minX, maxY, maxZ));
 
   // --- Tier 1: Named front-left door meshes ---
   const namedMeshes: THREE.Mesh[] = [];
@@ -1125,11 +1148,11 @@ function extractDriverDoor(
     let matched = false;
     for (let p: THREE.Object3D | null = obj; p && p !== modelScene; p = p.parent) {
       const nm = p.name.replace(/_/g, ' ');
-      if (FL_DOOR_EXCL.test(nm)) {
+      if (exclRe.test(nm)) {
         matched = false;
         break;
       }
-      if (FL_DOOR_NAME.test(nm)) {
+      if (nameRe.test(nm)) {
         matched = true;
         break;
       }
@@ -1138,8 +1161,10 @@ function extractDriverDoor(
 
     meshBox.setFromObject(obj).applyMatrix4(invChassis);
     if (meshBox.isEmpty()) return;
-    // Must lie on the driver's (+X) side of the car
-    if (meshBox.max.x <= halfW * 0.38 || meshBox.min.x <= 0.12) return;
+    // Must lie on this door's side of the car
+    const mMax = isDriver ? meshBox.max.x : -meshBox.min.x;
+    const mMin = isDriver ? meshBox.min.x : -meshBox.max.x;
+    if (mMax <= halfW * 0.38 || mMin <= 0.12) return;
 
     namedMeshes.push(obj);
     namedBounds.union(meshBox);
@@ -1157,11 +1182,13 @@ function extractDriverDoor(
     if (dz >= 0.52 && dz <= 1.85 && dy >= 0.25) {
       // Hinge at front A-pillar edge (just inside the front seam so it swings clear of the fender)
       const hingeZ = refBox.max.z - 0.04;
-      const hingeX = THREE.MathUtils.clamp(refBox.max.x - 0.05, refBox.min.x + 0.02, halfW);
+      const refMaxX = isDriver ? refBox.max.x : -refBox.min.x;
+      const refMinX = isDriver ? refBox.min.x : -refBox.max.x;
+      const hingeX = side * THREE.MathUtils.clamp(refMaxX - 0.05, refMinX + 0.02, halfW);
       const hingeY = (refBox.min.y + refBox.max.y) * 0.5;
 
       const pivot = new THREE.Group();
-      pivot.name = 'DriverDoorPivot';
+      pivot.name = pivotName;
       pivot.position.set(hingeX, hingeY, hingeZ);
       chassisSpace.add(pivot);
       chassisSpace.updateMatrixWorld(true);
@@ -1187,10 +1214,7 @@ function extractDriverDoor(
   }
 
   // --- Tier 2: Connected triangle islands on the driver (+X) side ---
-  const searchBox = new THREE.Box3(
-    new THREE.Vector3(halfW * 0.34, groundY + 0.08, eyeZ - 1.15),
-    new THREE.Vector3(carBox.max.x + 0.25, carBox.max.y + 0.05, eyeZ + 1.45)
-  );
+  const searchBox = sideBox(halfW * 0.34, groundY + 0.08, eyeZ - 1.15, sideMaxX + 0.25, carBox.max.y + 0.05, eyeZ + 1.45);
 
   interface DoorIsland {
     minX: number;
@@ -1262,7 +1286,7 @@ function extractDriverDoor(
       const px = pos.getX(i);
       const py = pos.getY(i);
       const pz = pos.getZ(i);
-      const x = e0 * px + e4 * py + e8 * pz + e12;
+      const x = side * (e0 * px + e4 * py + e8 * pz + e12);
       const y = e1 * px + e5 * py + e9 * pz + e13;
       const z = e2 * px + e6 * py + e10 * pz + e14;
       vx[i] = x;
@@ -1358,11 +1382,11 @@ function extractDriverDoor(
 
     if (assignedCount > 0) {
       const hingeZ = seed.maxZ - 0.04;
-      const hingeX = THREE.MathUtils.clamp(seed.maxX - 0.05, seed.minX + 0.02, halfW);
+      const hingeX = side * THREE.MathUtils.clamp(seed.maxX - 0.05, seed.minX + 0.02, halfW);
       const hingeY = (seed.minY + seed.maxY) * 0.5;
 
       const pivot = new THREE.Group();
-      pivot.name = 'DriverDoorPivot';
+      pivot.name = pivotName;
       pivot.position.set(hingeX, hingeY, hingeZ);
       chassisSpace.add(pivot);
       chassisSpace.updateMatrixWorld(true);
@@ -1415,8 +1439,8 @@ function extractDriverDoor(
 
       if (pivot.children.length > 0) {
         const boundsMeta: DoorBoundsMeta = {
-          minX: seed.minX,
-          maxX: seed.maxX,
+          minX: isDriver ? seed.minX : -seed.maxX,
+          maxX: isDriver ? seed.maxX : -seed.minX,
           minY: seed.minY,
           maxY: Math.min(carBox.max.y - 0.05, seed.maxY + 0.35),
           minZ: seed.minZ,
@@ -1434,21 +1458,18 @@ function extractDriverDoor(
 
   // --- Tier 3: Safety volume-box cut fallback (guarantees every future welded GLB still opens its door) ---
   const cutMinX = halfW * 0.66;
-  const cutMaxX = carBox.max.x + 0.25;
+  const cutMaxX = sideMaxX + 0.25;
   const cutMinY = groundY + 0.22;
   const cutMaxY = carBox.max.y - 0.12;
   const cutMinZ = eyeZ - 0.44;
   const cutMaxZ = eyeZ + 0.78;
-  const cutBox = new THREE.Box3(
-    new THREE.Vector3(cutMinX, cutMinY, cutMinZ),
-    new THREE.Vector3(cutMaxX, cutMaxY, cutMaxZ)
-  );
+  const cutBox = sideBox(cutMinX, cutMinY, cutMinZ, cutMaxX, cutMaxY, cutMaxZ);
 
   const hingeZ = cutMaxZ - 0.04;
-  const hingeX = halfW - 0.06;
+  const hingeX = side * (halfW - 0.06);
   const hingeY = (cutMinY + cutMaxY) * 0.5;
   const pivot = new THREE.Group();
-  pivot.name = 'DriverDoorPivot';
+  pivot.name = pivotName;
   pivot.position.set(hingeX, hingeY, hingeZ);
   chassisSpace.add(pivot);
   chassisSpace.updateMatrixWorld(true);
@@ -1479,7 +1500,7 @@ function extractDriverDoor(
     const vz = new Float32Array(vc);
     for (let i = 0; i < vc; i++) {
       pt.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(toChassis);
-      vx[i] = pt.x;
+      vx[i] = side * pt.x;
       vy[i] = pt.y;
       vz[i] = pt.z;
     }
@@ -1524,8 +1545,8 @@ function extractDriverDoor(
 
   if (pivot.children.length > 0) {
     pivot.userData.doorBounds = {
-      minX: cutMinX,
-      maxX: halfW,
+      minX: isDriver ? cutMinX : -halfW,
+      maxX: isDriver ? halfW : -cutMinX,
       minY: cutMinY,
       maxY: cutMaxY,
       minZ: cutMinZ,

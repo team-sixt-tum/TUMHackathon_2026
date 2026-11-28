@@ -330,6 +330,7 @@ export class VehicleManager {
       const exclude = new Set<THREE.Object3D>();
       if (v.visuals.shadowProxy) exclude.add(v.visuals.shadowProxy);
       if (v.visuals.driverDoorPivot) exclude.add(v.visuals.driverDoorPivot);
+      if (v.visuals.passengerDoorPivot) exclude.add(v.visuals.passengerDoorPivot);
       exclude.add(v.upgrades.object);
       const stickerGroup = v.visuals.root.userData.stickerGroup as THREE.Object3D | undefined;
       if (stickerGroup) exclude.add(stickerGroup);

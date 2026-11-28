@@ -48,6 +48,10 @@ const SIGN_SHOT = 3;
  * city is in view (the far plane ends long before) and the set needs no room inside one.
  */
 const SET_ORIGIN = new THREE.Vector3(0, 0, 5200);
+/** Where the car stands across the set (0 = on the hard shoulder, the road right next to it) */
+const PARK_X = 0;
+/** metres the car is raised on top of "lowest point at ground level" */
+const CAR_LIFT = 0.49;
 /** Heading of the parked car / the set (0 = looking down +Z) */
 const SET_YAW = 0;
 
@@ -141,10 +145,19 @@ export class IntroCutsceneScene {
     if (this.car) {
       const p = this.car.getPosition(new THREE.Vector3());
       this.carHome = { x: p.x, y: p.y, z: p.z, yaw: this.car.getYaw() };
-      this.car.teleportTo(SET_ORIGIN.x, p.y, SET_ORIGIN.z, SET_YAW);
+      this.car.teleportTo(SET_ORIGIN.x + PARK_X, p.y, SET_ORIGIN.z, SET_YAW);
       // the game is paused: nothing else carries the new pose over to the visuals
       this.car.updateVisuals(1);
       this.car.visuals.root.updateMatrixWorld(true);
+      // the city bay and this set do not share a ground height: put the tyres on the set's ground
+      const lowest = new THREE.Box3().setFromObject(this.car.visuals.root).min.y;
+      if (Number.isFinite(lowest)) {
+        // the lowest thing in the model sits below the tyres, so the tyres alone need this much
+        // more to stand on the ground (found by eye: without it the car looks sunk in)
+        this.car.teleportTo(SET_ORIGIN.x + PARK_X, p.y - lowest + CAR_LIFT, SET_ORIGIN.z, SET_YAW);
+        this.car.updateVisuals(1);
+        this.car.visuals.root.updateMatrixWorld(true);
+      }
     }
 
     this.trafficReady = this.buildTraffic(opts.vehicles).catch((err) => {
@@ -686,6 +699,7 @@ export class IntroCutsceneScene {
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
     }
+    this.centreInFreeArea();
     this.camera.updateProjectionMatrix();
     this.setShadowFocus(this.eye.x, this.eye.z);
   }
@@ -724,6 +738,30 @@ export class IntroCutsceneScene {
     }
     this.camera.fov = this.savedFov;
     this.camera.near = this.savedNear;
+    this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * The phone panel covers the right part of the screen (the bottom part on a phone held upright):
+   * slide the picture so what the camera looks at sits in the middle of the free area instead of
+   * the middle of the screen, where the panel would half hide it.
+   */
+  private centreInFreeArea(): void {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const cls = document.documentElement.classList;
+    let dx = 0;
+    let dy = 0;
+    if (cls.contains('mobile-portrait')) dy = Math.min(h * 0.3, 0.6 * h * 0.5);
+    else if (cls.contains('mobile-landscape')) dx = Math.min(330, w * 0.5) / 2;
+    else dx = (304 + 26 + 20) / 2;
+    if (dx === 0 && dy === 0) {
+      this.camera.clearViewOffset();
+      return;
+    }
+    // work in camera units (full width = aspect, full height = 1) so a canvas that is not the
+    // whole window cannot distort the picture
+    this.camera.setViewOffset(this.camera.aspect, 1, (dx / w) * this.camera.aspect, dy / h, this.camera.aspect, 1);
   }
 }

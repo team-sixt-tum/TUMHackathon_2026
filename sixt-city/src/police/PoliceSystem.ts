@@ -645,6 +645,7 @@ export class PoliceSystem {
       if (v.shadowProxy) exclude.add(v.shadowProxy);
       if (v.steeringWheelNode) exclude.add(v.steeringWheelNode);
       if (v.driverDoorPivot) exclude.add(v.driverDoorPivot);
+      if (v.passengerDoorPivot) exclude.add(v.passengerDoorPivot);
       job.baking = ParkedCarBatch.start(v.root, exclude, 'patrol');
     }
     const res = job.baking!.step(PATROL_BAKE_BUDGET_MS);
