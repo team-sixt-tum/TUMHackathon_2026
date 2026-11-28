@@ -18,6 +18,7 @@ const INITIAL_HUD: HudSnapshot = {
   toast: null,
   fade: false,
   audioMuted: false,
+  radioOn: false,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,

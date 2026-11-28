@@ -1,7 +1,18 @@
+import {
+  RADIO_CUTOFF_CHASE,
+  RADIO_CUTOFF_ON_FOOT,
+  RADIO_ON_BY_DEFAULT,
+  RADIO_TRACKS,
+  RADIO_VOLUME_IN_CAR,
+  RADIO_VOLUME_ON_FOOT,
+  RadioTrack,
+} from '../config/radioConfig';
+
 /**
  * Procedural vehicle audio (Web Audio API, no sample files):
  * combustion engine (detuned oscillators -> waveshaper -> lowpass with idle "lope"),
  * electric motor whine, tyre squeal, wind/road noise and collision thuds.
+ * Plus an in-car radio: a looping music file (see config/radioConfig.ts) on the same master bus.
  * The AudioContext is created lazily on the first user gesture (browser autoplay policy).
  */
 export interface VehicleAudioState {
@@ -40,11 +51,19 @@ export class GameAudio {
   private noiseBuffer!: AudioBuffer;
   private muted = false;
   private suspended = false;
+  // --- in-car radio (media file through the same master bus, so M mutes it too)
+  private radioEl: HTMLAudioElement | null = null;
+  private radioGain!: GainNode;
+  private radioFilter!: BiquadFilterNode;
+  private radioOn = RADIO_ON_BY_DEFAULT;
+  private radioAvailable = RADIO_TRACKS.length > 0;
+  private radioTrackIndex = 0;
 
   /** Must be called from a user gesture (click / key press). Safe to call repeatedly. */
   public start(): void {
     if (this.ctx) {
       if (!this.suspended) void this.ctx.resume();
+      this.syncRadioPlayback();
       return;
     }
     const AC =
@@ -149,6 +168,63 @@ export class GameAudio {
     noise().connect(this.windFilter);
     this.windFilter.connect(this.windGain);
     this.windGain.connect(this.master);
+
+    this.setupRadio(ctx);
+  }
+
+  private setupRadio(ctx: AudioContext): void {
+    this.radioGain = ctx.createGain();
+    this.radioGain.gain.value = 0;
+    this.radioFilter = ctx.createBiquadFilter();
+    this.radioFilter.type = 'lowpass';
+    this.radioFilter.frequency.value = RADIO_CUTOFF_ON_FOOT;
+    this.radioFilter.connect(this.radioGain);
+    this.radioGain.connect(this.master);
+
+    const track = this.currentTrack();
+    if (!track) return;
+    const el = new Audio(track.url);
+    el.loop = true;
+    el.preload = 'auto';
+    // Missing file (gitignored, not copied locally): stay silent, keep the game running
+    el.addEventListener('error', () => {
+      this.radioAvailable = false;
+      console.info(`[radio] ${track.url} not found, playing without music`);
+    });
+    ctx.createMediaElementSource(el).connect(this.radioFilter);
+    this.radioEl = el;
+    this.syncRadioPlayback();
+  }
+
+  private syncRadioPlayback(): void {
+    const el = this.radioEl;
+    if (!el || !this.radioAvailable) return;
+    if (this.radioOn && !this.suspended) {
+      el.play().catch(() => {
+        /* autoplay blocked or file missing: ignore, retried on next start() */
+      });
+    } else {
+      el.pause();
+    }
+  }
+
+  private currentTrack(): RadioTrack | null {
+    return RADIO_TRACKS[this.radioTrackIndex] ?? null;
+  }
+
+  public isRadioOn(): boolean {
+    return this.radioOn && this.radioAvailable;
+  }
+
+  /** Toggle the radio; returns the now-playing track, or null when off / unavailable */
+  public toggleRadio(): RadioTrack | null {
+    this.radioOn = !this.radioOn;
+    this.syncRadioPlayback();
+    return this.isRadioOn() ? this.currentTrack() : null;
+  }
+
+  public hasRadio(): boolean {
+    return this.radioAvailable;
   }
 
   public isMuted(): boolean {
@@ -166,6 +242,7 @@ export class GameAudio {
     if (!this.ctx) return;
     if (suspended) void this.ctx.suspend();
     else void this.ctx.resume();
+    this.syncRadioPlayback();
   }
 
   public update(s: VehicleAudioState): void {
@@ -206,6 +283,12 @@ export class GameAudio {
     this.tyreFilter.frequency.setTargetAtTime(1200 + Math.min(900, s.speed * 18), t, 0.1);
     this.windGain.gain.setTargetAtTime(on * Math.min(0.3, Math.pow(s.speed / 60, 1.6) * 0.3), t, 0.1);
     this.windFilter.frequency.setTargetAtTime(350 + s.speed * 22, t, 0.1);
+
+    // radio: full in the cockpit, slightly dulled in chase view, quiet and muffled on foot
+    const radioVol = s.active ? RADIO_VOLUME_IN_CAR : RADIO_VOLUME_ON_FOOT;
+    const cutoff = !s.active ? RADIO_CUTOFF_ON_FOOT : s.inside ? 20000 : RADIO_CUTOFF_CHASE;
+    this.radioGain.gain.setTargetAtTime(this.isRadioOn() ? radioVol : 0, t, 0.25);
+    this.radioFilter.frequency.setTargetAtTime(cutoff, t, 0.25);
   }
 
   /** Short low-passed noise burst for collisions and car doors */
@@ -229,6 +312,11 @@ export class GameAudio {
   }
 
   public dispose(): void {
+    if (this.radioEl) {
+      this.radioEl.pause();
+      this.radioEl.removeAttribute('src');
+      this.radioEl = null;
+    }
     if (this.ctx) void this.ctx.close();
     this.ctx = null;
   }

@@ -209,6 +209,15 @@ export class GameEngine {
       this.audio.setMuted(!this.audio.isMuted());
       this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
     }
+    if (this.input.consumePress('KeyN')) {
+      if (!this.audio.hasRadio()) {
+        this.showToast('Radio', 'No music file (public/audio/radio.mp3)', 2);
+      } else {
+        const track = this.audio.toggleRadio();
+        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (N)', 2.2);
+      }
+      this.publishHudSnapshot(true);
+    }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
       this.publishHudSnapshot(true);
@@ -458,6 +467,7 @@ export class GameEngine {
           : null,
       fade: this.fade,
       audioMuted: this.audio.isMuted(),
+      radioOn: this.audio.isRadioOn(),
     };
   }
 

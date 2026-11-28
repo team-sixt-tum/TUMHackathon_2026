@@ -50,6 +50,8 @@ npm run preview
 ### Global / Debug
 | Key | Action |
 | --- | --- |
+| `M` | Mute / unmute all sound |
+| `N` | In-car radio on / off |
 | `F3` | Toggle FPS counter & debug telemetry |
 | `Esc` | Release pointer lock / close booking overlay |
 
@@ -96,6 +98,16 @@ src/
     ├── BookingModal.tsx          # Mock reservation flow with extras & confirmation code
     └── LoadingScreen.tsx         # Splash / launch screen
 ```
+
+---
+
+## In-Car Radio (Music)
+
+Music files are licensed and therefore **not in the repo** (`public/audio/` is gitignored).
+To hear the radio locally, put an MP3 at `public/audio/radio.mp3`; title, artist,
+path and volumes are set in `src/config/radioConfig.ts`. Without the file the game runs
+silently as before. The radio plays loud in the car, quiet and muffled on foot,
+pauses with the booking overlay and is muted by `M`.
 
 ---
 

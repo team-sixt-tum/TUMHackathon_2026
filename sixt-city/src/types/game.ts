@@ -137,6 +137,8 @@ export interface HudSnapshot {
   /** Black screen fade during roadside rescue */
   fade: boolean;
   audioMuted: boolean;
+  /** In-car radio playing (false when off or the music file is missing) */
+  radioOn: boolean;
   playerX: number;
   playerZ: number;
   playerYaw: number;

@@ -163,6 +163,7 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>R</kbd> Reset Car</span>
                 <span><kbd>B</kbd> Book This Car</span>
                 <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
+                <span><kbd>N</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
               </div>
             ) : (
               <div className="controls-grid">
@@ -172,6 +173,7 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>Mouse</kbd> Look Around</span>
                 <span><kbd>E</kbd> Enter Nearby Car</span>
                 <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
+                <span><kbd>N</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
               </div>
             )}
           </div>
