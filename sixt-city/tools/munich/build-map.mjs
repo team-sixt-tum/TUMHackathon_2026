@@ -1,5 +1,6 @@
 // Converts raw Overpass JSON (tools/<city>/raw/*.json) into a compact game map (public/data/<city>.json).
 // usage: node tools/munich/build-map.mjs [munich|berlin|paris]
+// usage: node tools/munich/build-map.mjs [munich|berlin|barcelona]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -24,6 +25,13 @@ const CITIES = {
     dir: 'paris', raw: 'paris.json',
     bbox: { s: 48.8643, w: 2.2852, n: 48.8802, e: 2.3158 },
     lat0: 48.873792, lon0: 2.295028,
+  // Arc de Triomf / Passeig de Lluís Companys / Ciutadella / Eixample (origin = the arch's centre)
+  barcelona: {
+    dir: 'barcelona', raw: 'barcelona.json',
+    bbox: { s: 41.3835, w: 2.1695, n: 41.398, e: 2.1925 },
+    lat0: 41.391047, lon0: 2.180648,
+    // the Eixample is mapped in many building:parts: keep them (and footways) only around the playable box
+    detailBox: { minX: -620, maxX: 760, minZ: -580, maxZ: 500 },
   },
 };
 const cfg = CITIES[CITY];
@@ -55,8 +63,9 @@ const gkey = (g) => g.lat.toFixed(7) + ',' + g.lon.toFixed(7);
  * it both halves stay and split off the boulevard's end node. Nodes other ways share with the
  * removed carriageways are moved onto the new centre line, so the street network stays connected.
  */
-function mergeDualCarriageway(elements, name, xSplit) {
-  const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes');
+function mergeDualCarriageway(elements, name, xSplit, box) {
+  const inBox = (w) => !box || w.geometry.every((g) => { const x = (g.lon - LON0) * MX, z = -(g.lat - LAT0) * MZ; return x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ; });
+  const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes' && inBox(e));
   if (!ways.length) return;
   const toXZ = (g) => [(g.lon - LON0) * MX, -(g.lat - LAT0) * MZ];
   const dirOf = (w) => toXZ(w.geometry[w.geometry.length - 1])[0] - toXZ(w.geometry[0])[0];
@@ -280,6 +289,8 @@ const parisRoofs = (b) => {
   b.rc = PARIS_ZINC[Math.floor(hash(b.i + 31) * PARIS_ZINC.length)];
   return b;
 };
+// Barcelona: Passeig de Sant Joan between Plaça de Tetuan and the Arc de Triomf
+if (CITY === 'barcelona') mergeDualCarriageway(raw.elements, 'Passeig de Sant Joan', -95, { minX: -345, maxX: -60, minZ: -350, maxZ: -50 });
 
 const out = {
   meta: {
@@ -407,6 +418,15 @@ const OVERRIDE = [
   [/^Brandenburger Tor$/, '#dccdaa', null], [/Reichstag/, '#cfc4ad', '#6d7476'], [/Hotel Adlon/, '#e6dcc6', '#5f6466'],
   [/Haus Liebermann|Haus Sommer/, '#e8dfcc', '#62686a'], [/Akademie der Künste/, '#d6d2c8', null],
 ];
+if (cfg.detailBox) {
+  const P = cfg.detailBox;
+  const inside = (r) => { for (let i = 0; i < r.p.length; i += 2) if (r.p[i] >= P.minX && r.p[i] <= P.maxX && r.p[i + 1] >= P.minZ && r.p[i + 1] <= P.maxZ) return true; return false; };
+  out.roads = out.roads.filter((r) => r.c !== 4 || inside(r));
+  for (let i = partsRaw.length - 1; i >= 0; i--) {
+    const [x, z] = centroid(partsRaw[i].o);
+    if (x < P.minX || x > P.maxX || z < P.minZ || z > P.maxZ) partsRaw.splice(i, 1);
+  }
+}
 const partInfo = partsRaw.map((p) => ({ p, c: centroid(p.o), a: Math.abs(area(p.o)) }));
 let replaced = 0;
 const towers = [];

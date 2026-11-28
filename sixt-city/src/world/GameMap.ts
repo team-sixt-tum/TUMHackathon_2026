@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -40,6 +40,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Avenue des Champs-Élysées',
     finishGate: 'Arc de Triomphe',
     outroRoute: 'CHAMPS-ÉLYSÉES → ARC DE TRIOMPHE · PARIS',
+  },
+  barcelona: {
+    name: 'Barcelona',
+    city: 'Barcelona',
+    subtitle: 'BARCELONA EIXAMPLE • OPEN WORLD',
+    runStreet: 'Passeig de Sant Joan',
+    finishGate: 'Arc de Triomf',
+    outroRoute: 'PASSEIG DE SANT JOAN → ARC DE TRIOMF · BARCELONA',
   },
 };
 
