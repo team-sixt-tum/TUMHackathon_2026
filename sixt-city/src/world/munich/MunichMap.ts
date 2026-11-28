@@ -22,7 +22,7 @@ import { buildChunkedInstances } from './chunkedInstances';
 import { normalizeMunichRoads } from './roadCleanup';
 import { buildMunichLandmarks, REPLACED_BUILDING_IDS } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
-import { buildStreetFurniture, findJunctions, Junction } from './streetDetails';
+import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
 
 /** Architectural realism fixes for prominent Munich OSM buildings (missing heights, wrong roof colors/shapes) */
@@ -342,6 +342,8 @@ export class MunichMap implements GameMap {
 
     // Junction graph (used for spacing street lamps cleanly away from intersections)
     this.junctions = findJunctions(map.roads);
+    // the fleet parks in the kerb lanes around the SIXT station: no lane arrows there
+    this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }));
 
     // drivable road lookup grid (street names, rescue spots)
     map.roads.forEach((r, idx) => {

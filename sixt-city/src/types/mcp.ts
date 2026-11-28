@@ -128,6 +128,8 @@ export interface McpFleetState {
   liveError: string | null;
   cityQuery: string;
   station: McpStation | null;
+  /** drop-off station when it differs from the pickup station */
+  returnStation: McpStation | null;
   stations: McpStation[];
   pickupDate: string;
   returnDate: string;

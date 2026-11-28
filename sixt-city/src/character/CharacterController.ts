@@ -20,6 +20,8 @@ import {
  */
 export class CharacterController {
   public readonly root = new THREE.Group();
+  /** Settles once the GLB character has loaded (or fallen back to the procedural one) */
+  public readonly modelReady: Promise<void>;
 
   private readonly physics: PhysicsWorld;
   private readonly body: RAPIER.RigidBody;
@@ -68,7 +70,7 @@ export class CharacterController {
     this.buildProceduralCharacterMesh();
     this.root.add(this.proceduralGroup);
     scene.add(this.root);
-    void this.loadGavinCharacter();
+    this.modelReady = this.loadGavinCharacter();
 
     const sp = SIXT_LAYOUT.playerSpawn;
     const rbDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(sp.x, sp.y, sp.z);
@@ -80,6 +82,14 @@ export class CharacterController {
           COLLISION_GROUP_PLAYER,
           COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE | COLLISION_GROUP_PROP
         )
+      )
+      // Exclude vehicles from contact solver forces so the kinematic character body
+      // can never push, tip, or launch cars even on overlap/exit while still colliding with them.
+      .setSolverGroups(
+        makeCollisionGroups(
+          COLLISION_GROUP_PLAYER,
+          COLLISION_GROUP_WORLD | COLLISION_GROUP_PROP
+        )
       );
     this.collider = physics.world.createCollider(colDesc, this.body);
 
@@ -88,9 +98,11 @@ export class CharacterController {
     this.controller.setSlideEnabled(true);
     this.controller.setMaxSlopeClimbAngle((52 * Math.PI) / 180);
     this.controller.setMinSlopeSlideAngle((35 * Math.PI) / 180);
-    this.controller.enableAutostep(0.32, 0.24, true);
+    this.controller.enableAutostep(0.32, 0.24, false);
     this.controller.enableSnapToGround(0.28);
-    this.controller.setApplyImpulsesToDynamicBodies(true);
+    // Do not let Rapier apply character impulses to all dynamic bodies (which includes cars).
+    // Lightweight dynamic props (traffic cones) are nudged selectively below.
+    this.controller.setApplyImpulsesToDynamicBodies(false);
     this.controller.setCharacterMass(75);
 
     this.prevPos.set(sp.x, sp.y, sp.z);
@@ -394,6 +406,11 @@ export class CharacterController {
     this.setActive(true, new THREE.Vector3(x, this.feetOffset + 0.21, z));
   }
 
+  /** Loaded GLB character (null while it is still downloading) */
+  public getModelGroup(): THREE.Group | null {
+    return this.modelGroup;
+  }
+
   public isActive(): boolean {
     return this.active;
   }
@@ -454,6 +471,33 @@ export class CharacterController {
       undefined,
       this.moveFilterGroups
     );
+
+    // Allow the character to nudge lightweight props (e.g. traffic cones), never vehicles.
+    const numCollisions = this.controller.numComputedCollisions();
+    for (let i = 0; i < numCollisions; i++) {
+      const col = this.controller.computedCollision(i);
+      const hitCollider = col?.collider;
+      if (!col || !hitCollider) continue;
+      const membership = (hitCollider.collisionGroups() >>> 16) & 0xffff;
+      if ((membership & COLLISION_GROUP_PROP) === 0 || (membership & COLLISION_GROUP_VEHICLE) !== 0) {
+        continue;
+      }
+      const hitBody = hitCollider.parent();
+      if (!hitBody || !hitBody.isDynamic()) continue;
+
+      const rem = col.translationDeltaRemaining;
+      const n = col.normal1;
+      const pushSpeed = -(rem.x * n.x + rem.y * n.y + rem.z * n.z) / Math.max(dt, 0.001);
+      if (pushSpeed > 0.05) {
+        const mass = hitBody.mass();
+        const impulseMag = Math.min(18, mass * pushSpeed * 0.65);
+        hitBody.applyImpulseAtPoint(
+          { x: -n.x * impulseMag, y: -n.y * impulseMag, z: -n.z * impulseMag },
+          col.witness1,
+          true
+        );
+      }
+    }
 
     const moved = this.controller.computedMovement();
     const cur = this.body.translation();

@@ -476,6 +476,83 @@ interface CreateBookingResponse {
   missing_driver_fields?: string[];
 }
 
+/**
+ * Free-text station search ("Erding", "Freising", "Berlin airport") through the SIXT MCP.
+ * Returns SIXT branches only, best match first; a multi-word query that finds nothing is
+ * retried with its first word ("Dachau Altstadt" -> "Dachau").
+ */
+export async function searchMcpStations(query: string): Promise<McpStation[]> {
+  const attempt = async (q: string): Promise<McpStation[]> => {
+    const res = await callMcpTool<SuggestLocationsResponse>('SuggestLocations', {
+      query: q,
+      vehicle_type: 1,
+      language: 'en',
+    });
+    const out: McpStation[] = [];
+    for (const s of res.suggestions ?? []) {
+      const loc = s.location;
+      if (!loc?.location_id || !loc.is_sixt_branch) continue;
+      if (/\btest\b/i.test(loc.title)) continue;
+      out.push({ locationId: loc.location_id, title: loc.title, type: loc.type || 'branch' });
+    }
+    return out;
+  };
+  const clean = query.trim();
+  if (!clean) return [];
+  const found = await attempt(clean);
+  if (found.length > 0) return found;
+  const firstWord = clean.split(/[\s,]+/)[0];
+  return firstWord && firstWord !== clean ? attempt(firstWord) : [];
+}
+
+export type McpTripProblem = 'pickup_closed' | 'return_closed' | 'unavailable';
+
+/**
+ * Dry run of the offer search for one pickup/drop-off/date combination, so a trip that
+ * SIXT would reject (branch closed at that time, no cars, one-way not possible) is caught
+ * before the player commits to it. Resolves to null when offers exist or the check itself
+ * could not run (network down): only a definite "no" from SIXT counts as a problem.
+ */
+export async function checkMcpTrip(opts: {
+  pickupId: string;
+  returnId: string;
+  pickupDate: string;
+  returnDate: string;
+}): Promise<McpTripProblem | null> {
+  try {
+    const [pickupSel, returnSel] = await Promise.all([
+      callMcpTool<SelectLocationResponse>('SelectLocation', {
+        location_id: opts.pickupId,
+        location_purpose: 1,
+        vehicle_type: 1,
+        language: 'en',
+      }),
+      callMcpTool<SelectLocationResponse>('SelectLocation', {
+        location_id: opts.returnId,
+        location_purpose: 2,
+        vehicle_type: 1,
+        language: 'en',
+      }),
+    ]);
+    const page = await callMcpTool<GetOffersResponse>('GetOffers', {
+      pickup_location_selection_id: pickupSel.location_selection_id,
+      return_location_selection_id: returnSel.location_selection_id,
+      pickup_date: opts.pickupDate,
+      return_date: opts.returnDate,
+      pickup_time: '10:00',
+      return_time: '10:00',
+      language: 'en',
+    });
+    return (page.offers?.length ?? 0) > 0 ? null : 'unavailable';
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/PICKUP\w*CLOSED/i.test(msg)) return 'pickup_closed';
+    if (/RETURN\w*CLOSED/i.test(msg)) return 'return_closed';
+    if (/ERROR_|InvalidArgument|not serviceable/i.test(msg)) return 'unavailable';
+    return null;
+  }
+}
+
 type StateListener = (state: McpFleetState) => void;
 
 class SixtMcpFleetStore {
@@ -493,6 +570,7 @@ class SixtMcpFleetStore {
       liveError: null,
       cityQuery: DEFAULT_CITY,
       station: null,
+      returnStation: null,
       stations: [],
       pickupDate: defaults.pickupDate,
       returnDate: defaults.returnDate,
@@ -536,6 +614,10 @@ class SixtMcpFleetStore {
     pickupDate?: string;
     returnDate?: string;
     locationId?: string;
+    /** pickup station found outside the default Munich list (e.g. via searchMcpStations) */
+    station?: McpStation;
+    /** drop-off station when it differs from the pickup; null/undefined = same place */
+    returnStation?: McpStation | null;
   }): Promise<void> {
     const token = ++this.activeLoadToken;
     const defaults = getDefaultBookingDates();
@@ -600,6 +682,11 @@ class SixtMcpFleetStore {
 
       const stations = Array.from(stationMap.values());
       const requestedId = options?.locationId ?? this.state.station?.locationId ?? PREFERRED_MUNICH_BRANCH_ID;
+      if (options?.station && !stationMap.has(options.station.locationId)) {
+        stations.push(options.station);
+      }
+      const returnStation =
+        options && 'returnStation' in options ? options.returnStation ?? null : this.state.returnStation;
       const chosenStation =
         stations.find((s) => s.locationId === requestedId) ||
         stations.find((s) => s.locationId === PREFERRED_MUNICH_BRANCH_ID) ||
@@ -622,7 +709,7 @@ class SixtMcpFleetStore {
           language: 'en',
         }),
         callMcpTool<SelectLocationResponse>('SelectLocation', {
-          location_id: chosenStation.locationId,
+          location_id: returnStation?.locationId ?? chosenStation.locationId,
           location_purpose: 2,
           vehicle_type: 1,
           language: 'en',
@@ -643,6 +730,7 @@ class SixtMcpFleetStore {
       this.emit({
         station: enrichedStation,
         stations: updatedStations,
+        returnStation: returnStation ? { ...returnStation, title: returnSel.title || returnStation.title } : null,
       });
 
       // 3. Fetch Page 1 of GetOffers for Munich (omit page on initial call)
@@ -666,7 +754,7 @@ class SixtMcpFleetStore {
       const offerMeta = {
         offerMatrixId,
         pickupLocation: page1.pickup_location || enrichedStation.title,
-        returnLocation: page1.return_location || enrichedStation.title,
+        returnLocation: page1.return_location || returnStation?.title || enrichedStation.title,
         pickupDateTime: page1.pickup_date_time || `${pickupDate} 10:00`,
         returnDateTime: page1.return_date_time || `${returnDate} 10:00`,
         rentalDays,

@@ -6,6 +6,7 @@ import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
 import { BookingModal } from './ui/BookingModal';
 import { Hud } from './ui/Hud';
+import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { RadioWheel } from './ui/RadioWheel';
 import { getMapIdFromUrl } from './world/GameMap';
@@ -58,6 +59,7 @@ export const App: React.FC = () => {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [mcpFleet, setMcpFleet] = useState<McpFleetState>(() => sixtMcpStore.getState());
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
+  const [introActive, setIntroActive] = useState(false);
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
 
   // Load live Sixt Munich MCP offers in background right on startup
@@ -126,7 +128,23 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hasEnteredWorld, bookingVehicle, hud.mode, hud.activeVehicle, hud.nearbyVehicle]);
 
-  const handleStartWorld = useCallback(() => {
+  // PLAY opens the phone-call cutscene; the world only unpauses once the call is over
+  const handlePlay = useCallback(() => {
+    setIntroActive(true);
+  }, []);
+
+  const handleIntroComplete = useCallback((trip: IntroTrip | null) => {
+    if (trip) {
+      void sixtMcpStore.loadMunichOffers({
+        pickupDate: trip.pickupDate,
+        returnDate: trip.returnDate,
+        locationId: trip.locationId,
+        station: trip.station,
+        returnStation: trip.returnStation,
+      });
+    }
+    engineRef.current?.stopIntroCutscene();
+    setIntroActive(false);
     setHasEnteredWorld(true);
     engineRef.current?.setPausedForMenu(false);
     engineRef.current?.startAudio();
@@ -174,13 +192,17 @@ export const App: React.FC = () => {
         onClick={handleCanvasClick}
       />
 
-      {!hasEnteredWorld && (
+      {introActive && (
+        <IntroCutscene engine={engineRef.current} mcpFleet={mcpFleet} onComplete={handleIntroComplete} />
+      )}
+
+      {!hasEnteredWorld && !introActive && (
         <LoadingScreen
           ready={hud.ready}
           mapId={MAP_ID}
           progress={hud.loadProgress}
           stage={hud.loadStage}
-          onStart={handleStartWorld}
+          onStart={handlePlay}
         />
       )}
 

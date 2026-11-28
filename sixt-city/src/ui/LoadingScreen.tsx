@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Map as MapIcon, Play } from 'lucide-react';
+import { useLoadingMusic } from '../audio/useLoadingMusic';
 import { MAP_IDS, MAP_LABELS, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
@@ -35,6 +36,8 @@ const SLIDE_DURATION_MS = 5000;
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, progress, stage, onStart }) => {
   const [activeSlide, setActiveSlide] = useState(0);
   const [exiting, setExiting] = useState(false);
+  // loading theme: only on this screen, fades out on PLAY
+  useLoadingMusic(exiting);
 
   useEffect(() => {
     const timer = window.setInterval(() => {

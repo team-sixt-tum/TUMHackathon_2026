@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { IntroCutsceneScene } from '../intro/IntroCutsceneScene';
 import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
@@ -65,6 +66,7 @@ export class GameEngine {
   private loadStage = 'Starting engine';
   /** Debug/tests: fixed camera [px, py, pz, tx, ty, tz] overriding the game camera */
   private debugView: number[] | null = null;
+  private introCutscene: IntroCutsceneScene | null = null;
 
   private mode: ControlMode = 'character';
   private radioWheelOpen = false;
@@ -178,6 +180,14 @@ export class GameEngine {
     }
     this.vehicleManager.updateVisuals(1);
 
+    // Stage the opening cutscene while the loading screen still covers the canvas: the seated
+    // character, the phone and their shaders are all in place before PLAY can be pressed.
+    this.setLoadProgress(1, 'Setting the scene');
+    await Promise.race([this.character.modelReady, new Promise((r) => setTimeout(r, 20000))]);
+    if (this.disposed) return;
+    this.stageIntroCutscene();
+    this.rendererManager.render(this.elapsedTime);
+
     this.ready = true;
     this.lastFrameTime = performance.now();
     this.fpsWindowStart = this.lastFrameTime;
@@ -186,6 +196,7 @@ export class GameEngine {
     // Expose a clean read-only debug handle on window for testing & diagnostics
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
+      introTalk: (talking: boolean) => this.setIntroPlayerTalking(talking),
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
@@ -320,6 +331,8 @@ export class GameEngine {
       }
       this.input.endFrame();
     }
+
+    if (this.introCutscene) this.introCutscene.update(frameDt);
 
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
     this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
@@ -512,6 +525,41 @@ export class GameEngine {
     this.input?.setUiBlocked(paused);
     this.audio.setSuspended(paused);
     this.publishHudSnapshot(true);
+  }
+
+  /** Opening cutscene: the engine stays paused while a scripted camera films the seated player */
+  private stageIntroCutscene(): void {
+    if (this.introCutscene) return;
+    this.introCutscene = new IntroCutsceneScene({
+      camera: this.rendererManager.camera,
+      vehicles: this.vehicleManager.vehicles,
+      near: this.character.getPosition(new THREE.Vector3()),
+      glowLight: this.cabinLight,
+      getCharacterModel: () => this.character.getModelGroup(),
+      setShadowFocus: (x, z) => {
+        if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
+      },
+    });
+    this.introCutscene.update(0);
+  }
+
+  /** Roll the opening cutscene from its first shot (it is already staged during loading) */
+  public startIntroCutscene(): void {
+    if (!this.introCutscene) this.stageIntroCutscene();
+    this.introCutscene?.restart();
+  }
+
+  public setIntroVoiceLevel(level: number): void {
+    this.introCutscene?.setVoiceLevel(level);
+  }
+
+  public setIntroPlayerTalking(talking: boolean): void {
+    this.introCutscene?.setPlayerTalking(talking);
+  }
+
+  public stopIntroCutscene(): void {
+    this.introCutscene?.dispose();
+    this.introCutscene = null;
   }
 
   /** Call from a user gesture: browsers only allow audio after interaction */
@@ -778,6 +826,8 @@ export class GameEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.introCutscene?.dispose();
+    this.introCutscene = null;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
