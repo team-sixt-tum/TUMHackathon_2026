@@ -6,6 +6,10 @@ import { VehicleConfig } from '../types/game';
  * `steeringWheelMeshName` / `steeringWheelZone` coordinates so every car's
  * original steering wheel rotates smoothly in-plane via PCA column alignment.
  * Spawn positions and headings are supplied by the active map (only Y ride height is read here).
+ *
+ * `displayName` is the exact SIXT MCP offer title (GetOffers `title`) of the car. It is both
+ * the in-game name and the one key matchOfferForVehicle (mcp/sixtMcpService.ts) looks up:
+ * renaming a car changes which SIXT offer it gets, so copy the title from a live GetOffers.
  */
 export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
@@ -13,7 +17,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
   {
     id: 'bmw-m8-convertible',
-    displayName: 'BMW M8 Competition Convertible',
+    displayName: 'BMW 8 Series Convertible',
     brand: 'BMW',
     category: 'Sports',
     dailyPrice: 219,
@@ -45,7 +49,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m4-competition',
-    displayName: 'BMW M4 Competition (2025)',
+    displayName: 'BMW M4 Coupé',
     brand: 'BMW',
     category: 'Coupe',
     dailyPrice: 159,
@@ -77,7 +81,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-x7-m60i',
-    displayName: 'BMW X7 M60i xDrive',
+    displayName: 'BMW X7 M60',
     brand: 'BMW',
     category: 'Luxury SUV',
     dailyPrice: 229,
@@ -109,7 +113,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m850i-gran-coupe',
-    displayName: 'BMW M850i xDrive Gran Coupé',
+    displayName: 'BMW 8 Series Gran Coupé',
     brand: 'BMW',
     category: 'Coupe',
     dailyPrice: 179,
@@ -141,7 +145,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m2-g87-coupe',
-    displayName: 'BMW M2 Coupé (G87)',
+    displayName: 'BMW M240 Coupé',
     brand: 'BMW',
     category: 'Coupe',
     dailyPrice: 139,
@@ -173,8 +177,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'abarth-500',
-    displayName: 'Abarth 500 Competizione',
-    brand: 'Abarth',
+    displayName: 'Fiat 500',
+    brand: 'Fiat',
     category: 'Compact',
     dailyPrice: 79,
     tagline: 'Feisty Italian pocket rocket with razor-tight agility for South Beach streets.',
@@ -209,7 +213,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
   {
     id: 'audi-rs6-avant',
-    displayName: 'Audi RS 6 Avant Performance',
+    displayName: 'Audi A6 Avant',
     brand: 'Audi',
     category: 'Wagon',
     dailyPrice: 199,
@@ -273,7 +277,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m5-g90-2025',
-    displayName: 'BMW M5 Sedan (2025)',
+    displayName: 'BMW M5',
     brand: 'BMW',
     category: 'Sedan',
     dailyPrice: 209,
@@ -305,7 +309,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-golf-r-2025',
-    displayName: 'VW Golf R (2025)',
+    displayName: 'VW Golf',
     brand: 'Volkswagen',
     category: 'Compact',
     dailyPrice: 99,
@@ -341,7 +345,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
   {
     id: 'bmw-x5-2024',
-    displayName: 'BMW X5 xDrive40i (2024)',
+    displayName: 'BMW X5 xDrive',
     brand: 'BMW',
     category: 'SUV',
     dailyPrice: 149,
@@ -373,7 +377,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-tiguan-2024',
-    displayName: 'VW Tiguan R-Line (2024)',
+    displayName: 'VW Tiguan',
     brand: 'Volkswagen',
     category: 'SUV',
     dailyPrice: 95,
@@ -405,7 +409,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m340i-g20',
-    displayName: 'BMW M340i xDrive Sedan',
+    displayName: 'BMW M340',
     brand: 'BMW',
     category: 'Sedan',
     dailyPrice: 129,
@@ -437,7 +441,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-touran',
-    displayName: 'VW Touran Comfortline',
+    displayName: 'VW Touran',
     brand: 'Volkswagen',
     category: 'Van',
     dailyPrice: 89,
@@ -469,7 +473,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-t-cross',
-    displayName: 'VW T-Cross Style',
+    displayName: 'VW T-Cross',
     brand: 'Volkswagen',
     category: 'Compact',
     dailyPrice: 69,
