@@ -23,7 +23,7 @@ import {
   triangulate,
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
-import { buildChunkedInstances } from './chunkedInstances';
+import { buildChunkedInstances, withStickerLabel } from './chunkedInstances';
 import { buildEdgeBuildings, EdgeApron, EdgePlaza } from './edgeBuildings';
 import { buildEdgePlazaProps } from './edgePlazas';
 import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
@@ -1166,13 +1166,13 @@ export class MunichMap implements GameMap {
       });
 
       this.group.add(
-        buildChunkedInstances(
+        withStickerLabel(buildChunkedInstances(
           [
             { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
             { geometry: crownG, material: frondMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
           ],
           palmInstances
-        )
+        ), 'Palme')
       );
     }
 
@@ -1210,13 +1210,13 @@ export class MunichMap implements GameMap {
       });
 
       this.group.add(
-        buildChunkedInstances(
+        withStickerLabel(buildChunkedInstances(
           [
             { geometry: treeTrunkG, material: treeTrunkMat, castShadow: true, receiveShadow: false, useInstanceColor: false },
             { geometry: treeCrownG, material: treeCrownMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
           ],
           treeInstances
-        )
+        ), 'Baum')
       );
     }
   }

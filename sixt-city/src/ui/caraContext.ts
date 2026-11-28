@@ -250,7 +250,7 @@ export function pitchRules(month: number): PitchRule[] {
     {
       id: 'gps',
       score: (c) => (c.offRoadSeconds >= 10 ? 100 : 65),
-      ask: (c) => (c.offRoadSeconds >= 10 ? 'You keep leaving the road, homie. Want GPS to find it again?' : 'First time in Munich? Want me to keep you from getting lost?'),
+      ask: (c) => (c.offRoadSeconds >= 10 ? 'You keep leaving the road, homie. Want GPS to find it again?' : 'First time in Blau Vice City? Want me to keep you from getting lost?'),
     },
     {
       id: 'pet',

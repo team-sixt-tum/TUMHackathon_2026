@@ -50,6 +50,8 @@ const ANALYSE_INTERVAL = 1 / 10;
 const CANDIDATE_INTERVAL = 0.5;
 /** sizes tried, largest first, until the sticker lies fully on the surface */
 const FIT_SCALES = [1, 0.84, 0.7, 0.58, 0.47, 0.38, 0.3];
+/** extra mini sizes for slim props (lamp posts, poles, thin trunks); cars keep the sizes above */
+const SLIM_FIT_SCALES = [...FIT_SCALES, 0.24, 0.19, 0.15];
 /** shifts tried at every size (in sticker widths / heights) */
 const FIT_SHIFTS: Array<[number, number]> = [
   [0, 0], [0.22, 0], [-0.22, 0], [0, 0.22], [0, -0.22], [0.2, 0.2], [-0.2, 0.2], [0.2, -0.2], [-0.2, -0.2],
@@ -829,9 +831,18 @@ export class StickerSystem {
         const seeThrough = mats.some((m) => !m || (m.transparent && m.opacity < 0.95) || !m.visible);
         const geo = obj.geometry as THREE.BufferGeometry;
         if (!seeThrough && geo?.getAttribute('position')) {
-          if (!geo.boundingSphere) geo.computeBoundingSphere();
-          if (geo.boundingSphere) {
-            sphere.copy(geo.boundingSphere).applyMatrix4(obj.matrixWorld);
+          // instanced trees, palms, lamps: the geometry's own sphere sits at the origin of one
+          // instance; only the mesh's sphere over all instances says where they really stand
+          let local: THREE.Sphere | null = null;
+          if (obj instanceof THREE.InstancedMesh) {
+            if (!obj.boundingSphere) obj.computeBoundingSphere();
+            local = obj.boundingSphere;
+          } else {
+            if (!geo.boundingSphere) geo.computeBoundingSphere();
+            local = geo.boundingSphere;
+          }
+          if (local) {
+            sphere.copy(local).applyMatrix4(obj.matrixWorld);
             // the ground counts (huge plane), the sky dome does not
             const isSky = /sky/i.test(obj.name) || mats.some((m) => m && m.side === THREE.BackSide);
             if (!isSky && sphere.distanceToPoint(characterPos) < STICKER_REACH + 2) out.push(obj);
@@ -854,6 +865,8 @@ export class StickerSystem {
   private labelOf(obj: THREE.Object3D, vehicle: VehicleController | null, normal: THREE.Vector3): string {
     if (vehicle) return vehicle.config.displayName;
     for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
+      if (typeof p.userData.stickerLabel === 'string') return p.userData.stickerLabel;
+      if (/brunnen|fountain/i.test(p.name)) return 'Brunnen';
       if (p.userData.isSixtPopup) return 'SIXT Station';
       if (p.userData.isLandmark) return 'München Wahrzeichen';
       if (p.userData.isBuilding) return 'Hauswand';
@@ -1100,9 +1113,10 @@ export class StickerSystem {
     // largest size (and smallest shift) at which the sticker lies fully on the surface;
     // a time budget keeps dense car meshes from stalling the frame
     const deadline = performance.now() + 6;
+    const scales = vehicle ? FIT_SCALES : SLIM_FIT_SCALES;
     const tries: Array<[number, number, number]> = [];
-    for (const scale of FIT_SCALES) tries.push([scale, 0, 0]);
-    for (const scale of FIT_SCALES) for (const [su, sv] of FIT_SHIFTS.slice(1)) tries.push([scale, su, sv]);
+    for (const scale of scales) tries.push([scale, 0, 0]);
+    for (const scale of scales) for (const [su, sv] of FIT_SHIFTS.slice(1)) tries.push([scale, su, sv]);
     // centred first at every size, then shifted: the aim point matters more than the last few cm
     let best: { scale: number; center: THREE.Vector3 } | null = null;
     for (const [scale, su, sv] of tries) {
@@ -1115,7 +1129,7 @@ export class StickerSystem {
     if (best) {
       return { sticker, point: best.center, normal: avg, size: size0 * best.scale, forwardHint, patch, vehicle, label, fits: true };
     }
-    const minSize = size0 * FIT_SCALES[FIT_SCALES.length - 1];
+    const minSize = size0 * scales[scales.length - 1];
     const [w, h] = stickerDimensions(sticker, minSize);
     const fits = this.coverage(patch.mesh, hit.point, avg, right, up, w, h, 4) >= 0.8;
     return { sticker, point: hit.point.clone(), normal: avg, size: minSize, forwardHint, patch, vehicle, label, fits };

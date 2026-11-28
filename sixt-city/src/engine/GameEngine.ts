@@ -49,6 +49,8 @@ export type HudListener = (snapshot: HudSnapshot) => void;
  */
 /** top speed while Cara rings or is on the line */
 const CARA_CALL_SPEED_CAP_KMH = 25;
+/** world speed while the Wasted screen is up (GTA-style slow motion) */
+const WASTED_TIME_SCALE = 0.5;
 const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
 export class GameEngine {
@@ -89,6 +91,8 @@ export class GameEngine {
   private fade = false;
   /** active car totalled: "wasted" screen until Enter (SIXT Insurance) */
   private wasted = false;
+  /** world playback speed: eases to WASTED_TIME_SCALE while wasted (GTA-style slow motion) */
+  private timeScale = 1;
   private safeSpot: { x: number; y: number; z: number; yaw: number } | null = null;
   private safeTimer = 0;
   private rescueTimer = 0;
@@ -721,10 +725,17 @@ export class GameEngine {
     }
   };
 
-  private tickFrame(now: number, frameDt: number): void {
+  private tickFrame(now: number, realDt: number): void {
+    let frameDt = realDt;
 
     if (!this.pausedForMenu) {
       this.handleGlobalInputs();
+
+      // Wasted slow motion: ease the world clock down to WASTED_TIME_SCALE (and back up after the claim)
+      const targetScale = this.wasted ? WASTED_TIME_SCALE : 1;
+      this.timeScale += (targetScale - this.timeScale) * Math.min(1, realDt * 4);
+      if (Math.abs(targetScale - this.timeScale) < 0.001) this.timeScale = targetScale;
+      frameDt = realDt * this.timeScale;
 
       // Fixed-timestep physics accumulator (60 Hz)
       this.accumulator += frameDt;
@@ -848,7 +859,7 @@ export class GameEngine {
 
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
     this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
-    if (!this.pausedForMenu) this.rendererManager.adaptResolution(frameDt);
+    if (!this.pausedForMenu) this.rendererManager.adaptResolution(realDt);
     this.updateCabinInstruments();
     this.rendererManager.render(this.elapsedTime);
     this.renderCabinMirrors();

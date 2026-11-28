@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
-import { buildChunkedInstances } from './chunkedInstances';
+import { buildChunkedInstances, withStickerLabel } from './chunkedInstances';
 import { EdgePlaza } from './edgeBuildings';
 import { Geo, hash } from './geometry';
 import {
@@ -64,14 +64,14 @@ export function buildEdgePlazaProps(
   }
   if (bollardInstances.length) {
     group.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: bollardBodyGeo, material: graniteMat, castShadow: true, receiveShadow: true },
           { geometry: bollardBandGeo, material: accentBandMat, castShadow: false, receiveShadow: false },
           { geometry: bollardCapGeo, material: capMat, castShadow: false, receiveShadow: false },
         ],
         bollardInstances
-      )
+      ), 'Poller')
     );
   }
 
@@ -97,14 +97,14 @@ export function buildEdgePlazaProps(
   }
   if (planterInstances.length) {
     group.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: planterBoxGeo, material: limestoneMat, castShadow: true, receiveShadow: true },
           { geometry: planterTrimGeo, material: limestoneTrimMat, castShadow: false, receiveShadow: true },
           { geometry: hedgeGeo, material: hedgeMat, castShadow: true, receiveShadow: false },
         ],
         planterInstances
-      )
+      ), 'Pflanzkübel')
     );
   }
 
@@ -136,14 +136,14 @@ export function buildEdgePlazaProps(
   }
   if (umbInstances.length) {
     group.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: umbPoleGeo, material: poleMat, castShadow: false, receiveShadow: false },
           { geometry: umbCanopyGeo, material: canopyMat, castShadow: true, receiveShadow: false, useInstanceColor: true },
           { geometry: umbTableGeo, material: tableMat, castShadow: false, receiveShadow: true },
         ],
         umbInstances
-      )
+      ), 'Sonnenschirm')
     );
   }
 
@@ -172,14 +172,14 @@ export function buildEdgePlazaProps(
   }
   if (lampInstances.length) {
     group.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: lampPostGeo, material: ironMat, castShadow: true, receiveShadow: false },
           { geometry: lampBaseGeo, material: ironMat, castShadow: false, receiveShadow: false },
           { geometry: lampGlobeGeo, material: globeMat, castShadow: false, receiveShadow: false },
         ],
         lampInstances
-      )
+      ), 'Laterne')
     );
   }
 
@@ -321,13 +321,13 @@ export function buildEdgePlazaProps(
     const trunkMat = new THREE.MeshStandardMaterial({ color: '#8a6850', roughness: 0.9 });
     const frondMat = createPalmFrondMaterial(windUniform);
     group.add(
-      buildChunkedInstances(
+      withStickerLabel(buildChunkedInstances(
         [
           { geometry: trunkG, material: trunkMat, castShadow: true, receiveShadow: false },
           { geometry: crownG, material: frondMat, castShadow: false, receiveShadow: false, useInstanceColor: true },
         ],
         palmInstances
-      )
+      ), 'Palme')
     );
   }
 

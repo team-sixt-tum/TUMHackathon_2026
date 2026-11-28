@@ -20,6 +20,12 @@ type Part = {
  * lamps / a few dozen trees, so 120 m cells cost far more in draw calls and scene nodes than they
  * saved in culling.
  */
+/** Name shown in the sticker HUD when a sticker is aimed at this object ("Palme", "Laterne"...) */
+export function withStickerLabel<T extends THREE.Object3D>(obj: T, label: string): T {
+  obj.userData.stickerLabel = label;
+  return obj;
+}
+
 export function buildChunkedInstances(
   parts: Part[],
   instances: Array<{ matrices: THREE.Matrix4[]; color?: THREE.Color }>,

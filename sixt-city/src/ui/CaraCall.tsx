@@ -149,11 +149,21 @@ const ITEM_FITS: Record<string, string> = {
   protection_all: 'long trips, kids, rough driving, damaged car, worry-free',
 };
 
+/** The in-game name of the city: Cara never calls it Munich */
+const CITY_NAME = 'Blau Vice City';
+const inCity = (s: string) => s.replace(/\b(Munich|München|Muenchen)\b/gi, CITY_NAME);
+
+/**
+ * Cara's closing line ("you can still tweak/change it at checkout", "have a good ride"): when she
+ * says it, the call ends after her speech, even when the model forgets to call end_call.
+ */
+const GOODBYE_LINE = /\b(tweak|change|edit|adjust|switch)\b[^.!?]{0,60}\b(checkout|check-out|check out)\b|\bhave a (good|great|nice|safe) (ride|drive|trip)\b/i;
+
 /** Trip facts from the SIXT MCP booking draft, for the voice model */
 function tripFacts(): string {
   const m = sixtMcpStore.getState();
-  const from = m.station?.title ?? 'Munich';
-  const to = m.returnStation?.title;
+  const from = inCity(m.station?.title ?? CITY_NAME);
+  const to = m.returnStation?.title ? inCity(m.returnStation.title) : undefined;
   return `Pickup ${from}${to ? `, return at ${to}` : ''}, ${m.pickupDate} to ${m.returnDate} (${m.rentalDays} day${m.rentalDays === 1 ? '' : 's'}).`;
 }
 
@@ -169,7 +179,8 @@ function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' 
         .join('\n')
     : '';
   return [
-    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, a little teasing. You are on a phone call with the player while they drive a rental car through Munich.`,
+    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, a little teasing. You are on a phone call with the player while they drive a rental car through ${CITY_NAME}.`,
+    `The city is called "${CITY_NAME}". NEVER say "Munich" or "München", not even when a station or street name contains it: always say "${CITY_NAME}" instead.`,
     `Voice: a confident young woman, warm with an edge, quick. Light street slang ("yo", "homie", "ride", "bet", "aight"). Never corny, never pushy or salesy.`,
     `ALWAYS speak English, the whole call, even if the player speaks another language.`,
     `HARD LIMIT: every turn is at most 20 words and holds at most ONE question. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
@@ -181,7 +192,7 @@ function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' 
     `2. Decide: if the plan already tells you what they need, go straight to step 3. If something important is unclear, ask 1 to 3 short follow-up questions, ONE per turn, only what changes the package (kids and their age, pets, leaving the country, snow or skiing, who drives, flight at the end). Never more than 3 follow-ups.`,
     `3. Build the package: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Call add_upsell once for EACH pick, silently, before you speak. Never add something the plan does not call for.`,
     `4. Tell them the package in ONE or two short turns: what is in it and why, in plain words, plus the booking total from the last tool result in euros.`,
-    `5. Close: tell them they can still change everything at checkout, wish them a good ride, e.g. "You can still tweak all of it at checkout. Have a good ride, homie!" and call end_call in the same turn.`,
+    `5. Close: as soon as you need nothing more from them, tell them they can still change all the add-ons themselves at checkout and wish them a good ride, e.g. "You can still tweak all of it at checkout. Have a good ride, homie!" and call end_call in that SAME turn. YOU hang up: never wait for the player to say bye, never ask "anything else?" after this line.`,
     `Use the trip facts and CAR STATUS from the context: dates, pickup and return station, length of the rental, the car, its damage and how they drive (rough driving or a damaged car: lean to stronger protection). Drop at most one such fact, never read out a list.`,
     `They ask about the car, damage or their driving: call get_car_status and answer with the one fact that matters, then go back to the step you were at.`,
     `Notes starting with [LIVE are happening right now (a crash): react in at most six words, then carry on.`,
@@ -242,7 +253,8 @@ const TOOLS: RealtimeTool[] = [
   {
     type: 'function',
     name: 'end_call',
-    description: 'Hang up. Say goodbye in the same turn.',
+    description:
+      'Hang up the call yourself. Call it right after your closing line (they can change the add-ons at checkout, have a good ride), in the same turn. Never wait for the player to hang up.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
@@ -593,9 +605,24 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       setPitch(null);
       const stale = () => seq !== callSeq.current;
 
+      let turnText = '';
       const voice = new RealtimeVoice({
-        onAssistantDelta: (delta) => !stale() && pushCallerText(delta),
-        onAssistantDone: () => !stale() && pushCallerText('', true),
+        onAssistantDelta: (delta) => {
+          if (stale()) return;
+          turnText += delta;
+          pushCallerText(delta);
+        },
+        onAssistantDone: () => {
+          if (stale()) return;
+          pushCallerText('', true);
+          // she said her closing line: she hangs up herself, end_call or not
+          const said = turnText;
+          turnText = '';
+          if (vehicle && !afterGoodbye.current && GOODBYE_LINE.test(said)) {
+            setPitch(null);
+            endAfterSpeech();
+          }
+        },
         onUserTranscript: (text) => !stale() && setSubtitle({ text, who: 'player' }),
         onSpeakingChange: (isSpeaking) => {
           if (stale()) return;
