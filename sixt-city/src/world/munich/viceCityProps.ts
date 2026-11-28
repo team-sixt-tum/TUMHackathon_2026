@@ -447,7 +447,10 @@ function neonSignTexture(
   return tex;
 }
 
+let sharedArchBannerTex: THREE.CanvasTexture | null = null;
+
 function archBannerTexture(): THREE.CanvasTexture {
+  if (sharedArchBannerTex) return sharedArchBannerTex;
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 256;
@@ -488,6 +491,7 @@ function archBannerTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   refreshTextureOnFontReady(`400 182px ${VICE_SCRIPT_FAMILY}`, draw, tex);
+  sharedArchBannerTex = tex;
   return tex;
 }
 

@@ -842,29 +842,50 @@ export class MunichMap implements GameMap {
     };
     this.sixtArea = { x: c.x + rx * (road.road.w / 4), z: c.z + rz * (road.road.w / 4), r: 26 };
 
-    // Iconic glowing Vice City Welcome Arch spanning Ludwigstraße just north of the SIXT fleet!
-    const archS = Math.min(polylineLength(pts) - 6, Math.max(6, s0 + 36 * north));
-    const archPt = heading(archS);
+    // Iconic glowing BLAU Weiß City Welcome Arches framing BOTH ends (north & south) of the SIXT parking lot!
+    const totalLen = polylineLength(pts);
     const archSpan = Math.max(15.5, road.road.w + 2.4);
-    this.group.add(
-      buildViceWelcomeArch({
-        x: archPt.x,
-        z: archPt.z,
-        dx: archPt.dx,
-        dz: archPt.dz,
-        roadWidth: road.road.w,
-        physics: this.physics,
-        windUniform: this.palmWind,
-      })
-    );
-    const archRx = -archPt.dz;
-    const archRz = archPt.dx;
-    for (const sx of [-1, 1]) {
-      this.landmarkKeepClear.push({
-        x: archPt.x + archRx * (archSpan * 0.5) * sx,
-        z: archPt.z + archRz * (archSpan * 0.5) * sx,
-        r: 4.0,
-      });
+    for (const dir of [1, -1]) {
+      const targetS = s0 + 36 * dir * north;
+      let ax: number;
+      let az: number;
+      let adx: number;
+      let adz: number;
+      if (targetS >= 3 && targetS <= totalLen - 3) {
+        const pt = heading(targetS);
+        ax = pt.x;
+        az = pt.z;
+        adx = pt.dx;
+        adz = pt.dz;
+      } else {
+        const clampedS = Math.min(totalLen, Math.max(0, targetS));
+        const pt = heading(clampedS);
+        const extra = (targetS - clampedS) * north;
+        ax = pt.x + pt.dx * extra;
+        az = pt.z + pt.dz * extra;
+        adx = pt.dx;
+        adz = pt.dz;
+      }
+      this.group.add(
+        buildViceWelcomeArch({
+          x: ax,
+          z: az,
+          dx: adx,
+          dz: adz,
+          roadWidth: road.road.w,
+          physics: this.physics,
+          windUniform: this.palmWind,
+        })
+      );
+      const archRx = -adz;
+      const archRz = adx;
+      for (const sx of [-1, 1]) {
+        this.landmarkKeepClear.push({
+          x: ax + archRx * (archSpan * 0.5) * sx,
+          z: az + archRz * (archSpan * 0.5) * sx,
+          r: 4.0,
+        });
+      }
     }
 
     // Build a guaranteed unobstructed 380m drive-off route straight north up Ludwigstraße
