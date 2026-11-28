@@ -1405,6 +1405,7 @@ export class GameEngine {
    * at a random spot in the SIXT car park, next to the fleet cars.
    */
   public bookAnotherCar(): void {
+    const booked = this.driveOffCutscene?.getVehicle() ?? null;
     this.stopDriveOffCutscene(false);
     if (this.mode === 'vehicle') {
       this.setRadioWheelOpen(false);
@@ -1412,6 +1413,9 @@ export class GameEngine {
       this.upsell?.setVehicle(null);
       this.mode = 'character';
     }
+    // the booked car goes back to its own bay, fresh and bookable again: left at the finish
+    // gate it would stand exactly where the next finale stages its car
+    if (booked) this.returnToBay(booked);
 
     const spot = this.pickCarParkSpot();
     this.character.placeAt(spot.x, spot.z, spot.yaw);
@@ -1422,6 +1426,16 @@ export class GameEngine {
     this.setPausedForMenu(false);
     this.publishHudSnapshot(true);
     this.showToast('NEXT BOOKING', `Pick your next SIXT · ${this.gameMap.getLocationName(spot.x, spot.z)}`, 4);
+  }
+
+  /** Back to the parking bay the car spawned in, repaired and standing still */
+  private returnToBay(vehicle: VehicleController): void {
+    const [x, y, z] = vehicle.config.spawnPosition;
+    vehicle.setDriven(false);
+    vehicle.teleportTo(x, y, z, vehicle.config.spawnYaw);
+    vehicle.repair();
+    vehicle.updateVisuals(1);
+    vehicle.visuals.root.visible = true;
   }
 
   /**
