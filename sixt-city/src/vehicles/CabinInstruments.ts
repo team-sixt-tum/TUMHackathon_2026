@@ -603,12 +603,13 @@ export class CabinInstruments {
     this.interiorAim.name = 'CabinRearViewAim';
     this.group.add(this.interiorAim);
 
-    // instrument cluster: fixed aspect panel sized to the factory one, tilted toward the driver
+    // instrument cluster: fixed aspect panel sized to the factory one, flush on its (possibly
+    // steeply tilted, e.g. VW analogue dials) face; standing it upright let it poke out of the hood
     const c = surfaces.cluster;
     const n = c.normal.clone();
     n.x = 0;
-    n.y = THREE.MathUtils.clamp(n.y, 0.02, 0.45);
-    n.z = Math.min(n.z, -0.85);
+    n.y = THREE.MathUtils.clamp(n.y, 0.02, 0.8);
+    n.z = Math.min(n.z, -0.55);
     n.normalize();
     const cs: CabinSurface = { ...c, normal: n, right: new THREE.Vector3(), up: new THREE.Vector3() };
     cs.right.crossVectors(new THREE.Vector3(0, 1, 0), n).normalize();
