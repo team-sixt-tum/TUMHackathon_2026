@@ -213,6 +213,8 @@ export function buildMarkings(
   const marks = new Flat(1);
   const white = new THREE.Color('#f7f7f2');
   const bright = new THREE.Color('#ffffff');
+  // Classic GTA / American-boulevard golden-yellow centerlines
+  const yellow = new THREE.Color('#ffbe2e');
   const steel = new THREE.Color('#3a3c40');
   const sig = selectSignalized(junctions, play);
   const markBox: Box = { minX: play.minX - 120, maxX: play.maxX + 120, minZ: play.minZ - 120, maxZ: play.maxZ + 120 };
@@ -479,15 +481,15 @@ export function buildMarkings(
         for (let k = 1; k < oneWayLanes; k++) line(p, cum, L, ri, 0.16, -edge + (k * edge * 2) / oneWayLanes, white, false, true);
       } else {
         if (main || r.w >= 9.0) {
-          line(p, cum, L, ri, 0.17, 0.18, bright, false, false);
-          line(p, cum, L, ri, 0.17, -0.18, bright, false, false);
+          line(p, cum, L, ri, 0.18, 0.18, yellow, false, false);
+          line(p, cum, L, ri, 0.18, -0.18, yellow, false, false);
         } else {
           const lead = Math.min(8, L * 0.25);
           const sA = piece.startJ && L > 13 ? lead : 0;
           const sB = piece.endJ && L > 13 ? L - lead : L;
           const drawSub = (a: number, b: number, dashed: boolean) => {
             const sub = subPolyline(p, cum, a, b), sc = cumulative(sub);
-            line(sub, sc, sc[sc.length - 1], ri, dashed ? 0.15 : 0.16, 0, dashed ? white : bright, false, dashed);
+            line(sub, sc, sc[sc.length - 1], ri, dashed ? 0.15 : 0.17, 0, yellow, false, dashed);
           };
           if (sA > 0.8) drawSub(0, sA, false);
           if (sB < L - 0.8) drawSub(sB, L, false);
@@ -831,7 +833,12 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
       }
     }
   }
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: '#ffcf86', emissiveIntensity: 0.42, roughness: 0.2 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#ffe8d8',
+    emissive: '#ff9668',
+    emissiveIntensity: 1.65,
+    roughness: 0.18,
+  });
   if (lamps.length) {
     const poleMat = new THREE.MeshStandardMaterial({ color: '#2d3a32', roughness: 0.55, metalness: 0.5 });
     const poleG = new THREE.CylinderGeometry(0.06, 0.1, 5.4, 8);

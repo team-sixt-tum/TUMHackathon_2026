@@ -5,7 +5,13 @@ import * as THREE from 'three';
  * so the renderer can frustum- and distance-cull whole cells (trees, lamps across the city).
  */
 export function buildChunkedInstances(
-  parts: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material; castShadow?: boolean }>,
+  parts: Array<{
+    geometry: THREE.BufferGeometry;
+    material: THREE.Material;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+    useInstanceColor?: boolean;
+  }>,
   instances: Array<{ matrices: THREE.Matrix4[]; color?: THREE.Color }>,
   cellSize = 120
 ): THREE.Group {
@@ -23,16 +29,17 @@ export function buildChunkedInstances(
   for (const ids of cells.values()) {
     parts.forEach((part, p) => {
       const im = new THREE.InstancedMesh(part.geometry, part.material, ids.length);
+      const applyColor = part.useInstanceColor !== false;
       ids.forEach((id, j) => {
         im.setMatrixAt(j, instances[id].matrices[p]);
-        const c = instances[id].color;
+        const c = applyColor ? instances[id].color : undefined;
         if (c) im.setColorAt(j, c);
       });
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.computeBoundingSphere();
       im.castShadow = part.castShadow ?? true;
-      im.receiveShadow = true;
+      im.receiveShadow = part.receiveShadow ?? true;
       im.frustumCulled = true;
       group.add(im);
     });

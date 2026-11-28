@@ -30,6 +30,7 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
         '#include <color_fragment>',
         `#include <color_fragment>
         float winMask = 0.0;
+        vec3 gtaEmissive = vec3(0.0);
         if (vWuv.w > 7.5) {
           // Exact LMU Hauptgebäude & Georgianum (3-story Gärtner Rundbogenstil matching Geschwister-Scholl-Platz)
           vec2 cell = floor(vWuv.xy);
@@ -38,12 +39,12 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
           float rnd = fract(sin(dot(cell + vWuv.z * 3.7, vec2(12.9898, 78.233))) * 43758.5453);
 
           vec3 wallC = diffuseColor.rgb;
-          vec3 trimC = vec3(0.94, 0.91, 0.85);
+          vec3 trimC = vec3(0.96, 0.92, 0.94);
           vec3 shadowStone = wallC * 0.82;
 
           // Subtle ashlar rustication on ground story (cell.y == 0)
           if (cell.y < 0.5) {
-            wallC = mix(wallC, vec3(0.87, 0.84, 0.78), 0.35);
+            wallC = mix(wallC, vec3(0.91, 0.84, 0.88), 0.35);
             float course = 1.0 - smoothstep(0.03, 0.08 + fw.y * 4.0, abs(fract(f.y * 5.0) - 0.5));
             wallC *= 1.0 - 0.09 * course;
           }
@@ -141,15 +142,17 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
           }
 
           wallC = mix(wallC, trimC, frame);
+          float lit = step(0.84, rnd);
           vec3 glass = (cell.y < 0.5)
-            ? vec3(0.09, 0.10, 0.12)
-            : mix(vec3(0.11, 0.13, 0.16), vec3(0.28, 0.30, 0.32), step(0.78, rnd));
-          glass = mix(glass, vec3(0.75, 0.73, 0.68), mull * 0.65);
+            ? vec3(0.10, 0.11, 0.15)
+            : mix(vec3(0.14, 0.16, 0.22), vec3(0.76, 0.64, 0.46), lit);
+          glass = mix(glass, vec3(0.82, 0.80, 0.76), mull * 0.65);
 
           diffuseColor.rgb = mix(wallC, glass, m);
-          winMask = m * (1.0 - mull) * (cell.y < 0.5 ? 0.3 : 0.72);
+          winMask = m * (1.0 - mull) * (cell.y < 0.5 ? 0.35 : 0.82);
+          gtaEmissive += vec3(0.95, 0.74, 0.46) * m * (1.0 - mull) * lit * 0.28;
         } else if (vWuv.w > 4.5) {
-          // Royal Ludwigstraße facades: Klenze (5), Gärtner Rundbogenstil (6), Staatsbibliothek two-tone (7)
+          // Royal Ludwigstraße facades: crisp stone & glass catching the sunset sky naturally
           vec2 cell = floor(vWuv.xy);
           vec2 f = fract(vWuv.xy);
           vec2 fw = fwidth(vWuv.xy) * 1.1 + 1e-4;
@@ -160,37 +163,30 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
           bool archedWin = ground || !isKlenze;
 
           vec3 wallC = diffuseColor.rgb;
-          vec3 trimC = mix(wallC * 1.12 + 0.04, vec3(0.91, 0.88, 0.80), 0.55);
+          vec3 trimC = mix(wallC * 1.10 + 0.04, vec3(0.93, 0.90, 0.84), 0.55);
           if (isBsb) {
-            // Iconic BSB two-tone: buff rusticated stone base + earthy terracotta brick upper floors
-            wallC = ground ? vec3(0.84, 0.77, 0.63) : vec3(0.60, 0.34, 0.25);
-            trimC = vec3(0.90, 0.86, 0.77);
+            wallC = ground ? vec3(0.86, 0.79, 0.67) : vec3(0.64, 0.38, 0.30);
+            trimC = vec3(0.92, 0.88, 0.80);
           } else if (ground) {
-            // Pale buff-grey rusticated stone ground floor (no retail shop fronts!)
-            wallC = mix(wallC * 0.94, vec3(0.84, 0.81, 0.75), 0.55);
+            wallC = mix(wallC * 0.95, vec3(0.86, 0.83, 0.78), 0.50);
           }
 
-          // Horizontal rustication ashlar stone courses on ground floor
           if (ground) {
             float course = 1.0 - smoothstep(0.03, 0.08 + fw.y * 4.0, abs(fract(f.y * 5.0) - 0.5));
-            wallC *= 1.0 - 0.14 * course;
+            wallC *= 1.0 - 0.12 * course;
           } else if (isBsb) {
-            // Subtle warm brick texture modulation on BSB upper stories
             float brick = 1.0 - smoothstep(0.05, 0.14 + fw.y * 8.0, abs(fract(f.y * 11.0) - 0.5));
             wallC *= 1.0 - 0.045 * brick;
           }
 
-          // Strong classical horizontal string course (Gurtgesims) between stories
           float band = 1.0 - smoothstep(0.025, 0.065 + fw.y, f.y);
           wallC = mix(wallC, trimC * 0.84, band * (cell.y < 1.5 ? 0.85 : 0.45));
 
-          // Characteristic Gärtner Bogenfries (small decorative frieze strip near top of each upper bay)
           if (!isKlenze && !ground && f.y > 0.90) {
             float dentil = smoothstep(0.35, 0.5, abs(fract(f.x * 4.0) - 0.5));
             wallC *= 1.0 - 0.14 * dentil;
           }
 
-          // Window cutout: semicircular Rundbogenstil arch OR Klenze classical rectangular window
           float winW = ground ? 0.24 : (isBsb ? 0.23 : 0.21);
           float winBot = ground ? 0.08 : 0.19;
           float winTop = ground ? 0.82 : 0.81;
@@ -205,7 +201,6 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
             float inH = smoothstep(winBot - fw.y, winBot + fw.y, f.y) * (1.0 - smoothstep(winTop - fw.y, winTop + fw.y, f.y));
             m = (1.0 - smoothstep(1.0 - fw.x * 2.5, 1.0 + fw.x * 2.5, archDist)) * inH;
 
-            // Stone voussoir arch surround
             float oDx = abs(f.x - 0.5) / (winW + 0.065);
             float oDy = max(0.0, f.y - spring) / (winW * 0.92 + 0.065);
             float oDist = (f.y > spring) ? length(vec2(oDx, oDy)) : oDx;
@@ -224,17 +219,19 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
 
           wallC = mix(wallC, trimC, frame * (isBsb ? 0.92 : 0.78));
 
-          // Classical dark green-grey / white palace window mullions (with paired bifora feel on Gärtner facades)
           float mull = 1.0 - smoothstep(0.009, 0.009 + fw.x, abs(f.x - 0.5));
           mull = max(mull, 1.0 - smoothstep(0.009, 0.009 + fw.y, abs(f.y - 0.56)));
+          float lit = step(0.82, rnd);
+          vec3 warmInterior = vec3(0.95, 0.75, 0.48);
           vec3 glass = ground
-            ? mix(vec3(0.11, 0.13, 0.15), vec3(0.20, 0.22, 0.24), step(0.65, rnd))
-            : mix(vec3(0.16, 0.21, 0.25), vec3(0.46, 0.44, 0.38), step(0.76, rnd));
-          vec3 mullCol = isBsb ? vec3(0.24, 0.29, 0.27) : vec3(0.84, 0.82, 0.77);
-          glass = mix(glass, mullCol, mull * 0.85);
+            ? mix(vec3(0.11, 0.13, 0.17), warmInterior * 0.65, step(0.74, rnd))
+            : mix(vec3(0.15, 0.19, 0.26), warmInterior * 0.78, lit);
+          vec3 mullCol = isBsb ? vec3(0.24, 0.29, 0.27) : vec3(0.86, 0.84, 0.80);
+          glass = mix(glass, mullCol, mull * 0.82);
 
           diffuseColor.rgb = mix(wallC, glass, m);
-          winMask = m * (1.0 - mull) * (ground ? 0.45 : 0.85);
+          winMask = m * (1.0 - mull) * (ground ? 0.45 : 0.88);
+          gtaEmissive += warmInterior * m * (1.0 - mull) * (ground ? step(0.74, rnd) * 0.26 : lit * 0.28);
         } else if (vWuv.w > 3.5) {
           // city gate: one large and two small archways
           vec2 f = fract(vWuv.xy);
@@ -248,7 +245,7 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
             if (dx < 1.0 && f.y < arches[i].z && dx * dx + dy * dy < 1.0) inside = 1.0;
           }
           float cornice = step(0.74, f.y) * (1.0 - step(0.78, f.y));
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.18 * cornice), vec3(0.035, 0.03, 0.03), inside);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.18 * cornice), vec3(0.04, 0.03, 0.05), inside);
         } else if (vWuv.w > 0.5) {
           vec2 cell = floor(vWuv.xy);
           vec2 f = fract(vWuv.xy);
@@ -268,10 +265,18 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
           vec3 wallC = diffuseColor.rgb;
           float band = 1.0 - smoothstep(0.02, 0.05 + fw.y, f.y);
           if (!church) {
-            wallC *= 1.0 - 0.13 * band;
-            if (cell.y < 0.5) wallC *= (vWuv.w > 1.5) ? 0.80 : 0.93;
+            wallC *= 1.0 - 0.12 * band;
+            if (cell.y < 0.5) wallC *= (vWuv.w > 1.5) ? 0.82 : 0.93;
           }
           wallC = mix(wallC, wallC * 1.10 + 0.05, frame * (ground ? 0.3 : 1.0));
+
+          // Rare, tasteful storefront sign accent on ~12% of retail ground floors (no disco!)
+          if (!church && ground && rndB > 0.88) {
+            vec3 accentCol = (rndB > 0.94) ? vec3(1.0, 0.42, 0.12) : vec3(0.24, 0.86, 0.96);
+            float neonBar = 1.0 - smoothstep(0.012, 0.042 + fw.y, abs(f.y - 0.87));
+            gtaEmissive += accentCol * neonBar * 0.58;
+          }
+
           float mull = 0.0;
           if (!church && !ground) {
             mull = 1.0 - smoothstep(0.008, 0.008 + fw.x, abs(f.x - 0.5));
@@ -279,11 +284,19 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
           } else if (ground) {
             mull = 1.0 - smoothstep(0.012, 0.012 + fw.x, abs(fract(f.x * 2.0) - 0.5) * 0.5);
           }
-          vec3 glass = mix(vec3(0.20, 0.25, 0.31), vec3(0.62, 0.58, 0.48), step(0.70, rnd));
-          if (ground) glass = mix(vec3(0.12, 0.14, 0.16), vec3(0.55, 0.42, 0.26), step(0.55, rnd) * 0.7);
-          glass = mix(glass, vec3(0.85, 0.84, 0.80), mull * 0.8);
+          float lit = step(0.81, rnd);
+          vec3 warmWin = vec3(0.98, 0.78, 0.50);
+          vec3 glass = mix(vec3(0.16, 0.20, 0.27), warmWin * 0.78, lit);
+          if (ground) {
+            float shopLit = step(0.68, rnd);
+            glass = mix(vec3(0.11, 0.13, 0.18), warmWin * 0.82, shopLit);
+            gtaEmissive += warmWin * m * (1.0 - mull) * shopLit * 0.34;
+          } else if (!church) {
+            gtaEmissive += warmWin * m * (1.0 - mull) * lit * 0.28;
+          }
+          glass = mix(glass, vec3(0.86, 0.85, 0.81), mull * 0.80);
           diffuseColor.rgb = mix(wallC, glass, m);
-          winMask = m * (1.0 - mull) * (1.0 - step(0.70, rnd) * 0.6);
+          winMask = m * (1.0 - mull) * (1.0 - lit * 0.45);
         }`
       )
       .replace(
@@ -293,6 +306,10 @@ export function createBuildingMaterial(): THREE.MeshStandardMaterial {
       .replace(
         '#include <metalnessmap_fragment>',
         '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.85, winMask);'
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gtaEmissive;'
       );
   };
   return mat;
