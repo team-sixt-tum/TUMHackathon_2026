@@ -28,9 +28,8 @@ interface Shot {
 }
 
 const SHOTS: Shot[] = [
-  // front quarter from the road side (the driver's side), through the windshield: the whole car
-  // in frame and the lay-by meadow and trees behind it, not the road with its crash barrier
-  { from: [3.8, 0.9, 6.4], to: [3.2, 0.8, 5.5], look: [-0.5, -0.25, 0.2], fov: 40, seconds: 8 },
+  // front quarter, through the windshield
+  { from: [-2.3, 0.55, 3.6], to: [-1.5, 0.4, 2.7], look: [-0.1, -0.12, 0], fov: 38, seconds: 8 },
   // driver's window, profile close-up
   { from: [1.35, 0.1, 0.95], to: [1.2, 0.08, 0.62], look: [0, -0.14, 0.16], fov: 36, seconds: 8 },
   // head-on over the bonnet
@@ -49,8 +48,8 @@ const SIGN_SHOT = 3;
  * city is in view (the far plane ends long before) and the set needs no room inside one.
  */
 const SET_ORIGIN = new THREE.Vector3(0, 0, 5200);
-/** Where the car stands across the set: in a parking bay of the lay-by, not on the hard shoulder */
-const PARK_X = -2.4;
+/** Where the car stands across the set (0 = on the hard shoulder, the road right next to it) */
+const PARK_X = 0;
 /** metres the car is raised on top of "lowest point at ground level" */
 const CAR_LIFT = 0.3;
 /** Heading of the parked car / the set (0 = looking down +Z) */
