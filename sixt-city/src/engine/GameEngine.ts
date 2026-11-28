@@ -66,7 +66,7 @@ const CARA_CALL_SPEED_CAP_KMH = 25;
 /** world speed while the Wasted screen is up (GTA-style slow motion) */
 const WASTED_TIME_SCALE = 0.5;
 /** the insurance gates: the world crawls so the player can read the offers and steer through one */
-const INSURANCE_TIME_SCALE = 0.14;
+const INSURANCE_TIME_SCALE = 0.32;
 const GROUND_RAY_DOWN = new THREE.Vector3(0, -1, 0);
 
 /** What the finale needs of a donut area (a turnaround plaza, or open street) */
@@ -874,7 +874,7 @@ export class GameEngine {
       this.handleGlobalInputs();
 
       // Wasted slow motion: ease the world clock down to WASTED_TIME_SCALE (and back up after the claim)
-      const targetScale = this.wasted ? WASTED_TIME_SCALE : this.insuranceGates ? INSURANCE_TIME_SCALE : 1;
+      const targetScale = this.wasted ? WASTED_TIME_SCALE : this.insuranceGates?.isDeciding() ? INSURANCE_TIME_SCALE : 1;
       this.timeScale += (targetScale - this.timeScale) * Math.min(1, realDt * 4);
       if (Math.abs(targetScale - this.timeScale) < 0.001) this.timeScale = targetScale;
       frameDt = realDt * this.timeScale;
@@ -1117,9 +1117,13 @@ export class GameEngine {
   private handleGlobalInputs(): void {
     if (this.insuranceGates) {
       for (let i = 0; i < 3; i++) {
-        if (this.input.consumePress(`Digit${i + 1}`) || this.input.consumePress(`Numpad${i + 1}`)) this.chooseInsuranceGate(i);
+        if (this.input.consumePress(`Digit${i + 1}`) || this.input.consumePress(`Numpad${i + 1}`)) this.insuranceGates.select(i);
       }
-      if (this.input.consumePress('KeyX') || this.input.consumePress('Digit0')) this.insuranceGates?.skip();
+      if (this.input.consumePress('Enter') || this.input.consumePress('NumpadEnter')) {
+        const key = this.insuranceGates.confirm();
+        if (key) this.applyGateChoice(key);
+      }
+      if (this.input.consumePress('KeyX') || this.input.consumePress('Digit0')) this.insuranceGates.skip();
     }
     // Wasted screen: the active car is a total loss; Enter = continue with SIXT Insurance
     const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
@@ -2180,11 +2184,6 @@ export class GameEngine {
     this.publishHudSnapshot(true);
   }
 
-  private chooseInsuranceGate(index: number): void {
-    const key = this.insuranceGates?.pick(index) ?? null;
-    if (key) this.applyGateChoice(key);
-  }
-
   private applyGateChoice(key: string): void {
     const meta = this.insuranceGateMeta;
     if (meta) this.applyInsuranceChoice(key, meta.mode, meta.rawDamageEur);
@@ -2200,8 +2199,8 @@ export class GameEngine {
     } else {
       car.getPosition(this.tempVehPos);
     }
-    const res = gates.update(realDt, this.tempVehPos.x, this.tempVehPos.z);
-    if (res.picked) this.applyGateChoice(res.picked);
+    const yaw = car ? car.getYaw() : 0;
+    const res = gates.update(realDt, this.tempVehPos.x, this.tempVehPos.z, car ? Math.sin(yaw) : 0, car ? Math.cos(yaw) : 0);
     if (res.done) {
       gates.dispose();
       this.insuranceGates = null;

@@ -1,18 +1,19 @@
 import * as THREE from 'three';
 import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 
-/** Metres between the centres of two neighbouring gates, and how far ahead of the car they stand */
-const SPACING = 6.4;
-export const INSURANCE_GATE_AHEAD = 26;
+/** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
+const SPACING = 5.9;
+export const INSURANCE_GATE_AHEAD = 19;
 const AHEAD = INSURANCE_GATE_AHEAD;
 const PANEL_W = 4.9;
 const PANEL_H = 6.2;
-const PANEL_Y = 3.9;
-/** width of the part of a gate that counts as "driven through" */
-const HIT_HALF = 2.9;
-const FADE_IN = 0.9;
-const FADE_OUT = 0.8;
-const MAX_SECONDS = 120;
+/** height of the card centre above the road: the road underneath stays free */
+const PANEL_Y = 6.4;
+const FADE_IN = 0.8;
+const FADE_OUT = 0.7;
+/** seconds before a key counts: the offer is read first */
+const READ_TIME = 1.0;
+const MAX_SECONDS = 45;
 
 const DISPLAY = "'Anton','Oswald',Impact,sans-serif";
 const BODY = "'Oswald','Arial Narrow',sans-serif";
@@ -143,18 +144,10 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
   ctx.globalAlpha = 1;
   ctx.fillStyle = opt.selectable ? '#03121f' : 'rgba(220,235,245,0.55)';
   ctx.font = `700 46px ${BODY}`;
-  const label = opt.selectable ? `[${index + 1}]  ${req.actionLabel}` : opt.badge === 'current' ? 'YOUR PROTECTION' : 'ALREADY INCLUDED';
+  const label = opt.selectable ? `[${index + 1}]  ${req.actionLabel.replace('SELECT', 'CHOOSE')}` : opt.badge === 'current' ? 'YOUR PROTECTION' : 'ALREADY INCLUDED';
   const lw = ctx.measureText(label).width;
   ctx.fillText(label, (W - lw) / 2, by + 72);
 
-  // drive-through hint
-  if (opt.selectable) {
-    ctx.fillStyle = 'rgba(190,225,245,0.62)';
-    ctx.font = `500 30px ${BODY}`;
-    const hint = 'OR DRIVE THROUGH';
-    const hw = ctx.measureText(hint).width;
-    ctx.fillText(hint, (W - hw) / 2, H - 82);
-  }
   return canvas;
 }
 
@@ -177,37 +170,58 @@ interface Gate {
   option: InsuranceGateOption;
   group: THREE.Group;
   panelMat: THREE.MeshBasicMaterial;
+  glowMat: THREE.MeshBasicMaterial;
+  confirmMat: THREE.MeshBasicMaterial;
   mats: THREE.Material[];
   baseOffset: number;
+  /** 0..1 eased "this one is highlighted" */
+  hot: number;
 }
 
 export interface InsuranceGateUpdate {
-  /** a package was chosen (by driving through its gate or with its key) */
+  /** the package the player confirmed (once) */
   picked: string | null;
-  /** the picker is over (chosen, passed between the gates or timed out) */
+  /** the picker is over (confirmed, skipped or timed out) */
   done: boolean;
 }
 
+function confirmTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(4,14,28,0.78)';
+  roundRect(ctx, 4, 4, 504, 88, 44);
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#38d4ff';
+  roundRect(ctx, 4, 4, 504, 88, 44);
+  ctx.stroke();
+  ctx.fillStyle = '#38d4ff';
+  ctx.font = `700 44px ${BODY}`;
+  const t = 'ENTER  ·  CONFIRM';
+  ctx.fillText(t, (512 - ctx.measureText(t).width) / 2, 63);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * The insurance choice as part of the world: one holographic gate per package stands across the
- * road ahead while the game runs in slow motion. Steer through a gate (or press its number) to
- * pick that package. Built from plain meshes so it glows through the scene's bloom.
+ * The insurance choice as part of the world: three holographic cards hover above the road ahead
+ * of the car (they follow it, so they are always on the way) while the game runs a little slower.
+ * Read first; then 1-3 highlights a package and Enter confirms it.
  */
 export class InsuranceGates {
   private readonly group = new THREE.Group();
   private readonly gates: Gate[] = [];
   private readonly geoms: THREE.BufferGeometry[] = [];
   private readonly textures: THREE.Texture[] = [];
-  private readonly fx: number;
-  private readonly fz: number;
-  private readonly rx: number;
-  private readonly rz: number;
-  private readonly bx: number;
-  private readonly bz: number;
+  private readonly anchor = new THREE.Vector3();
+  private yaw = 0;
   private time = 0;
-  private prevAlong = -AHEAD;
-  private pickedIndex: number | null = null;
-  private pickedAt = 0;
+  private selected = -1;
+  private confirmedIndex: number | null = null;
+  private doneAt = 0;
   private finished = false;
   private disposed = false;
 
@@ -216,41 +230,37 @@ export class InsuranceGates {
     private readonly request: InsuranceGateRequest,
     origin: { x: number; z: number },
     forward: { x: number; z: number },
-    groundY: number
+    private readonly groundY: number
   ) {
-    const len = Math.hypot(forward.x, forward.z) || 1;
-    this.fx = forward.x / len;
-    this.fz = forward.z / len;
-    // right-hand side of the driving direction
-    this.rx = -this.fz;
-    this.rz = this.fx;
-    this.bx = origin.x + this.fx * AHEAD;
-    this.bz = origin.z + this.fz * AHEAD;
-    this.group.position.y = groundY;
     this.group.name = 'InsuranceGates';
+    this.yaw = Math.atan2(forward.x, forward.z);
+    this.anchor.set(origin.x + Math.sin(this.yaw) * AHEAD, groundY, origin.z + Math.cos(this.yaw) * AHEAD);
 
     const glowTex = glowTexture();
-    this.textures.push(glowTex);
+    const confirmTex = confirmTexture();
+    this.textures.push(glowTex, confirmTex);
     const n = request.options.length;
     request.options.forEach((option, i) => {
-      const offset = (i - (n - 1) / 2) * SPACING;
-      this.gates.push(this.buildGate(option, i, offset, glowTex));
+      this.gates.push(this.buildGate(option, i, (i - (n - 1) / 2) * SPACING, glowTex, confirmTex));
     });
+    // start on the package the numbers recommend, so Enter alone is a sensible answer
+    const best = this.gates.findIndex((g) => g.option.badge === 'best');
+    this.selected = best >= 0 ? best : this.gates.findIndex((g) => g.option.selectable);
     this.scene.add(this.group);
-    this.update(0, origin.x, origin.z);
+    this.placeGroup(1);
+    this.update(0, origin.x, origin.z, forward.x, forward.z);
   }
 
-  private buildGate(option: InsuranceGateOption, index: number, offset: number, glowTex: THREE.Texture): Gate {
+  private buildGate(option: InsuranceGateOption, index: number, offset: number, glowTex: THREE.Texture, confirmTex: THREE.Texture): Gate {
     const g = new THREE.Group();
     const mats: THREE.Material[] = [];
     const accent = option.badge === 'best' ? new THREE.Color('#ffb347') : option.selectable ? new THREE.Color('#38d4ff') : new THREE.Color('#6d8aa0');
-    const hot = accent.clone().multiplyScalar(option.selectable ? 3.2 : 1.1);
 
     const tex = new THREE.CanvasTexture(drawCard(option, index, this.request));
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     this.textures.push(tex);
-    const panelMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    const panelMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
     mats.push(panelMat);
     const panelGeo = new THREE.PlaneGeometry(PANEL_W, PANEL_H);
     this.geoms.push(panelGeo);
@@ -259,119 +269,111 @@ export class InsuranceGates {
     panel.renderOrder = 20;
     g.add(panel);
 
-    // soft light behind the card
-    const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, color: hot, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, color: accent.clone().multiplyScalar(2.6), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     mats.push(glowMat);
-    const glowGeo = new THREE.PlaneGeometry(PANEL_W * 1.7, PANEL_H * 1.45);
+    const glowGeo = new THREE.PlaneGeometry(PANEL_W * 1.6, PANEL_H * 1.4);
     this.geoms.push(glowGeo);
     const glow = new THREE.Mesh(glowGeo, glowMat);
     glow.position.set(0, PANEL_Y, -0.08);
     glow.renderOrder = 19;
     g.add(glow);
 
-    // frame: two posts, a top bar and a line on the road to drive over
-    const frameMat = new THREE.MeshBasicMaterial({ color: hot, transparent: true, toneMapped: false, depthWrite: false });
-    mats.push(frameMat);
-    const post = new THREE.BoxGeometry(0.1, PANEL_Y * 2 + 0.6, 0.1);
-    const bar = new THREE.BoxGeometry(PANEL_W + 0.3, 0.1, 0.1);
-    const strip = new THREE.PlaneGeometry(PANEL_W + 0.5, 0.7);
-    this.geoms.push(post, bar, strip);
-    for (const sx of [-1, 1]) {
-      const p = new THREE.Mesh(post, frameMat);
-      p.position.set(sx * (PANEL_W / 2 + 0.1), PANEL_Y + 0.05, 0);
-      p.renderOrder = 21;
-      g.add(p);
-    }
-    const top = new THREE.Mesh(bar, frameMat);
-    top.position.set(0, PANEL_Y * 2 + 0.3, 0);
-    top.renderOrder = 21;
-    g.add(top);
-    const stripMat = new THREE.MeshBasicMaterial({ color: hot, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    mats.push(stripMat);
-    const floor = new THREE.Mesh(strip, stripMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0.06;
-    floor.renderOrder = 18;
-    g.add(floor);
+    // "Enter" tag under the highlighted card
+    const confirmMat = new THREE.MeshBasicMaterial({ map: confirmTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    mats.push(confirmMat);
+    const confirmGeo = new THREE.PlaneGeometry(2.6, 0.49);
+    this.geoms.push(confirmGeo);
+    const confirm = new THREE.Mesh(confirmGeo, confirmMat);
+    confirm.position.set(0, PANEL_Y - PANEL_H / 2 - 0.55, 0.02);
+    confirm.renderOrder = 22;
+    g.add(confirm);
 
-    g.position.set(this.bx + this.rx * offset, 0, this.bz + this.rz * offset);
-    // the card faces the car that drives towards it
-    g.rotation.y = Math.atan2(-this.fx, -this.fz);
-    g.userData.frame = frameMat;
-    g.userData.strip = stripMat;
-    g.userData.glow = glowMat;
+    g.position.x = offset;
     this.group.add(g);
-    return { option, group: g, panelMat, mats, baseOffset: offset };
+    return { option, group: g, panelMat, glowMat, confirmMat, mats, baseOffset: offset, hot: 0 };
   }
 
-  /** Key shortcut: gate 0..n-1. Returns the package key when that gate can be picked */
-  public pick(index: number): string | null {
-    if (this.finished || this.pickedIndex !== null) return null;
+  /** Highlight a package (1-3). Ignored while the offer is still being read */
+  public select(index: number): boolean {
+    if (this.finished || this.confirmedIndex !== null || this.time < READ_TIME) return false;
     const gate = this.gates[index];
+    if (!gate || !gate.option.selectable) return false;
+    this.selected = index;
+    return true;
+  }
+
+  /** Enter: take the highlighted package. Returns its key */
+  public confirm(): string | null {
+    if (this.finished || this.confirmedIndex !== null || this.time < READ_TIME) return null;
+    const gate = this.gates[this.selected];
     if (!gate || !gate.option.selectable) return null;
-    this.pickedIndex = index;
-    this.pickedAt = this.time;
+    this.confirmedIndex = this.selected;
+    this.doneAt = this.time;
     return gate.option.key;
   }
 
   /** Dismiss without choosing */
   public skip(): void {
-    if (this.pickedIndex === null && !this.finished) this.beginFinish();
-  }
-
-  private beginFinish(): void {
-    this.finished = true;
-    this.pickedAt = this.time;
-  }
-
-  public update(dt: number, carX: number, carZ: number): InsuranceGateUpdate {
-    this.time += dt;
-    let picked: string | null = null;
-
-    if (!this.finished && this.pickedIndex === null) {
-      const dx = carX - this.bx;
-      const dz = carZ - this.bz;
-      const along = dx * this.fx + dz * this.fz;
-      if (this.prevAlong < 0 && along >= 0) {
-        const lateral = dx * this.rx + dz * this.rz;
-        const gate = this.gates.find((g) => Math.abs(lateral - g.baseOffset) < HIT_HALF);
-        if (gate && gate.option.selectable) {
-          this.pickedIndex = this.gates.indexOf(gate);
-          this.pickedAt = this.time;
-          picked = gate.option.key;
-        } else {
-          this.beginFinish();
-        }
-      }
-      this.prevAlong = along;
-      if (along > 55 || this.time > MAX_SECONDS) this.beginFinish();
+    if (this.confirmedIndex === null && !this.finished) {
+      this.finished = true;
+      this.doneAt = this.time;
     }
+  }
+
+  /** Slow-motion should ease off as soon as the player has decided */
+  public isDeciding(): boolean {
+    return !this.finished && this.confirmedIndex === null;
+  }
+
+  private placeGroup(k: number): void {
+    this.group.position.x += (this.anchor.x - this.group.position.x) * k;
+    this.group.position.y = this.groundY;
+    this.group.position.z += (this.anchor.z - this.group.position.z) * k;
+    let dyaw = this.yaw - this.group.rotation.y;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    // the cards face back at the car
+    this.group.rotation.y += dyaw * k;
+  }
+
+  public update(dt: number, carX: number, carZ: number, fx: number, fz: number): InsuranceGateUpdate {
+    this.time += dt;
+    const picked: string | null = null;
+
+    // always on the way: the cards glide along with the car, ahead of it
+    if (fx !== 0 || fz !== 0) {
+      const target = Math.atan2(fx, fz);
+      let d = target - this.yaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * Math.min(1, dt * 1.4);
+    }
+    this.anchor.set(carX + Math.sin(this.yaw) * AHEAD, this.groundY, carZ + Math.cos(this.yaw) * AHEAD);
+    this.placeGroup(Math.min(1, dt * 3));
+    // the group faces the car: front of the plane (+Z) points back along the driving direction
+    this.group.rotation.y = this.yaw + Math.PI;
+
+    if (!this.finished && this.confirmedIndex === null && this.time > MAX_SECONDS) this.skip();
 
     const intro = Math.min(1, this.time / FADE_IN);
     const easeIn = 1 - Math.pow(1 - intro, 3);
-    const leaving = this.pickedIndex !== null || this.finished;
-    const outT = leaving ? Math.min(1, (this.time - this.pickedAt) / FADE_OUT) : 0;
+    const leaving = this.finished || this.confirmedIndex !== null;
+    const outT = leaving ? Math.min(1, (this.time - this.doneAt) / FADE_OUT) : 0;
 
     this.gates.forEach((gate, i) => {
-      const chosen = this.pickedIndex === i;
-      // chosen gate flares up and stays a moment, the rest fade out at once
-      const fade = leaving ? (chosen ? 1 - Math.max(0, outT - 0.35) / 0.65 : 1 - Math.min(1, outT * 2.2)) : 1;
+      const chosen = this.confirmedIndex === i;
+      const isSel = this.selected === i && !this.finished;
+      gate.hot += ((isSel ? 1 : 0) - gate.hot) * Math.min(1, dt * 7);
+      const fade = leaving ? (chosen ? 1 - Math.max(0, outT - 0.4) / 0.6 : 1 - Math.min(1, outT * 2)) : 1;
       const alpha = easeIn * Math.max(0, fade);
-      const bob = Math.sin(this.time * 1.6 + i * 1.7) * 0.07;
-      const flicker = 0.94 + Math.sin(this.time * 23 + i * 5) * 0.025 + Math.sin(this.time * 7.3 + i) * 0.03;
-      const pulse = chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.12 : 1;
-      gate.group.scale.set(pulse, (0.55 + 0.45 * easeIn) * pulse, pulse);
-      gate.group.position.y = bob * easeIn;
-      gate.panelMat.opacity = alpha * (chosen ? 1 : flicker);
-      const frame = gate.group.userData.frame as THREE.MeshBasicMaterial;
-      const strip = gate.group.userData.strip as THREE.MeshBasicMaterial;
-      const glow = gate.group.userData.glow as THREE.MeshBasicMaterial;
-      frame.opacity = alpha;
-      strip.opacity = alpha * (0.45 + 0.2 * Math.sin(this.time * 3 + i));
-      glow.opacity = alpha * (chosen ? 0.9 : 0.45);
+      const bob = Math.sin(this.time * 1.5 + i * 1.7) * 0.06;
+      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.07 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
+      gate.group.scale.setScalar(sc);
+      gate.group.position.y = bob;
+      gate.panelMat.opacity = alpha * (0.62 + 0.38 * gate.hot);
+      gate.glowMat.opacity = alpha * (0.12 + 0.55 * gate.hot);
+      gate.confirmMat.opacity = alpha * gate.hot * (this.time > READ_TIME ? 1 : 0);
     });
 
-    const done = leaving && this.time - this.pickedAt > FADE_OUT;
+    const done = leaving && this.time - this.doneAt > FADE_OUT;
     return { picked, done };
   }
 
