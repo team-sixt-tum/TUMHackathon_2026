@@ -72,8 +72,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
     <div className={`gta-loader-root ${exiting ? 'gta-loader-exit' : ''}`}>
       {/* Browser blocks sound until a gesture: GTA-style prompt; loading continues behind it */}
       {needsGesture && !exiting && (
-        <div className="gta-press-any-key" role="button" aria-label="Drücke eine beliebige Taste">
-          <span>Drücke eine beliebige Taste</span>
+        <div className="gta-press-any-key" role="button" aria-label="Press any key">
+          <span>Press any key</span>
         </div>
       )}
       {/* Ambient color-matched backdrop for non-16:9 viewports */}
