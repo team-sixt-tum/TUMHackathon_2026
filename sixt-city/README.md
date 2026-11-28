@@ -51,7 +51,8 @@ npm run preview
 | Key | Action |
 | --- | --- |
 | `M` | Mute / unmute all sound |
-| `R` | Radio on / off |
+| `R` | In the car: open / close the radio wheel. On foot: radio on / off |
+| `←` `→` | Radio wheel open: pick a song (arrows don't steer while it is open) |
 | `N` | Next song (fixed playlist order) |
 | `F3` | Toggle FPS counter & debug telemetry |
 | `Esc` | Release pointer lock / close booking overlay |
@@ -111,8 +112,12 @@ order and starts over after the last song. A missing file is skipped; if all are
 missing the game runs silently as before.
 
 The music always plays: quieter on foot, louder in the car (full and unfiltered in the
-cockpit view). `R` turns the radio on / off, `N` skips to the next song. It pauses with
-the booking overlay and is muted by `M`.
+cockpit view). On foot `R` turns the radio on / off and `N` skips to the next song.
+
+In the car `R` opens the radio wheel (`src/ui/RadioWheel.tsx`): one slot per song,
+arranged in a circle. The arrow keys step around it and tune in immediately; `R`,
+`Enter` or `Esc` close it. While it is open the arrows don't steer, `W`/`S`/`A`/`D` keep
+driving. The radio pauses with the booking overlay and is muted by `M`.
 
 ---
 

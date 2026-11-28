@@ -169,7 +169,7 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>X</kbd> Reset Car</span>
                 <span><kbd>B</kbd> Book This Car</span>
                 <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
-                <span><kbd>R</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
+                <span><kbd>R</kbd> Radio Wheel</span>
                 <span><kbd>N</kbd> Next Song</span>
               </div>
             ) : (

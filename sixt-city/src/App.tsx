@@ -4,6 +4,7 @@ import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
 import { BookingModal } from './ui/BookingModal';
 import { Hud } from './ui/Hud';
 import { LoadingScreen } from './ui/LoadingScreen';
+import { RadioWheel } from './ui/RadioWheel';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -19,6 +20,9 @@ const INITIAL_HUD: HudSnapshot = {
   fade: false,
   audioMuted: false,
   radioOn: false,
+  radioTrackIndex: 0,
+  radioWheelOpen: false,
+  radioWheelSelected: 0,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -158,6 +162,14 @@ export const App: React.FC = () => {
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
           onResetVehicle={handleResetVehicle}
+        />
+      )}
+
+      {hasEnteredWorld && hud.radioWheelOpen && hud.mode === 'vehicle' && (
+        <RadioWheel
+          selected={hud.radioWheelSelected}
+          playingIndex={hud.radioTrackIndex}
+          radioOn={hud.radioOn}
         />
       )}
 

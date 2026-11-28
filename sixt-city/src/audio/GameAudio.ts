@@ -262,6 +262,28 @@ export class GameAudio {
     return this.currentTrack();
   }
 
+  /**
+   * Tune straight to a playlist entry (radio wheel). Switches the radio on;
+   * re-selecting the song that is already playing keeps it running.
+   */
+  public selectTrack(index: number): RadioTrack | null {
+    if (!this.radioAvailable || RADIO_TRACKS.length === 0) return null;
+    const wrapped = ((index % RADIO_TRACKS.length) + RADIO_TRACKS.length) % RADIO_TRACKS.length;
+    this.radioOn = true;
+    if (!this.radioEl) {
+      this.radioTrackIndex = wrapped;
+    } else if (wrapped !== this.radioTrackIndex) {
+      this.loadTrack(wrapped);
+    } else {
+      this.syncRadioPlayback();
+    }
+    return this.currentTrack();
+  }
+
+  public getTrackIndex(): number {
+    return this.radioTrackIndex;
+  }
+
   public hasRadio(): boolean {
     return this.radioAvailable;
   }
