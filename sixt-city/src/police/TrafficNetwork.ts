@@ -192,11 +192,15 @@ export class TrafficNetwork {
     const lanesTotal = road.l ?? (w >= 14 ? 4 : w >= 6.5 ? 2 : 1);
     let offset: number;
     if (oneWay) {
-      // keep right on one-way streets too
+      // keep right on one-way streets, using an inner lane on wide multi-lane roads to clear kerb parking
       const laneW = w / Math.max(1, lanesTotal);
-      offset = lanesTotal >= 2 ? w / 2 - laneW / 2 : 0;
+      offset = lanesTotal >= 3 ? Math.max(0, w / 2 - laneW * 1.5) : lanesTotal >= 2 ? w / 2 - laneW / 2 : 0;
     } else if (lanesTotal <= 1) {
       offset = w / 4;
+    } else if (lanesTotal >= 4) {
+      // wide multi-lane boulevard (e.g. Odeonsplatz / Ludwigstraße): drive in the inner lane clear of kerb-parked cars
+      const laneW = w / lanesTotal;
+      offset = Math.max(1.75, w / 2 - laneW * 1.5);
     } else {
       const laneW = w / lanesTotal;
       offset = w / 2 - laneW / 2;

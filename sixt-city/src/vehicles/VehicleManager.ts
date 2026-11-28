@@ -7,7 +7,8 @@ import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types
 import { SpawnPose } from '../world/GameMap';
 import { upsellStore } from '../upsell/upsellStore';
 import { seatedOccupants } from '../character/SeatedOccupants';
-import { loadVehicleVisuals } from './VehicleAssetLoader';
+import { loadVehicleVisuals, loadVehicleVisualsShared } from './VehicleAssetLoader';
+import { TRAFFIC_MODEL_ID_SET } from '../traffic/trafficConfig';
 import { ParkedCarBatch, ParkedCarBuilder } from './ParkedCarBatch';
 import { VehicleController } from './VehicleController';
 
@@ -117,7 +118,9 @@ export class VehicleManager {
   private visualsFor(cfg: VehicleConfig): ReturnType<typeof loadVehicleVisuals> {
     let p = this.visualsCache.get(cfg.id);
     if (!p) {
-      p = loadVehicleVisuals(cfg);
+      // Models reused by ambient traffic go through loadVehicleVisualsShared so each optimized GLB
+      // is downloaded, parsed, extracted, and uploaded to GPU memory exactly once.
+      p = TRAFFIC_MODEL_ID_SET.has(cfg.id) ? loadVehicleVisualsShared(cfg) : loadVehicleVisuals(cfg);
       this.visualsCache.set(cfg.id, p);
     }
     return p;
@@ -128,7 +131,7 @@ export class VehicleManager {
   }
 
   public getLoadedFleetCount(): number {
-    return this.vehicles.filter((v) => !v.config.isPolice).length;
+    return this.vehicles.filter((v) => !v.config.isPolice && !v.config.isTraffic).length;
   }
 
   /** Runs on every car model once it is loaded (e.g. hidden-interior culling, needs the renderer) */

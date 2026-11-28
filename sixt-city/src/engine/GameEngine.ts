@@ -19,6 +19,7 @@ import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
 import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
+import { TrafficSystem } from '../traffic/TrafficSystem';
 import { DamageEffects } from '../vehicles/DamageEffects';
 import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
 import { TireEffects } from '../vehicles/TireEffects';
@@ -67,6 +68,8 @@ export class GameEngine {
   private upsell: UpsellController | null = null;
   /** Police patrols (Munich only) */
   private police: PoliceSystem | null = null;
+  /** Lightweight civilian ambient / oncoming traffic (Munich only) */
+  private traffic: TrafficSystem | null = null;
   /** Civilian Munich NPCs strolling on pavements and pedestrian zones (Munich only) */
   private npcs: NpcSystem | null = null;
   private damageEffects!: DamageEffects;
@@ -271,9 +274,21 @@ export class GameEngine {
     ]);
     if (this.disposed) return;
 
+    if (this.gameMap.getTrafficRoads) {
+      this.traffic = new TrafficSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
+      await this.traffic.init(this.gameMap, this.gameMap.playerSpawn, this.police?.getNetwork() ?? null);
+      if (this.disposed) return;
+    }
+
+    this.police?.setExtraVehiclesSource(() => this.traffic?.getVehicleObstacles() ?? []);
+    this.traffic?.setExtraVehiclesSource(() => this.police?.getVehicleObstacles() ?? []);
     if (this.npcs) {
       this.police?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
-      this.npcs.setExtraObstacleSource(() => this.police?.getObstacleList() ?? []);
+      this.traffic?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
+      this.npcs.setExtraObstacleSource(() => [
+        ...(this.police?.getObstacleList() ?? []),
+        ...(this.traffic?.getObstacleList() ?? []),
+      ]);
     }
 
     finalizeFraction = 0.25;
@@ -325,10 +340,27 @@ export class GameEngine {
       playerMotionSnapshot.onFoot = onFoot;
       return playerMotionSnapshot;
     };
+    const playerHeading = { fx: 0, fz: 1 };
+    const getPlayerHeading = () => {
+      const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+      if (car && car.getSpeedMs() > 1.5) {
+        const yaw = car.getYaw();
+        playerHeading.fx = Math.sin(yaw);
+        playerHeading.fz = Math.cos(yaw);
+      } else {
+        this.rendererManager.camera.getWorldDirection(this.tempViewDir);
+        const len = Math.hypot(this.tempViewDir.x, this.tempViewDir.z) || 1;
+        playerHeading.fx = this.tempViewDir.x / len;
+        playerHeading.fz = this.tempViewDir.z / len;
+      }
+      return playerHeading;
+    };
     const onNpcBump = (ev: NpcBumpEvent) => this.handleNpcBump(ev);
     this.police?.setPlayerSource(getPlayerPos);
     this.police?.setPlayerMotionSource(getPlayerMotion);
     this.police?.setOnBump(onNpcBump);
+    this.traffic?.setPlayerSource(getPlayerPos);
+    this.traffic?.setPlayerHeadingSource(getPlayerHeading);
     this.npcs?.setPlayerSource(getPlayerPos);
     this.npcs?.setPlayerMotionSource(getPlayerMotion);
     this.npcs?.setOnBump(onNpcBump);
@@ -413,6 +445,8 @@ export class GameEngine {
       getPolicePatrols: () => this.police?.getPatrols() ?? [],
       getFootPatrols: () => this.police?.getFootPatrols() ?? [],
       simulatePolice: (seconds?: number, cars?: number, seed?: number) => this.police?.simulate(seconds, cars, seed) ?? null,
+      getTrafficInfo: () => this.traffic?.getInfo() ?? null,
+      getTrafficCars: () => this.traffic?.getCars() ?? [],
       getNpcInfo: () => this.npcs?.getInfo() ?? null,
       getNpcs: () => this.npcs?.getNpcs() ?? [],
       simulateNpcs: (seconds?: number, count?: number, seed?: number) => this.npcs?.simulate(seconds, count, seed) ?? null,
@@ -689,6 +723,7 @@ export class GameEngine {
         }
         this.vehicleManager.stepPhysics(fixedDt, this.input);
         this.police?.stepPhysics(fixedDt);
+        this.traffic?.stepPhysics(fixedDt);
         this.physics.step();
 
         this.vehicleManager.capturePostStep();
@@ -703,6 +738,8 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
+      this.traffic?.updateVisuals(alpha);
+      this.traffic?.update(frameDt);
       this.npcs?.update(frameDt, this.rendererManager.camera.position);
       this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.vehicleManager.setCockpitDriverHidden(
@@ -983,9 +1020,18 @@ export class GameEngine {
   public tryToggleVehicle(): boolean {
     if (this.mode === 'character') {
       const charPos = this.character.getPosition(this.tempPlayerPos);
-      const nearest = this.vehicleManager.findNearestInteractable(charPos);
-      if (nearest) {
-        this.enterVehicle(nearest.controller);
+      const nearestFleet = this.vehicleManager.findNearestInteractable(charPos);
+      const nearestTraffic = this.traffic?.findNearestInteractable(charPos) ?? null;
+      if (
+        nearestTraffic &&
+        (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
+      ) {
+        const controller = this.traffic!.claimVehicle(nearestTraffic.car);
+        this.enterVehicle(controller);
+        return true;
+      }
+      if (nearestFleet) {
+        this.enterVehicle(nearestFleet.controller);
         return true;
       }
       return false;
@@ -1154,9 +1200,11 @@ export class GameEngine {
   /** Live 3D showroom camera orbiting the chosen car while the booking console is open */
   public startBookingShowroom(vehicleId: string): void {
     this.stopBookingShowroom();
+    const active = this.vehicleManager.getActiveVehicle();
     const vehicle =
+      (active?.config.id === vehicleId ? active : null) ??
       this.vehicleManager.vehicles.find((v) => v.config.id === vehicleId) ??
-      this.vehicleManager.getActiveVehicle() ??
+      active ??
       this.vehicleManager.vehicles[0];
     if (!vehicle) return;
     this.bookingShowroom = new BookingShowroomScene({
@@ -1189,9 +1237,11 @@ export class GameEngine {
   public startDriveOffCutscene(vehicleId: string): void {
     this.stopBookingShowroom();
     this.stopDriveOffCutscene(false);
+    const active = this.vehicleManager.getActiveVehicle();
     const vehicle =
+      (active?.config.id === vehicleId ? active : null) ??
       this.vehicleManager.vehicles.find((v) => v.config.id === vehicleId) ??
-      this.vehicleManager.getActiveVehicle() ??
+      active ??
       this.vehicleManager.vehicles[0];
     if (!vehicle) return;
 
@@ -2052,8 +2102,16 @@ export class GameEngine {
       px = this.tempPlayerPos.x;
       pz = this.tempPlayerPos.z;
       pyaw = this.character.getYaw();
-      const nearest = this.vehicleManager.findNearestInteractable(this.tempPlayerPos);
-      nearbyVehicle = nearest ? nearest.info : null;
+      const nearestFleet = this.vehicleManager.findNearestInteractable(this.tempPlayerPos);
+      const nearestTraffic = this.traffic?.findNearestInteractable(this.tempPlayerPos) ?? null;
+      if (
+        nearestTraffic &&
+        (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
+      ) {
+        nearbyVehicle = nearestTraffic.info;
+      } else {
+        nearbyVehicle = nearestFleet ? nearestFleet.info : null;
+      }
     }
 
     return {
@@ -2132,6 +2190,7 @@ export class GameEngine {
     this.tireEffects?.dispose();
     this.upsell?.dispose();
     this.police?.dispose();
+    this.traffic?.dispose();
     this.npcs?.dispose();
     this.damageEffects?.dispose();
     this.stickerSystem?.dispose();

@@ -124,6 +124,8 @@ export interface VehicleConfig {
   physics: VehiclePhysicsParams;
   /** Police patrol car: drivable when parked at the kerb, never part of the rentable fleet */
   isPolice?: boolean;
+  /** Spawned as ambient civilian traffic and claimed by the player */
+  isTraffic?: boolean;
 }
 
 export interface NearbyVehicleInfo {

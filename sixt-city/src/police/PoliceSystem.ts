@@ -140,6 +140,11 @@ export class PoliceSystem {
     private readonly vehicles: VehicleManager
   ) {}
 
+  /** Shared Munich lane graph (reused by civilian TrafficSystem so the graph is built only once) */
+  public getNetwork(): TrafficNetwork | null {
+    return this.net;
+  }
+
   /** Number of officers and cars actually placed */
   public getInfo(): { cars: number; parked: number; stolen: number; officers: number; footPatrols: number; lanes: number; baked: number } {
     return {
@@ -308,7 +313,9 @@ export class PoliceSystem {
       // hidden cabin triangles (shared geometry: culled once, cached per model)
       await this.vehicles.processVisuals(visuals, POLICE_CAR_CONFIG);
       this.scene.add(visuals.root);
-      const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction);
+      const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction, {
+        bypassWaitSeconds: 4.5,
+      });
       const pose = driver.getPose();
       const { group: crew, officers: crewOfficers } = this.buildCrew(done);
       visuals.root.add(crew);
@@ -682,6 +689,7 @@ export class PoliceSystem {
   private playerMotion: () => PlayerMotionSnapshot | null = () => null;
   private onBumpCallback: ((ev: NpcBumpEvent) => void) | null = null;
   private extraPedestrians: () => Array<{ x: number; z: number }> = () => [];
+  private extraVehicles: () => Obstacle[] = () => [];
 
   public setPlayerSource(fn: () => THREE.Vector3 | null): void {
     this.playerPos = fn;
@@ -697,6 +705,22 @@ export class PoliceSystem {
 
   public setExtraPedestriansSource(fn: () => Array<{ x: number; z: number }>): void {
     this.extraPedestrians = fn;
+  }
+
+  public setExtraVehiclesSource(fn: () => Obstacle[]): void {
+    this.extraVehicles = fn;
+  }
+
+  /** Live driving patrol cars with heading for civilian traffic obstacle avoidance */
+  public getVehicleObstacles(): Obstacle[] {
+    const out: Obstacle[] = [];
+    for (const p of this.patrols) {
+      if (p.body) {
+        const pose = p.driver.getPose();
+        out.push({ x: pose.x, z: pose.z, r: 2.36, hw: 0.96, fx: Math.sin(pose.yaw), fz: Math.cos(pose.yaw) });
+      }
+    }
+    return out;
   }
 
   /** Live patrol car & foot patrol positions for civilian NPC collision avoidance */
@@ -727,7 +751,16 @@ export class PoliceSystem {
     obstacles.length = 0;
     for (const v of this.vehicles.vehicles) {
       const pos = v.getPosition(this.tmp);
-      obstacles.push({ x: pos.x, z: pos.z, r: 2.3, hw: 1.0 });
+      const yaw = v.getYaw();
+      const moving = v.getSpeedMs() > 1.0;
+      obstacles.push({
+        x: pos.x,
+        z: pos.z,
+        r: 2.3,
+        hw: 1.0,
+        fx: moving ? Math.sin(yaw) : undefined,
+        fz: moving ? Math.cos(yaw) : undefined,
+      });
     }
     const player = this.playerPos();
     if (player) obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5 });
@@ -737,10 +770,20 @@ export class PoliceSystem {
     for (const ped of this.extraPedestrians()) {
       obstacles.push({ x: ped.x, z: ped.z, r: 0.5, hw: 0.5 });
     }
+    for (const veh of this.extraVehicles()) {
+      obstacles.push(veh);
+    }
     for (const p of this.patrols) {
       if (p.body) {
         const pose = p.driver.getPose();
-        obstacles.push({ x: pose.x, z: pose.z, r: 2.3, hw: 1.0 });
+        obstacles.push({
+          x: pose.x,
+          z: pose.z,
+          r: 2.3,
+          hw: 1.0,
+          fx: Math.sin(pose.yaw),
+          fz: Math.cos(pose.yaw),
+        });
       }
     }
 
