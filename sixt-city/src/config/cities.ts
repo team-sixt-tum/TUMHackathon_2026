@@ -80,6 +80,16 @@ export const CITIES: CityConfig[] = [
     mapId: null,
     fallbackStations: [{ locationId: 'BRANCH:17', title: 'Cologne/Bonn Airport', type: 'airport' }],
   },
+  {
+    id: 'palma',
+    name: 'Mallorca',
+    signName: 'Mallorca',
+    aliases: ['palma', 'palma de mallorca', 'majorca', 'pmi'],
+    mcpQueries: ['Palma de Mallorca', 'Mallorca'],
+    km: 1650,
+    mapId: 'mallorca',
+    fallbackStations: [{ locationId: 'BRANCH:3', title: 'Palma de Mallorca Airport', type: 'airport' }],
+  },
 ];
 
 export const DEFAULT_CITY_ID = 'munich';

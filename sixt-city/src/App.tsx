@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getSelectedMapId } from './world/GameMap';
+import { getSelectedMapId, switchMap } from './world/GameMap';
 import { BookingCameraAngle } from './booking/BookingShowroomScene';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
@@ -64,6 +64,21 @@ const INITIAL_HUD: HudSnapshot = {
   debugMode: false,
   upsell: null,
 };
+
+const PENDING_TRIP_KEY = 'sixtcity.pendingTrip';
+
+/** The trip picked on the call before the page reloaded into that city's map */
+function takePendingTrip(): IntroTrip | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_TRIP_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(PENDING_TRIP_KEY);
+    const trip = JSON.parse(raw) as IntroTrip;
+    return trip.city?.mapId === getSelectedMapId() ? trip : null;
+  } catch {
+    return null;
+  }
+}
 
 export const App: React.FC = () => {
   const { isMobile } = useMobileMode();
@@ -220,6 +235,16 @@ export const App: React.FC = () => {
   }, []);
 
   const handleIntroComplete = useCallback((trip: IntroTrip | null) => {
+    // the picked city has its own map: reload into it and carry the trip over
+    if (trip?.city.mapId && trip.city.mapId !== getSelectedMapId()) {
+      try {
+        window.sessionStorage.setItem(PENDING_TRIP_KEY, JSON.stringify(trip));
+      } catch {
+        /* storage blocked: the trip is dropped, the map still switches */
+      }
+      switchMap(trip.city.mapId);
+      return;
+    }
     if (trip) {
       // The trip is the picked city's: its stations and prices. Its playable map plugs in here
       // once it exists (trip.city.mapId); until then every city is driven in the default world.
@@ -241,6 +266,17 @@ export const App: React.FC = () => {
       engineRef.current?.requestPointerLock();
     }
   }, [isMobile]);
+
+  // back from a city switch on the call: skip the title screen, the call already happened
+  const pendingTripRef = useRef<IntroTrip | null | undefined>(undefined);
+  if (pendingTripRef.current === undefined) pendingTripRef.current = takePendingTrip();
+  useEffect(() => {
+    const trip = pendingTripRef.current;
+    if (trip && hud.ready && !hasEnteredWorld && !introActive) {
+      pendingTripRef.current = null;
+      handleIntroComplete(trip);
+    }
+  }, [hud.ready, hasEnteredWorld, introActive, handleIntroComplete]);
 
   const handleCanvasClick = useCallback(() => {
     if (hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
