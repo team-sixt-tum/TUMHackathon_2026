@@ -425,6 +425,13 @@ export class GameEngine {
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),
       getLastImpact: () => this.lastImpact,
       enterVehicleById: (id: string) => this.debugEnterVehicleById(id),
+      getVehiclePose: (id: string) => {
+        const v = this.vehicleManager.vehicles.find((c) => c.config.id === id);
+        if (!v) return null;
+        const p = v.visuals.root.getWorldPosition(new THREE.Vector3());
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.visuals.root.getWorldQuaternion(new THREE.Quaternion()));
+        return { x: p.x, y: p.y, z: p.z, fx: f.x, fz: f.z };
+      },
       getRenderInfo: () => {
         const i = this.rendererManager.renderer.info;
         return {

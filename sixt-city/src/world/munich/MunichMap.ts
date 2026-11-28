@@ -30,6 +30,7 @@ import { blendCarriagewaySplits, normalizeMunichRoads } from './roadCleanup';
 import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
 import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
+import { markStaticSubtree } from '../../engine/staticSubtree';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
 import {
@@ -335,15 +336,28 @@ export class MunichMap implements GameMap {
     this.group.updateMatrixWorld(true);
     const live = new Set<THREE.Object3D>(animated);
     if (this.horizon) live.add(this.horizon);
-    const walk = (o: THREE.Object3D) => {
-      if (live.has(o)) return; // animated subtree keeps its automatic updates
+    // freeze every non-animated node and record which subtrees hold no animated node at all
+    const fullyStatic = new Set<THREE.Object3D>();
+    const freeze = (o: THREE.Object3D): boolean => {
+      if (live.has(o)) return false; // animated subtree keeps its automatic updates
       o.matrixAutoUpdate = false;
       o.matrixWorldAutoUpdate = false;
-      for (const c of o.children) walk(c);
+      let all = true;
+      for (const c of o.children) if (!freeze(c)) all = false;
+      if (all) fullyStatic.add(o);
+      return all;
     };
     // the map group itself stays live (one node) so moving / re-parenting the whole map still works
-    for (const c of this.group.children) walk(c);
+    for (const c of this.group.children) freeze(c);
+    if (perfOff('skip')) return;
+    // the highest fully static nodes are skipped by updateMatrixWorld as a whole
+    const mark = (o: THREE.Object3D) => {
+      if (fullyStatic.has(o)) markStaticSubtree(o);
+      else if (!live.has(o)) for (const c of o.children) mark(c);
+    };
+    for (const c of this.group.children) mark(c);
   }
+
 
   /* ================================================================ ground, roads */
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markStaticSubtree, unmarkStaticSubtree } from '../engine/staticSubtree';
 
 /**
  * A parked car does not change until someone drives it, hits it or it gets damaged. Its opaque
@@ -50,7 +51,11 @@ export class ParkedCarBatch {
     if (!batch.hidden.length) return null;
     batch.group.matrixAutoUpdate = false;
     root.add(batch.group);
-    for (const mesh of batch.hidden) mesh.visible = false;
+    for (const mesh of batch.hidden) {
+      mesh.visible = false;
+      // the car is asleep: its hidden originals need no matrix updates until it wakes
+      markStaticSubtree(mesh);
+    }
     return batch;
   }
 
@@ -66,7 +71,10 @@ export class ParkedCarBatch {
   public dispose(): void {
     if (!this.active) return;
     this.active = false;
-    for (const mesh of this.hidden) mesh.visible = true;
+    for (const mesh of this.hidden) {
+      unmarkStaticSubtree(mesh);
+      mesh.visible = true;
+    }
     this.group.removeFromParent();
     for (const c of this.group.children) (c as THREE.Mesh).geometry.dispose();
     this.hidden.length = 0;
