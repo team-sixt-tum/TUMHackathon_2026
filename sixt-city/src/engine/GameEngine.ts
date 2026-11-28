@@ -663,7 +663,9 @@ export class GameEngine {
       this.vehicleManager.vehicles[0];
     if (!vehicle) return;
 
-    const route = this.gameMap.getDriveOffRoute?.() ?? [];
+    // booked at the upgrade run's finish gate: the finale carries on from where the car was left
+    const rollOn = this.buildFinishRollRoute(vehicle);
+    const route = rollOn ?? this.gameMap.getDriveOffRoute?.() ?? [];
     this.setPausedForMenu(true, true);
     this.audio.start();
     this.audio.thud(1.8);
@@ -674,12 +676,52 @@ export class GameEngine {
       vehicle,
       allVehicles: this.vehicleManager.vehicles,
       route,
+      continueFromCar: rollOn !== null,
       getCharacterModel: () => this.character.getModelGroup(),
       setShadowFocus: (x, z) => {
         if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
       },
     });
     this.vehicleManager.updateLod(vehicle.visuals.root.position);
+  }
+
+  /**
+   * A short route from the car's own position out through the finish gate (Munich: the Siegestor)
+   * and a little way up the road behind it. Null when the car is not standing at the gate.
+   */
+  private buildFinishRollRoute(vehicle: VehicleController): Array<{ x: number; z: number }> | null {
+    const fg = this.gameMap.upsellRun?.finishGate;
+    if (!fg) return null;
+    const pos = vehicle.visuals.root.position;
+    const fwd = vehicle.getForwardDirection(new THREE.Vector3());
+    // the run drives through the gate against its yaw
+    const nx = -Math.sin(fg.yaw);
+    const nz = -Math.cos(fg.yaw);
+    const ahead = (pos.x - fg.x) * nx + (pos.z - fg.z) * nz;
+    const lateral = (pos.x - fg.x) * nz - (pos.z - fg.z) * nx;
+    const facing = fwd.x * nx + fwd.z * nz;
+    if (ahead < -45 || ahead > 40 || Math.abs(lateral) > 14 || facing < 0.3) return null;
+
+    const axis = (d: number) => ({ x: fg.x + nx * d, z: fg.z + nz * d });
+    // stop at most this far behind the gate: the road carries on, the map does not for long
+    const endD = Math.max(ahead + 14, Math.min(ahead + 45, 55));
+    const joinD = ahead + Math.min(18, (endD - ahead) * 0.5);
+    const p0 = { x: pos.x, z: pos.z };
+    const c1 = { x: pos.x + fwd.x * 7, z: pos.z + fwd.z * 7 };
+    const c2 = axis(joinD - 7);
+    const p3 = axis(joinD);
+    const route = [p0];
+    // ease from the car's own heading onto the gate axis
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10;
+      const u = 1 - t;
+      route.push({
+        x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p3.x,
+        z: u * u * u * p0.z + 3 * u * u * t * c1.z + 3 * u * t * t * c2.z + t * t * t * p3.z,
+      });
+    }
+    route.push(axis(endD));
+    return route;
   }
 
   public replayDriveOffCutscene(): void {
