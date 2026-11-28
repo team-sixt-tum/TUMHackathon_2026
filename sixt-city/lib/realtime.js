@@ -16,15 +16,21 @@ export const REALTIME_SESSIONS = {
   intro: { voice: 'ash', speed: 1.0 },
   /** Cara, the SIXT concierge who calls while you drive */
   cara: { voice: 'marin', speed: 1.08 },
+  /** Clara, the SIXT AI booking advisor */
+  advisor: { voice: 'marin', speed: 1.0 },
 };
 
 function readOpenAiKey() {
   const fromEnv = process.env.OPENAI_KEY || process.env.OPENAI_API_KEY;
   if (fromEnv) return fromEnv.trim();
-  // local development: sixt-city/.env (gitignored, never present on a deployment);
+  // local development: sixt-city/.env or repo-root .env (gitignored, never present on a deployment);
   // found from this file, whatever directory the server was started in
   const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const candidates = [path.resolve(appDir, '.env'), path.resolve(process.cwd(), '.env')];
+  const candidates = [
+    path.resolve(appDir, '..', '.env'),
+    path.resolve(appDir, '.env'),
+    path.resolve(process.cwd(), '.env'),
+  ];
   for (const envPath of candidates) {
     try {
       const match = fs.readFileSync(envPath, 'utf8').match(/^\s*OPENAI(?:_API)?_KEY\s*=\s*["']?([^"'\r\n]+)/im);

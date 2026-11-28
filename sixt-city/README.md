@@ -174,32 +174,6 @@ driving. The radio pauses with the booking overlay and is muted by `M`.
 
 ---
 
-## Pedestrians (NPCs)
-
-People walk the sidewalks, pedestrian streets and park paths of the Munich map. They stop for
-you on foot, jump aside when a car comes at them fast and get knocked over when you hit them.
-Their number follows the graphics preset (10 / 18 / 26).
-
-Models: three rigged RenderPeople characters (CC BY 4.0, credits in
-`public/models/npc/CREDITS.md`). They are not in the repo; download them once with your
-Sketchfab token (same as for the cars):
-
-```bash
-SKETCHFAB_API_TOKEN="your_token_here" python3 models/download_characters.py
-```
-
-`npm run dev` then builds light copies (`tools/optimize-characters.mjs`, ~40% triangles,
-textures at most 1024 px). Without the files the player model stands in for every pedestrian.
-
-- `src/config/npcConfig.ts`: model list, counts, speeds, distances
-- `src/npc/NpcManager.ts`: spawning around the player, walking, reactions to cars and the player
-- `src/npc/retarget.ts`: puts the Mixamo idle / walk / run clips onto any humanoid rig (Mixamo,
-  Unreal, Biped, RenderPeople bone names)
-- Walkways: `MunichMap.pedestrianPaths` (OSM pedestrian streets and park paths, plus sidewalks
-  generated beside every drivable street)
-
-Debug (browser console): `__SIXT_CITY__.getNpcInfo()`, `__SIXT_CITY__.getNpcPositions()`.
-
 ## Police Patrols (Munich)
 
 BMW 320i patrol cars with two officers each drive the Munich streets: right-hand lane, smooth
@@ -250,4 +224,4 @@ Missing or unplaced models never break startup — the loader checks availabilit
 
 - **Mock Booking Flow**: All reservations, pricing, and confirmation codes in `src/booking/bookingService.ts` are clearly labeled mock data. Replace `submitMockBooking()` with the real SIXT booking API when moving beyond hackathon demo scope.
 - **Procedural Assets**: All environment geometry, textures, ocean water, character, and fallback vehicles are generated procedurally in code so the project runs immediately out of the box with zero external binary dependencies.
-- **Audio & Traffic**: Ambient traffic AI is intentionally omitted (pedestrians exist, see above) to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.
+- **Audio & Traffic**: Ambient traffic AI and WebAudio engine synthesis are intentionally omitted to keep frame rates locked at 60 FPS on laptops and keep the focus on responsive test-driving.

@@ -739,12 +739,14 @@ function sharedParentModelsPlugin(): Plugin {
 }
 
 /**
- * POST /api/intro/realtime-session (Rico, intro) and /api/cara/realtime-session (Cara, in-game
- * calls): the same handlers that run as serverless functions on a deployment (api/).
+ * POST /api/intro/realtime-session (Rico, intro), /api/cara/realtime-session (Cara, in-game
+ * calls), and /api/advisor/realtime-session (Clara, SIXT AI Advisor): shared handlers that
+ * also run as serverless functions on a deployment (api/).
  */
 const REALTIME_ROUTES: Record<string, ReturnType<typeof realtimeSessionHandler>> = {
   '/api/intro/realtime-session': realtimeSessionHandler('intro'),
   '/api/cara/realtime-session': realtimeSessionHandler('cara'),
+  '/api/advisor/realtime-session': realtimeSessionHandler('advisor'),
 };
 
 function introRealtimePlugin(): Plugin {

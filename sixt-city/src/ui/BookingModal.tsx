@@ -62,15 +62,16 @@ import {
 import { upsellStore } from '../upsell/upsellStore';
 import { useUpsellVersion } from './UpsellHud';
 
+export type BookingStep = 0 | 1 | 2 | 3;
+
 interface BookingModalProps {
   vehicle: VehicleConfig;
   mcpFleet: McpFleetState;
+  initialStep?: BookingStep;
   onCameraAngleChange: (angle: BookingCameraAngle) => void;
   onConfirmed: (payload: BookingSuccessPayload) => void;
   onClose: () => void;
 }
-
-type BookingStep = 0 | 1 | 2 | 3;
 
 const STEP_TABS: Array<{ id: BookingStep; num: string; label: string; angle: BookingCameraAngle }> = [
   { id: 0, num: '01', label: 'EXTRAS', angle: 'hero' },
@@ -118,14 +119,17 @@ function formatShortDate(iso: string): string {
 export const BookingModal: React.FC<BookingModalProps> = ({
   vehicle,
   mcpFleet,
+  initialStep = 0,
   onCameraAngleChange,
   onConfirmed,
   onClose,
 }) => {
   const mcpOffer = mcpFleet.offersByVehicleId[vehicle.id] ?? null;
 
-  const [step, setStep] = useState<BookingStep>(0);
-  const [cameraAngle, setCameraAngle] = useState<BookingCameraAngle>('hero');
+  const [step, setStep] = useState<BookingStep>(initialStep);
+  const [cameraAngle, setCameraAngle] = useState<BookingCameraAngle>(
+    () => STEP_TABS.find((t) => t.id === initialStep)?.angle ?? 'hero'
+  );
   const [showMoreCatalog, setShowMoreCatalog] = useState(false);
 
   const [pickupDate, setPickupDate] = useState(mcpFleet.pickupDate);

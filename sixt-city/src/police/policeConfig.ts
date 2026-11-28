@@ -6,12 +6,12 @@
  */
 
 /** Total police officers on the map (patrol cars carry two each, foot patrols walk in pairs) */
-export const POLICE_NPC_COUNT = 10;
+export const POLICE_NPC_COUNT = 18;
 /** Random seed for spawn spots, routes and how often cars pull over */
 export const POLICE_SEED = 1337;
 
-/** Share of officer pairs that drive a patrol car (the rest walk once rigged models exist) */
-export const PATROL_CAR_SHARE = 0.6;
+/** Share of officer pairs that drive a patrol car (the rest walk as animated foot patrols) */
+export const PATROL_CAR_SHARE = 0.45;
 /** Hard cap on patrol cars (performance: each car is a full 630k-triangle model) */
 export const MAX_PATROL_CARS = 6;
 

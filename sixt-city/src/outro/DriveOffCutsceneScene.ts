@@ -177,6 +177,8 @@ export class DriveOffCutsceneScene {
   }
 
   public getAudioState(): VehicleAudioState {
+    // Gently pull back engine & radio during the celebratory stinger so the outro mix stays clean
+    const stingerWindow = this.time < 3.2;
     return {
       active: true,
       inside: false,
@@ -186,6 +188,8 @@ export class DriveOffCutsceneScene {
       throttle: this.simThrottle,
       speed: this.speedMs,
       slip: this.simSlip,
+      engineScale: stingerWindow ? 0.65 : 0.85,
+      radioScale: stingerWindow ? 0.2 : 0.65,
     };
   }
 

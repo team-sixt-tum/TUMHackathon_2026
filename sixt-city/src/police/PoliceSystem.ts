@@ -296,17 +296,25 @@ export class PoliceSystem {
     if (n <= 0 || !this.officers.ready || !this.net) return;
     const net = this.net;
     const rng = makeRng(seed * 104729 + 17);
-    const candidates = net.lanes.filter((l) => {
-      if (l.length < 40 || l.roadClass < 1) return false;
+    const eligible = net.lanes.filter((l) => l.length >= 30 && l.roadClass >= 1);
+    const nearPool = eligible.filter((l) => {
       const d = Math.hypot(l.pts[0] - spawn.x, l.pts[1] - spawn.z);
-      return d > 40 && d < 420;
+      return d >= 18 && d <= 105;
     });
-    const pool = candidates.length > 0 ? candidates : net.lanes;
+    const cityPool = eligible.filter((l) => {
+      const d = Math.hypot(l.pts[0] - spawn.x, l.pts[1] - spawn.z);
+      return d >= 40 && d <= 290;
+    });
+    const fallbackPool = eligible.length > 0 ? eligible : net.lanes;
     const used: Array<[number, number]> = [];
-    for (let i = 0, attempt = 0; i < n && attempt < 300; attempt++) {
+    // Place the first two foot patrols right near the player / SIXT station so walking officers are clearly visible
+    const nearTarget = Math.min(2, n);
+    for (let i = 0, attempt = 0; i < n && attempt < 400; attempt++) {
+      const pool = i < nearTarget && nearPool.length > 0 ? nearPool : cityPool.length > 0 ? cityPool : fallbackPool;
+      const minGap = i < nearTarget ? 36 : 68;
       const lane = pool[Math.floor(rng() * pool.length)];
       const x = lane.pts[0], z = lane.pts[1];
-      if (used.some(([ux, uz]) => Math.hypot(ux - x, uz - z) < 120)) continue;
+      if (used.some(([ux, uz]) => Math.hypot(ux - x, uz - z) < minGap)) continue;
       const a = this.officers.create(i * 2);
       const b = this.officers.create(i * 2 + 1);
       if (!a || !b) return;

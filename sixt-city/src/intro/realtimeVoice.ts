@@ -1,8 +1,13 @@
+import { voiceDucking } from '../audio/voiceDucking';
+
 /**
  * Thin WebRTC client for the OpenAI Realtime API ("ChatGPT live" voice).
  * The API key stays on the dev server: /api/intro/realtime-session hands out a
  * short-lived client secret that is only good for one call.
  */
+
+let nextDuckTokenSeq = 0;
+const SPEAKING_RELEASE_HOLD_MS = 400;
 
 export interface RealtimeTool {
   type: 'function';
@@ -20,6 +25,8 @@ export interface RealtimeVoiceHandlers {
   /** return value is sent back to the model as the tool result */
   onToolCall: (name: string, args: Record<string, unknown>) => unknown | Promise<unknown>;
   onSpeakingChange: (speaking: boolean) => void;
+  /** fires when server VAD detects the player starting / stopping speech */
+  onUserSpeakingChange?: (speaking: boolean) => void;
 }
 
 interface ServerEvent {
@@ -42,10 +49,38 @@ export class RealtimeVoice {
   private levelBuf: Uint8Array<ArrayBuffer> | null = null;
   private responding = false;
   private closed = false;
+  private muted = false;
+  private handsFree = false;
+  private readonly duckId = `realtime-voice-${++nextDuckTokenSeq}`;
+  private assistantSpeaking = false;
+  private userTalking = false;
+  private releaseHoldTimer: number | null = null;
 
   constructor(private readonly handlers: RealtimeVoiceHandlers) {
     this.audioEl = document.createElement('audio');
     this.audioEl.autoplay = true;
+    this.audioEl.volume = 1.0;
+  }
+
+  private syncDucking(): void {
+    if (this.closed) return;
+    if (this.assistantSpeaking || this.userTalking) {
+      if (this.releaseHoldTimer !== null) {
+        window.clearTimeout(this.releaseHoldTimer);
+        this.releaseHoldTimer = null;
+      }
+      voiceDucking.acquire(this.duckId, 'speaking');
+      return;
+    }
+    // Brief hold before relaxing from 'speaking' -> 'call' avoids pumping between phrases or PTT -> reply
+    if (this.releaseHoldTimer === null) {
+      this.releaseHoldTimer = window.setTimeout(() => {
+        this.releaseHoldTimer = null;
+        if (!this.closed && !this.assistantSpeaking && !this.userTalking) {
+          voiceDucking.acquire(this.duckId, 'call');
+        }
+      }, SPEAKING_RELEASE_HOLD_MS);
+    }
   }
 
   /** fires when the player has granted microphone access */
@@ -55,91 +90,116 @@ export class RealtimeVoice {
     return this.micTrack !== null;
   }
 
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.micTrack && this.handsFree) {
+      this.micTrack.enabled = !muted;
+    }
+  }
+
   public async connect(opts: {
     instructions: string;
     tools: RealtimeTool[];
     opener: string;
     /** endpoint that mints the client secret (it decides the voice); default: the intro caller */
     sessionUrl?: string;
+    handsFree?: boolean;
   }): Promise<void> {
-    const sessionUrl = opts.sessionUrl ?? '/api/intro/realtime-session';
-    const tokenRes = await fetch(sessionUrl, { method: 'POST' });
-    const tokenText = await tokenRes.text();
-    let token: { clientSecret?: string; model?: string; error?: string };
+    this.handsFree = Boolean(opts.handsFree);
+    voiceDucking.acquire(this.duckId, 'call');
     try {
-      token = JSON.parse(tokenText) as typeof token;
-    } catch {
-      // a static host answers unknown routes with an HTML page: the server part is not deployed
-      throw new Error(`${sessionUrl} is not served by this deployment (HTTP ${tokenRes.status}, no JSON)`);
-    }
-    if (!tokenRes.ok || !token.clientSecret) {
-      throw new Error(token.error ?? `Realtime session failed (HTTP ${tokenRes.status})`);
-    }
-    if (this.closed) return;
-
-    const pc = new RTCPeerConnection();
-    this.pc = pc;
-
-    pc.ontrack = (e) => {
-      const stream = e.streams[0];
-      this.audioEl.srcObject = stream;
-      void this.audioEl.play().catch(() => undefined);
+      const sessionUrl = opts.sessionUrl ?? '/api/intro/realtime-session';
+      const tokenRes = await fetch(sessionUrl, { method: 'POST' });
+      const tokenText = await tokenRes.text();
+      let token: { clientSecret?: string; model?: string; error?: string };
       try {
-        this.audioCtx = new AudioContext();
-        const src = this.audioCtx.createMediaStreamSource(stream);
-        this.analyser = this.audioCtx.createAnalyser();
-        this.analyser.fftSize = 256;
-        this.levelBuf = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
-        src.connect(this.analyser);
+        token = JSON.parse(tokenText) as typeof token;
       } catch {
-        // level meter is cosmetic
+        // a static host answers unknown routes with an HTML page: the server part is not deployed
+        throw new Error(`${sessionUrl} is not served by this deployment (HTTP ${tokenRes.status}, no JSON)`);
       }
-    };
+      if (!tokenRes.ok || !token.clientSecret) {
+        throw new Error(token.error ?? `Realtime session failed (HTTP ${tokenRes.status})`);
+      }
+      if (this.closed) {
+        voiceDucking.release(this.duckId);
+        return;
+      }
 
-    // The call starts right away; the mic joins once (and if) the player allows it.
-    // Without it the player answers by tapping the on-screen choices.
-    const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
-    void navigator.mediaDevices
-      ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-      .then(async (mic) => {
-        const track = mic.getAudioTracks()[0];
-        if (!track || this.closed) {
-          track?.stop();
-          return;
+      const pc = new RTCPeerConnection();
+      this.pc = pc;
+
+      pc.ontrack = (e) => {
+        const stream = e.streams[0];
+        this.audioEl.srcObject = stream;
+        void this.audioEl.play().catch(() => undefined);
+        try {
+          this.audioCtx = new AudioContext();
+          const src = this.audioCtx.createMediaStreamSource(stream);
+          this.analyser = this.audioCtx.createAnalyser();
+          this.analyser.fftSize = 256;
+          this.levelBuf = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
+          src.connect(this.analyser);
+        } catch {
+          // level meter is cosmetic
         }
-        track.enabled = false;
-        await transceiver.sender.replaceTrack(track);
-        this.micTrack = track;
-        this.onMicReady?.();
-      })
-      .catch(() => undefined);
+      };
 
-    const channel = pc.createDataChannel('oai-events');
-    this.channel = channel;
-    channel.onmessage = (e) => this.handleEvent(JSON.parse(String(e.data)) as ServerEvent);
-    const opened = new Promise<void>((resolve, reject) => {
-      channel.onopen = () => resolve();
-      channel.onerror = () => reject(new Error('Realtime data channel failed'));
-      window.setTimeout(() => reject(new Error('Realtime connection timed out')), 12000);
-    });
+      // The call starts right away; the mic joins once (and if) the player allows it.
+      // Without it the player answers by tapping the on-screen choices or typing.
+      const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
+      void navigator.mediaDevices
+        ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        .then(async (mic) => {
+          const track = mic.getAudioTracks()[0];
+          if (!track || this.closed) {
+            track?.stop();
+            return;
+          }
+          track.enabled = this.handsFree ? !this.muted : false;
+          await transceiver.sender.replaceTrack(track);
+          this.micTrack = track;
+          this.onMicReady?.();
+        })
+        .catch(() => undefined);
 
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    const sdpRes = await fetch(`https://api.openai.com/v1/realtime/calls?model=${token.model ?? 'gpt-realtime'}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token.clientSecret}`, 'Content-Type': 'application/sdp' },
-      body: offer.sdp,
-    });
-    if (!sdpRes.ok) throw new Error(`Realtime call rejected (HTTP ${sdpRes.status})`);
-    await pc.setRemoteDescription({ type: 'answer', sdp: await sdpRes.text() });
-    await opened;
-    if (this.closed) return;
+      const channel = pc.createDataChannel('oai-events');
+      this.channel = channel;
+      channel.onmessage = (e) => this.handleEvent(JSON.parse(String(e.data)) as ServerEvent);
+      const opened = new Promise<void>((resolve, reject) => {
+        channel.onopen = () => resolve();
+        channel.onerror = () => reject(new Error('Realtime data channel failed'));
+        window.setTimeout(() => reject(new Error('Realtime connection timed out')), 12000);
+      });
 
-    this.send({
-      type: 'session.update',
-      session: { type: 'realtime', instructions: opts.instructions, tools: opts.tools, tool_choice: 'auto' },
-    });
-    this.sendUserText(opts.opener);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      const sdpRes = await fetch(`https://api.openai.com/v1/realtime/calls?model=${token.model ?? 'gpt-realtime'}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token.clientSecret}`, 'Content-Type': 'application/sdp' },
+        body: offer.sdp,
+      });
+      if (!sdpRes.ok) throw new Error(`Realtime call rejected (HTTP ${sdpRes.status})`);
+      await pc.setRemoteDescription({ type: 'answer', sdp: await sdpRes.text() });
+      await opened;
+      if (this.closed) {
+        voiceDucking.release(this.duckId);
+        return;
+      }
+
+      this.send({
+        type: 'session.update',
+        session: { type: 'realtime', instructions: opts.instructions, tools: opts.tools, tool_choice: 'auto' },
+      });
+      this.sendUserText(opts.opener);
+    } catch (err) {
+      voiceDucking.release(this.duckId);
+      throw err;
+    }
   }
 
   private send(event: Record<string, unknown>): void {
@@ -160,11 +220,25 @@ export class RealtimeVoice {
         this.handlers.onAssistantDone();
         break;
       case 'output_audio_buffer.started':
+        this.assistantSpeaking = true;
+        this.syncDucking();
         this.handlers.onSpeakingChange(true);
         break;
       case 'output_audio_buffer.stopped':
       case 'output_audio_buffer.cleared':
+        this.assistantSpeaking = false;
+        this.syncDucking();
         this.handlers.onSpeakingChange(false);
+        break;
+      case 'input_audio_buffer.speech_started':
+        this.userTalking = true;
+        this.syncDucking();
+        this.handlers.onUserSpeakingChange?.(true);
+        break;
+      case 'input_audio_buffer.speech_stopped':
+        this.userTalking = false;
+        this.syncDucking();
+        this.handlers.onUserSpeakingChange?.(false);
         break;
       case 'conversation.item.input_audio_transcription.completed':
         if (ev.transcript?.trim()) this.handlers.onUserTranscript(ev.transcript.trim());
@@ -226,6 +300,8 @@ export class RealtimeVoice {
     this.interrupt();
     this.send({ type: 'input_audio_buffer.clear' });
     this.micTrack.enabled = true;
+    this.userTalking = true;
+    this.syncDucking();
     return true;
   }
 
@@ -233,6 +309,8 @@ export class RealtimeVoice {
   public stopTalking(): void {
     if (!this.micTrack || !this.micTrack.enabled) return;
     this.micTrack.enabled = false;
+    this.userTalking = false;
+    this.syncDucking();
     this.send({ type: 'input_audio_buffer.commit' });
     this.send({ type: 'response.create' });
   }
@@ -241,6 +319,8 @@ export class RealtimeVoice {
   public cancelTalking(): void {
     if (!this.micTrack || !this.micTrack.enabled) return;
     this.micTrack.enabled = false;
+    this.userTalking = false;
+    this.syncDucking();
     this.send({ type: 'input_audio_buffer.clear' });
   }
 
@@ -258,6 +338,13 @@ export class RealtimeVoice {
 
   public close(): void {
     this.closed = true;
+    this.assistantSpeaking = false;
+    this.userTalking = false;
+    if (this.releaseHoldTimer !== null) {
+      window.clearTimeout(this.releaseHoldTimer);
+      this.releaseHoldTimer = null;
+    }
+    voiceDucking.release(this.duckId);
     this.micTrack?.stop();
     this.micTrack = null;
     this.channel?.close();

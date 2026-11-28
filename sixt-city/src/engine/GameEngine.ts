@@ -884,6 +884,13 @@ export class GameEngine {
     this.audio.phoneRing();
   }
 
+  /** Drive the 3D phone-to-ear pose (on foot), reserve Space for push-to-talk, and duck city audio */
+  public setAdvisorCallState(active: boolean, voiceLevel = 0, playerTalking = false): void {
+    this.character?.setPhoneCallState(active && this.mode === 'character', voiceLevel, playerTalking);
+    this.input?.setBlockedKeys(active ? ['Space'] : []);
+    this.audio.setCallDucking(active);
+  }
+
   /** Call from a user gesture: browsers only allow audio after interaction */
   public startAudio(): void {
     this.audio.start();

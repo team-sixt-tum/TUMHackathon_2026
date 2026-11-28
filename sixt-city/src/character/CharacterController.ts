@@ -43,6 +43,18 @@ export class CharacterController {
   private currentAnimState: 'idle' | 'walk' | 'run' | 'jump' = 'idle';
   private disposed = false;
 
+  // 3D in-game phone call pose (hand + smartphone raised to the right ear when on foot)
+  private phoneCallActive = false;
+  private phoneBlend = 0;
+  private phoneVoiceLevel = 0;
+  private phonePlayerTalking = false;
+  private phoneAnimTime = 0;
+  private phoneBones = new Map<string, THREE.Object3D>();
+  private phoneMesh: THREE.Group | null = null;
+  private phoneScreenMat: THREE.MeshBasicMaterial | null = null;
+  private procPhoneMesh: THREE.Group | null = null;
+  private phoneHandLocalBasis: { f: THREE.Vector3; a: THREE.Vector3; n: THREE.Vector3 } | null = null;
+
   // Foot grounding: the skinned model node, sole sample points (in the local space of the
   // foot / toe bone that drives them) and the smoothed ground height the feet stand on.
   private modelNode: THREE.Object3D | null = null;
@@ -196,6 +208,14 @@ export class CharacterController {
     };
     buildArm(this.leftArmPivot, -0.31);
     buildArm(this.rightArmPivot, 0.31);
+
+    // Fallback smartphone attached to the procedural right arm (shown during calls while GLB loads)
+    const procPhone = this.createSmartphoneMesh(false);
+    procPhone.position.set(0.03, -0.52, 0.04);
+    procPhone.rotation.set(0, Math.PI * 0.5, 0.15);
+    procPhone.visible = false;
+    this.rightArmPivot.add(procPhone);
+    this.procPhoneMesh = procPhone;
 
     // Left & Right Legs
     const buildLeg = (pivot: THREE.Group, x: number) => {
@@ -382,6 +402,7 @@ export class CharacterController {
       // Still in the rest pose here (no action has played yet): remember where the soles are
       this.soleSamples = this.collectSoleSamples(model);
       this.modelNode = model;
+      this.setupPhoneCallRig(model);
 
       this.modelGroup = wrapper;
       this.mixer = mixer;
@@ -706,6 +727,7 @@ export class CharacterController {
       }
 
       this.mixer.update(dt);
+      this.applyPhoneCallPose(dt);
       this.plantSoles();
       return;
     }
@@ -739,6 +761,15 @@ export class CharacterController {
       this.torsoGroup.position.y = 0.92 + Math.sin(this.animPhase) * 0.012;
       this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0, 8 * dt);
     }
+
+    if (this.phoneCallActive) {
+      this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -2.15, 8 * dt);
+      this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0.35, 8 * dt);
+      if (this.procPhoneMesh) this.procPhoneMesh.visible = true;
+    } else {
+      this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0, 8 * dt);
+      if (this.procPhoneMesh) this.procPhoneMesh.visible = false;
+    }
   }
 
   /**
@@ -767,6 +798,309 @@ export class CharacterController {
     this.root.rotation.y = this.facingYaw;
   }
 
+  /** Toggle 3D phone-to-ear animation (only visible while on foot) */
+  public setPhoneCallState(active: boolean, voiceLevel = 0, playerTalking = false): void {
+    this.phoneCallActive = active;
+    this.phoneVoiceLevel = THREE.MathUtils.clamp(voiceLevel, 0, 1);
+    this.phonePlayerTalking = playerTalking;
+  }
+
+  private createSmartphoneMesh(trackScreen: boolean): THREE.Group {
+    const phone = new THREE.Group();
+    phone.name = 'AdvisorSmartphone';
+    const w = 0.078;
+    const h = 0.158;
+    const d = 0.011;
+
+    // Metallic titanium-silver side frame so the smartphone silhouette reads clearly from behind
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.004, h + 0.004, d - 0.002),
+      new THREE.MeshStandardMaterial({ color: 0x8e95a3, roughness: 0.28, metalness: 0.85 })
+    );
+    frame.castShadow = true;
+    phone.add(frame);
+
+    // Matte dark graphite back & body
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.3, metalness: 0.65 })
+    );
+    body.castShadow = true;
+    phone.add(body);
+
+    // Rear camera island (clearly visible from third-person camera behind character)
+    const island = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.036, 0.0035),
+      new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.18, metalness: 0.85 })
+    );
+    island.position.set(-0.017, 0.048, -d / 2 - 0.0016);
+    phone.add(island);
+
+    const lensMat = new THREE.MeshStandardMaterial({ color: 0x26344d, roughness: 0.08, metalness: 0.95 });
+    for (const [lx, ly] of [
+      [-0.023, 0.056],
+      [-0.023, 0.04],
+      [-0.01, 0.048],
+    ]) {
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.0025, 10), lensMat);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(lx, ly, -d / 2 - 0.0034);
+      phone.add(lens);
+    }
+
+    // Front screen (+Z side facing inward toward ear/cheek) with subtle SIXT call glow
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a, toneMapped: false });
+    if (trackScreen) this.phoneScreenMat = screenMat;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.007, h - 0.009), screenMat);
+    screen.position.z = d / 2 + 0.0005;
+    phone.add(screen);
+
+    return phone;
+  }
+
+  /** Collect Mixamo bones and attach the 3D smartphone to the right hand in local bone space */
+  private setupPhoneCallRig(model: THREE.Object3D): void {
+    this.phoneBones.clear();
+    model.updateMatrixWorld(true);
+    model.traverse((o) => {
+      if ((o as THREE.Bone).isBone) {
+        const key = o.name.replace(/^mixamorig:?/, '').replace(/_\d+$/, '');
+        if (!this.phoneBones.has(key)) this.phoneBones.set(key, o);
+      }
+    });
+
+    const hand = this.phoneBones.get('RightHand');
+    const middle = this.phoneBones.get('RightHandMiddle1');
+    const index = this.phoneBones.get('RightHandIndex1');
+    const pinky = this.phoneBones.get('RightHandPinky1');
+    if (!hand || !middle || !index || !pinky) return;
+
+    hand.updateWorldMatrix(true, true);
+    const origin = hand.getWorldPosition(new THREE.Vector3());
+    const fWorld = middle.getWorldPosition(new THREE.Vector3()).sub(origin).normalize();
+    const acrossWorld = index.getWorldPosition(new THREE.Vector3()).sub(pinky.getWorldPosition(new THREE.Vector3()));
+    const nWorld = acrossWorld.clone().cross(fWorld).normalize();
+    const aWorld = fWorld.clone().cross(nWorld).normalize();
+
+    const handInvQuat = hand.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const fLocal = fWorld.clone().applyQuaternion(handInvQuat).normalize();
+    const nLocal = nWorld.clone().applyQuaternion(handInvQuat).normalize();
+    const aLocal = aWorld.clone().applyQuaternion(handInvQuat).normalize();
+    this.phoneHandLocalBasis = { f: fLocal, a: aLocal, n: nLocal };
+
+    const handWorldScale = hand.getWorldScale(new THREE.Vector3());
+    const invScale = 1 / Math.max(0.0001, (handWorldScale.x + handWorldScale.y + handWorldScale.z) / 3);
+
+    const phone = this.createSmartphoneMesh(true);
+    phone.scale.setScalar(invScale);
+    // Right-hand anatomy (handshake rule): fLocal = along fingers, aLocal = pinky->index/thumb, nLocal = out of palm.
+    // Phone axes: +X width (fingertips->wrist = -fLocal), +Y tall/long side (along thumb/index = aLocal), +Z screen (nLocal).
+    const basis = new THREE.Matrix4().makeBasis(fLocal.clone().negate(), aLocal, nLocal);
+    phone.quaternion.setFromRotationMatrix(basis);
+    // Slight natural grip tilt inside the cupped palm
+    phone.rotateZ(THREE.MathUtils.degToRad(-8));
+    // Sit phone inside the palm & curled fingers so the dark back faces outward and the screen faces the ear
+    phone.position
+      .set(0, 0, 0)
+      .addScaledVector(fLocal, 0.056 * invScale)
+      .addScaledVector(nLocal, 0.026 * invScale)
+      .addScaledVector(aLocal, 0.022 * invScale);
+    phone.visible = false;
+    hand.add(phone);
+    this.phoneMesh = phone;
+  }
+
+  /**
+   * Procedurally raises Gavin's right arm, hand and smartphone to his right ear after the Mixamo
+   * mixer runs, in two clear phases so the phone is already clearly visible in hand while rising:
+   * - Phase 1 (0 -> 0.58): smartphone immediately appears in right hand and lifts up beside the cheek
+   * - Phase 2 (0.45 -> 1.0): smoothly tucks the phone inward snugly against the right ear
+   */
+  private applyPhoneCallPose(dt: number): void {
+    const targetBlend = this.phoneCallActive ? 1 : 0;
+    // Deliberate ~0.85s raise so the phone in hand is clearly visible before touching the ear
+    const speed = this.phoneCallActive ? 1.18 : 1.9;
+    if (this.phoneBlend < targetBlend) {
+      this.phoneBlend = Math.min(targetBlend, this.phoneBlend + dt * speed);
+    } else if (this.phoneBlend > targetBlend) {
+      this.phoneBlend = Math.max(targetBlend, this.phoneBlend - dt * speed);
+    }
+
+    const b = this.phoneBlend;
+    // Show the smartphone immediately as soon as the call starts (and keep visible until lowered)
+    if (this.phoneMesh) {
+      this.phoneMesh.visible = this.phoneCallActive || b > 0.02;
+      if (this.phoneScreenMat) {
+        this.phoneScreenMat.color.set(0xff6a1a).multiplyScalar(0.45 + this.phoneVoiceLevel * 0.65);
+      }
+    }
+
+    if (b <= 0.001) return;
+
+    this.phoneAnimTime += dt;
+    const smooth = (edge0: number, edge1: number, x: number) => {
+      const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    // p1: lifts arm from relaxed side pose up to visible mid-raise pose beside the head (Image 1)
+    const p1 = smooth(0.0, 0.58, b);
+    // p2: tucks phone smoothly from beside the cheek right onto the right ear (Image 2)
+    const p2 = smooth(0.42, 1.0, b);
+    // gripW: hand & fingers wrap around the phone right at the start so the phone sits firmly in hand immediately
+    const gripW = smooth(0.0, 0.25, b);
+
+    const head = this.phoneBones.get('Head');
+    const shoulder = this.phoneBones.get('RightShoulder');
+    const arm = this.phoneBones.get('RightArm');
+    const foreArm = this.phoneBones.get('RightForeArm');
+    const hand = this.phoneBones.get('RightHand');
+    if (!head || !arm || !foreArm || !hand) return;
+
+    this.root.updateMatrixWorld(true);
+
+    const rootQuat = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const leftDir = new THREE.Vector3(1, 0, 0).applyQuaternion(rootQuat).normalize();
+    const rightDir = leftDir.clone().negate();
+    const upDir = new THREE.Vector3(0, 1, 0).applyQuaternion(rootQuat).normalize();
+    const fwdDir = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).normalize();
+
+    const applyWorldDeltaBlended = (bone: THREE.Object3D, deltaWorld: THREE.Quaternion, weight: number) => {
+      const animQuat = bone.quaternion.clone();
+      const curWorld = bone.getWorldQuaternion(new THREE.Quaternion());
+      const targetWorld = deltaWorld.clone().multiply(curWorld);
+      const parentInv = bone.parent!.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const targetLocal = parentInv.multiply(targetWorld);
+      bone.quaternion.copy(animQuat).slerp(targetLocal, weight);
+      bone.updateWorldMatrix(false, true);
+    };
+
+    // 1. Subtle natural lift of the right shoulder
+    if (shoulder) {
+      const liftDelta = new THREE.Quaternion().setFromAxisAngle(fwdDir, THREE.MathUtils.degToRad(-9));
+      applyWorldDeltaBlended(shoulder, liftDelta, p1);
+    }
+
+    // 2. Analytical 2-bone IK from RightArm -> RightForeArm -> RightHand
+    const sPos = arm.getWorldPosition(new THREE.Vector3());
+    const ePos = foreArm.getWorldPosition(new THREE.Vector3());
+    const hPos = hand.getWorldPosition(new THREE.Vector3());
+    const headPos = head.getWorldPosition(new THREE.Vector3());
+
+    const L1 = Math.max(0.05, sPos.distanceTo(ePos));
+    const L2 = Math.max(0.05, ePos.distanceTo(hPos));
+
+    // Phase 1 pose (p2 = 0): phone held clearly visible out beside the right cheek/head (Image 1).
+    // Phase 2 pose (p2 = 1): phone tucked snugly against the right ear (Image 2).
+    const talkLift = this.phonePlayerTalking ? 0.008 * Math.sin(this.phoneAnimTime * 9.5) * p2 : 0;
+    const earTarget = headPos
+      .clone()
+      .addScaledVector(rightDir, THREE.MathUtils.lerp(0.255, 0.135, p2))
+      .addScaledVector(upDir, THREE.MathUtils.lerp(-0.025, 0.025, p2) + talkLift)
+      .addScaledVector(fwdDir, THREE.MathUtils.lerp(0.135, 0.068, p2));
+
+    const toTarget = earTarget.clone().sub(sPos);
+    const maxReach = (L1 + L2) * 0.985;
+    const minReach = Math.abs(L1 - L2) + 0.04;
+    const dist = THREE.MathUtils.clamp(toTarget.length(), minReach, maxReach);
+    const dir = toTarget.normalize();
+
+    const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+    // Pole vector: elbow angles outward to the right, slightly down & forward (matches reference images)
+    const pole = rightDir
+      .clone()
+      .multiplyScalar(0.86)
+      .addScaledVector(upDir, THREE.MathUtils.lerp(-0.52, -0.38, p2))
+      .addScaledVector(fwdDir, 0.34)
+      .normalize();
+    const polePerp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+    if (polePerp.lengthSq() < 1e-5) polePerp.copy(rightDir);
+    polePerp.normalize();
+
+    const elbowTarget = sPos
+      .clone()
+      .addScaledVector(dir, L1 * cosA)
+      .addScaledVector(polePerp, L1 * sinA);
+
+    // Rotate upper arm so it aims at elbowTarget
+    const curUpperDir = ePos.clone().sub(sPos).normalize();
+    const wantUpperDir = elbowTarget.clone().sub(sPos).normalize();
+    const armDelta = new THREE.Quaternion().setFromUnitVectors(curUpperDir, wantUpperDir);
+    applyWorldDeltaBlended(arm, armDelta, p1);
+
+    // Re-read elbow & wrist after upper arm rotated, then bend forearm toward earTarget
+    const eAfter = foreArm.getWorldPosition(new THREE.Vector3());
+    const hAfter = hand.getWorldPosition(new THREE.Vector3());
+    const curLowerDir = hAfter.clone().sub(eAfter).normalize();
+    const wantLowerDir = earTarget.clone().sub(eAfter).normalize();
+    const foreArmDelta = new THREE.Quaternion().setFromUnitVectors(curLowerDir, wantLowerDir);
+    applyWorldDeltaBlended(foreArm, foreArmDelta, p1);
+
+    // 3. Orient right hand so the smartphone is upright & clearly visible while rising, then flush to the ear
+    if (this.phoneHandLocalBasis) {
+      const handWorldQuat = hand.getWorldQuaternion(new THREE.Quaternion());
+      const curF = this.phoneHandLocalBasis.f.clone().applyQuaternion(handWorldQuat).normalize();
+      const curA = this.phoneHandLocalBasis.a.clone().applyQuaternion(handWorldQuat).normalize();
+      const curN = this.phoneHandLocalBasis.n.clone().applyQuaternion(handWorldQuat).normalize();
+
+      // Palm faces inward toward face/ear (slightly angled forward while rising so phone is unmistakable from behind)
+      const n2 = leftDir
+        .clone()
+        .multiplyScalar(THREE.MathUtils.lerp(0.74, 0.92, p2))
+        .addScaledVector(fwdDir, THREE.MathUtils.lerp(-0.65, -0.24, p2))
+        .addScaledVector(upDir, 0.12)
+        .normalize();
+      const aDesired = upDir
+        .clone()
+        .multiplyScalar(THREE.MathUtils.lerp(0.98, 0.91, p2))
+        .addScaledVector(fwdDir, THREE.MathUtils.lerp(-0.14, -0.41, p2));
+      const a2 = aDesired.addScaledVector(n2, -aDesired.dot(n2)).normalize();
+      const f2 = n2.clone().cross(a2).normalize();
+
+      const fromMat = new THREE.Matrix4().makeBasis(curF, curA, curN);
+      const toMat = new THREE.Matrix4().makeBasis(f2, a2, n2);
+      const handDelta = new THREE.Quaternion().setFromRotationMatrix(toMat.multiply(fromMat.transpose()));
+      applyWorldDeltaBlended(hand, handDelta, p1);
+
+      // Curl fingers gently around the phone edges right away
+      const handQNow = hand.getWorldQuaternion(new THREE.Quaternion());
+      const fNow = this.phoneHandLocalBasis.f.clone().applyQuaternion(handQNow).normalize();
+      const nNow = this.phoneHandLocalBasis.n.clone().applyQuaternion(handQNow).normalize();
+      const curlAxis = fNow.clone().cross(nNow).normalize();
+      const fingerDegs = [34, 48, 30];
+      for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
+        for (let j = 0; j < 3; j++) {
+          const bone = this.phoneBones.get(`RightHand${finger}${j + 1}`);
+          if (!bone) continue;
+          const qCurl = new THREE.Quaternion().setFromAxisAngle(curlAxis, THREE.MathUtils.degToRad(fingerDegs[j]));
+          applyWorldDeltaBlended(bone, qCurl, gripW);
+        }
+      }
+      // Thumb wraps gently onto the front/side edge
+      const thumbAxis = nNow.clone().cross(fNow).normalize();
+      for (const [j, deg] of [
+        [1, 22],
+        [2, 26],
+        [3, 18],
+      ] as const) {
+        const bone = this.phoneBones.get(`RightHandThumb${j}`);
+        if (!bone) continue;
+        const qThumb = new THREE.Quaternion().setFromAxisAngle(thumbAxis, THREE.MathUtils.degToRad(deg));
+        applyWorldDeltaBlended(bone, qThumb, gripW);
+      }
+    }
+
+    // 4. Subtle natural head tilt toward the phone once it reaches the ear + gentle talking nod
+    const tiltRad = THREE.MathUtils.degToRad(5.5);
+    const nodRad = this.phonePlayerTalking
+      ? Math.sin(this.phoneAnimTime * 8.2) * 0.035 + Math.sin(this.phoneAnimTime * 4.5) * 0.02
+      : Math.sin(this.phoneAnimTime * 1.1) * 0.014;
+    const headTilt = new THREE.Quaternion()
+      .setFromAxisAngle(fwdDir, tiltRad)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(leftDir, nodRad));
+    applyWorldDeltaBlended(head, headTilt, p2);
+  }
   public getPosition(out = new THREE.Vector3()): THREE.Vector3 {
     return out.copy(this.interpPos);
   }

@@ -1,19 +1,30 @@
 import {
+  MUSIC_DUCK_CALL,
+  MUSIC_DUCK_RINGING,
+  MUSIC_DUCK_SPEAKING,
+  RADIO_CUTOFF_CALL,
   RADIO_CUTOFF_CHASE,
   RADIO_CUTOFF_ON_FOOT,
+  RADIO_CUTOFF_RINGING,
+  RADIO_CUTOFF_SPEAKING,
   RADIO_ON_BY_DEFAULT,
   RADIO_TRACKS,
+  RADIO_VOLUME_CALL_CAP,
   RADIO_VOLUME_IN_CAR,
   RADIO_VOLUME_ON_FOOT,
   RadioTrack,
+  SFX_DUCK_CALL,
+  SFX_DUCK_RINGING,
+  SFX_DUCK_SPEAKING,
 } from '../config/radioConfig';
+import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
 
 /**
  * Procedural vehicle audio (Web Audio API, no sample files):
  * combustion engine (detuned oscillators -> waveshaper -> lowpass with idle "lope"),
  * electric motor whine, tyre squeal, wind/road noise and collision thuds.
- * Plus a radio: a fixed-order playlist of music files (see config/radioConfig.ts) on the same
- * master bus. It always plays (quiet on foot, louder in the car); R toggles it, N skips.
+ * Plus a radio: a fixed-order playlist of music files (see config/radioConfig.ts) on its own
+ * music ducking bus alongside the SFX bus, feeding a limited master bus.
  * The AudioContext is created lazily on the first user gesture (browser autoplay policy).
  */
 export interface VehicleAudioState {
@@ -32,15 +43,21 @@ export interface VehicleAudioState {
   slip: number;
   /** 0..1 ambient crackling fire intensity from nearby/active burning car */
   fireIntensity?: number;
+  /** Optional multiplier for engine loudness during cutscenes (defaults to 1) */
+  engineScale?: number;
+  /** Optional multiplier for radio loudness during cutscenes (defaults to 1) */
+  radioScale?: number;
 }
 
 const MASTER_VOLUME = 0.5;
-/** master volume factor while a phone call is running */
-const CALL_DUCK = 0.3;
+const LEGACY_CALL_TOKEN = 'game-audio-call';
+const CARA_CALL_TOKEN = 'game-audio-cara-call';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  private sfxBus!: GainNode;
+  private musicDuckGain!: GainNode;
   private engGain!: GainNode;
   private engFilter!: BiquadFilterNode;
   private engOsc: Array<{ osc: OscillatorNode; mult: number }> = [];
@@ -59,6 +76,9 @@ export class GameAudio {
   private muted = false;
   private ducked = false;
   private suspended = false;
+  private callDucked = false;
+  private duckLevel: VoiceDuckLevel = voiceDucking.getLevel();
+  private unsubscribeDuck: (() => void) | null = null;
   // --- in-car radio (media file through the same master bus, so M mutes it too)
   private radioEl: HTMLAudioElement | null = null;
   private radioGain!: GainNode;
@@ -68,6 +88,13 @@ export class GameAudio {
   private radioTrackIndex = 0;
   /** Consecutive tracks that failed to load; all failing = no radio */
   private radioFailures = 0;
+
+  constructor() {
+    this.unsubscribeDuck = voiceDucking.subscribe((level) => {
+      this.duckLevel = level;
+      this.applyDucking();
+    });
+  }
 
   /** Must be called from a user gesture (click / key press). Safe to call repeatedly. */
   public start(): void {
@@ -83,28 +110,47 @@ export class GameAudio {
     const ctx = new AC();
     this.ctx = ctx;
 
-    this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : MASTER_VOLUME * (this.ducked ? CALL_DUCK : 1);
-    this.master.connect(ctx.destination);
+    // Gentle safety limiter prevents digital clipping during close-range crashes/explosions
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.15;
+    limiter.connect(ctx.destination);
 
-    // --- combustion engine
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : MASTER_VOLUME;
+    this.master.connect(limiter);
+
+    this.duckLevel = voiceDucking.getLevel();
+
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = this.getSfxDuckMultiplier();
+    this.sfxBus.connect(this.master);
+
+    this.musicDuckGain = ctx.createGain();
+    this.musicDuckGain.gain.value = this.getMusicDuckMultiplier();
+    this.musicDuckGain.connect(this.master);
+
+    // --- combustion engine (warm saturation & controlled lowpass so it never overpowers radio/voice)
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;
     this.engFilter = ctx.createBiquadFilter();
     this.engFilter.type = 'lowpass';
-    this.engFilter.frequency.value = 400;
-    this.engFilter.Q.value = 1.2;
+    this.engFilter.frequency.value = 300;
+    this.engFilter.Q.value = 0.72;
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(1024);
-    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 512 - 1) * 3.2);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 512 - 1) * 1.55);
     shaper.curve = curve;
     const pre = ctx.createGain();
-    pre.gain.value = 0.6;
+    pre.gain.value = 0.42;
     const voices: Array<[OscillatorType, number, number]> = [
-      ['sawtooth', 1, 0.6],
-      ['square', 0.5, 0.45],
-      ['sawtooth', 2.01, 0.2],
-      ['triangle', 1.5, 0.25],
+      ['sawtooth', 1, 0.45],
+      ['square', 0.5, 0.35],
+      ['sawtooth', 2.01, 0.1],
+      ['triangle', 1.5, 0.2],
     ];
     for (const [type, mult, gain] of voices) {
       const osc = ctx.createOscillator();
@@ -116,18 +162,18 @@ export class GameAudio {
       osc.start();
       this.engOsc.push({ osc, mult });
     }
-    // uneven firing "lope" at idle
+    // subtle uneven firing "lope" at idle
     this.lfo = ctx.createOscillator();
     this.lfo.type = 'sine';
     this.lfoGain = ctx.createGain();
-    this.lfoGain.gain.value = 0.25;
+    this.lfoGain.gain.value = 0.15;
     this.lfo.connect(this.lfoGain);
     this.lfoGain.connect(pre.gain);
     this.lfo.start();
     pre.connect(shaper);
     shaper.connect(this.engFilter);
     this.engFilter.connect(this.engGain);
-    this.engGain.connect(this.master);
+    this.engGain.connect(this.sfxBus);
 
     // --- electric motor whine
     this.evGain = ctx.createGain();
@@ -137,11 +183,11 @@ export class GameAudio {
     this.evOsc2 = ctx.createOscillator();
     this.evOsc2.type = 'triangle';
     const evOsc2Gain = ctx.createGain();
-    evOsc2Gain.gain.value = 0.35;
+    evOsc2Gain.gain.value = 0.3;
     this.evOsc.connect(this.evGain);
     this.evOsc2.connect(evOsc2Gain);
     evOsc2Gain.connect(this.evGain);
-    this.evGain.connect(this.master);
+    this.evGain.connect(this.sfxBus);
     this.evOsc.start();
     this.evOsc2.start();
 
@@ -163,21 +209,21 @@ export class GameAudio {
     this.tyreGain.gain.value = 0;
     this.tyreFilter = ctx.createBiquadFilter();
     this.tyreFilter.type = 'bandpass';
-    this.tyreFilter.frequency.value = 1500;
-    this.tyreFilter.Q.value = 5;
+    this.tyreFilter.frequency.value = 1400;
+    this.tyreFilter.Q.value = 3.5;
     noise().connect(this.tyreFilter);
     this.tyreFilter.connect(this.tyreGain);
-    this.tyreGain.connect(this.master);
+    this.tyreGain.connect(this.sfxBus);
 
     // wind + road roar
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
     this.windFilter = ctx.createBiquadFilter();
     this.windFilter.type = 'lowpass';
-    this.windFilter.frequency.value = 600;
+    this.windFilter.frequency.value = 500;
     noise().connect(this.windFilter);
     this.windFilter.connect(this.windGain);
-    this.windGain.connect(this.master);
+    this.windGain.connect(this.sfxBus);
 
     // ambient vehicle fire crackle/roar
     this.fireGain = ctx.createGain();
@@ -188,9 +234,10 @@ export class GameAudio {
     this.fireFilter.Q.value = 0.85;
     noise().connect(this.fireFilter);
     this.fireFilter.connect(this.fireGain);
-    this.fireGain.connect(this.master);
+    this.fireGain.connect(this.sfxBus);
 
     this.setupRadio(ctx);
+    if (this.suspended) void ctx.suspend();
   }
 
   private setupRadio(ctx: AudioContext): void {
@@ -198,9 +245,9 @@ export class GameAudio {
     this.radioGain.gain.value = 0;
     this.radioFilter = ctx.createBiquadFilter();
     this.radioFilter.type = 'lowpass';
-    this.radioFilter.frequency.value = RADIO_CUTOFF_ON_FOOT;
+    this.radioFilter.frequency.value = Math.min(RADIO_CUTOFF_ON_FOOT, this.getRadioDuckCutoff());
     this.radioFilter.connect(this.radioGain);
-    this.radioGain.connect(this.master);
+    this.radioGain.connect(this.musicDuckGain);
 
     if (!this.currentTrack()) return;
     const el = new Audio();
@@ -321,20 +368,18 @@ export class GameAudio {
     this.applyMasterGain();
   }
 
-  /** Phone call: everything steps back behind the caller's voice */
+  /** Phone call (Cara): everything steps back behind the caller's voice */
   public setDucked(ducked: boolean): void {
+    if (this.ducked === ducked) return;
     this.ducked = ducked;
-    this.applyMasterGain();
+    if (ducked) {
+      voiceDucking.acquire(CARA_CALL_TOKEN, 'call');
+    } else {
+      voiceDucking.release(CARA_CALL_TOKEN);
+    }
   }
 
-  private applyMasterGain(): void {
-    if (!this.ctx || !this.master) return;
-    const target = this.muted ? 0 : MASTER_VOLUME * (this.ducked ? CALL_DUCK : 1);
-    this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.master.gain.setTargetAtTime(target, this.ctx.currentTime, this.muted ? 0.01 : 0.12);
-  }
-
-  /** One ring of the in-game phone: two short trills */
+  /** One ring of the in-game phone: two short trills (routes to master so it stays clear over ducked music) */
   public phoneRing(): void {
     const ctx = this.ctx;
     if (!ctx || this.muted || this.suspended) return;
@@ -357,6 +402,83 @@ export class GameAudio {
     }
   }
 
+  /** Softly duck game audio while on an active voice advisor phone call */
+  public setCallDucking(ducked: boolean): void {
+    if (this.callDucked === ducked) return;
+    this.callDucked = ducked;
+    if (ducked) {
+      voiceDucking.acquire(LEGACY_CALL_TOKEN, 'call');
+    } else {
+      voiceDucking.release(LEGACY_CALL_TOKEN);
+    }
+  }
+
+  private isVoiceActive(): boolean {
+    return this.duckLevel === 'call' || this.duckLevel === 'speaking';
+  }
+
+  private getMusicDuckMultiplier(): number {
+    switch (this.duckLevel) {
+      case 'speaking':
+        return MUSIC_DUCK_SPEAKING;
+      case 'call':
+        return MUSIC_DUCK_CALL;
+      case 'ringing':
+        return MUSIC_DUCK_RINGING;
+      default:
+        return 1;
+    }
+  }
+
+  private getSfxDuckMultiplier(): number {
+    switch (this.duckLevel) {
+      case 'speaking':
+        return SFX_DUCK_SPEAKING;
+      case 'call':
+        return SFX_DUCK_CALL;
+      case 'ringing':
+        return SFX_DUCK_RINGING;
+      default:
+        return 1;
+    }
+  }
+
+  private getRadioDuckCutoff(): number {
+    switch (this.duckLevel) {
+      case 'speaking':
+        return RADIO_CUTOFF_SPEAKING;
+      case 'call':
+        return RADIO_CUTOFF_CALL;
+      case 'ringing':
+        return RADIO_CUTOFF_RINGING;
+      default:
+        return 20000;
+    }
+  }
+
+  private applyMasterGain(): void {
+    if (!this.master) return;
+    const target = this.muted ? 0 : MASTER_VOLUME;
+    if (this.ctx) {
+      this.master.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
+    } else {
+      this.master.gain.value = target;
+    }
+  }
+
+  private applyDucking(): void {
+    if (!this.ctx || !this.musicDuckGain || !this.sfxBus) return;
+    const t = this.ctx.currentTime;
+    const targetMusic = this.getMusicDuckMultiplier();
+    const targetSfx = this.getSfxDuckMultiplier();
+    const duckingDown = targetMusic < this.musicDuckGain.gain.value;
+    // Fast attack when voice starts so speech is clear immediately; smooth natural release when voice ends
+    const musicTau = this.duckLevel === 'speaking' ? 0.06 : duckingDown ? 0.1 : 0.42;
+    const sfxTau = duckingDown ? 0.1 : 0.35;
+    this.musicDuckGain.gain.setTargetAtTime(targetMusic, t, musicTau);
+    this.sfxBus.gain.setTargetAtTime(targetSfx, t, sfxTau);
+  }
+
   /** Pause all sound while menus (booking) are open */
   public setSuspended(suspended: boolean): void {
     this.suspended = suspended;
@@ -372,48 +494,52 @@ export class GameAudio {
     const t = ctx.currentTime;
     const k = 0.06;
     const on = s.active ? 1 : 0;
+    const voiceActive = this.isVoiceActive();
+    const engScale = (s.engineScale ?? 1) * (voiceActive ? 0.65 : 1);
 
     if (s.electric) {
       this.engGain.gain.setTargetAtTime(0, t, k);
-      // motor whine rises with speed, slightly louder under load
-      const f = 140 + s.speed * 38;
+      // motor whine rises with speed, capped so it never turns piercing at top speed
+      const f = 140 + Math.min(s.speed, 32) * 30;
       this.evOsc.frequency.setTargetAtTime(f, t, 0.05);
       this.evOsc2.frequency.setTargetAtTime(f * 1.5, t, 0.05);
-      const vol = on * (0.015 + Math.min(1, s.speed / 40) * 0.05 + s.throttle * 0.03);
-      this.evGain.gain.setTargetAtTime(vol * (s.inside ? 0.6 : 1), t, k);
+      const vol = on * (0.012 + Math.min(1, s.speed / 40) * 0.04 + s.throttle * 0.024);
+      this.evGain.gain.setTargetAtTime(vol * (s.inside ? 0.65 : 1) * engScale, t, k);
     } else {
       this.evGain.gain.setTargetAtTime(0, t, k);
       // half of the four-stroke firing frequency
       const f = Math.max(18, (s.rpm / 60) * (s.cylinders / 4));
       for (const { osc, mult } of this.engOsc) osc.frequency.setTargetAtTime(f * mult, t, 0.03);
       this.lfo.frequency.setTargetAtTime(f / 4, t, 0.05);
-      this.lfoGain.gain.setTargetAtTime(s.rpm < 1500 ? 0.3 : 0.1, t, 0.2);
+      this.lfoGain.gain.setTargetAtTime(s.rpm < 1500 ? 0.15 : 0.05, t, 0.2);
+      const filterVoiceMult = voiceActive ? 0.65 : 1;
       this.engFilter.frequency.setTargetAtTime(
-        (220 + s.rpm * 0.22 + s.throttle * 1500) * (s.inside ? 0.7 : 1),
+        (165 + s.rpm * 0.14 + s.throttle * 680) * (s.inside ? 0.72 : 1) * filterVoiceMult,
         t,
         k
       );
-      this.engGain.gain.setTargetAtTime(
-        on * (0.1 + s.throttle * 0.2 + (s.rpm / 6800) * 0.08),
-        t,
-        k
-      );
+      const rpmNorm = Math.min(1, s.rpm / 6800);
+      const baseEng = on * (0.042 + s.throttle * 0.072 + rpmNorm * 0.052);
+      this.engGain.gain.setTargetAtTime(baseEng * (s.inside ? 0.68 : 1) * engScale, t, k);
     }
 
-    this.tyreGain.gain.setTargetAtTime(on * Math.min(0.2, s.slip * 0.22), t, 0.05);
-    this.tyreFilter.frequency.setTargetAtTime(1200 + Math.min(900, s.speed * 18), t, 0.1);
-    this.windGain.gain.setTargetAtTime(on * Math.min(0.3, Math.pow(s.speed / 60, 1.6) * 0.3), t, 0.1);
-    this.windFilter.frequency.setTargetAtTime(350 + s.speed * 22, t, 0.1);
+    this.tyreGain.gain.setTargetAtTime(on * Math.min(0.12, s.slip * 0.14), t, 0.05);
+    this.tyreFilter.frequency.setTargetAtTime(1200 + Math.min(800, s.speed * 16), t, 0.1);
+    this.windGain.gain.setTargetAtTime(on * Math.min(0.16, Math.pow(s.speed / 60, 1.6) * 0.16), t, 0.1);
+    this.windFilter.frequency.setTargetAtTime(300 + s.speed * 16, t, 0.1);
 
     const fire = s.fireIntensity ?? 0;
-    this.fireGain.gain.setTargetAtTime(fire * 0.24, t, 0.12);
+    this.fireGain.gain.setTargetAtTime(fire * 0.2, t, 0.12);
     this.fireFilter.frequency.setTargetAtTime(240 + fire * 280 + Math.random() * 110, t, 0.08);
 
-    // radio: full in the cockpit, slightly dulled in chase view, quiet and muffled on foot
-    const radioVol = s.active ? RADIO_VOLUME_IN_CAR : RADIO_VOLUME_ON_FOOT;
-    const cutoff = !s.active ? RADIO_CUTOFF_ON_FOOT : s.inside ? 20000 : RADIO_CUTOFF_CHASE;
-    this.radioGain.gain.setTargetAtTime(this.isRadioOn() ? radioVol : 0, t, 0.25);
-    this.radioFilter.frequency.setTargetAtTime(cutoff, t, 0.25);
+    // radio: full in cockpit, slightly dulled in chase view, quiet and muffled on foot.
+    // While a voice is active, cap base gain & lowpass cutoff so entering a car never jumps music over speech.
+    const rawRadioVol = (s.active ? RADIO_VOLUME_IN_CAR : RADIO_VOLUME_ON_FOOT) * (s.radioScale ?? 1);
+    const radioVol = voiceActive ? Math.min(rawRadioVol, RADIO_VOLUME_CALL_CAP) : rawRadioVol;
+    const baseCutoff = !s.active ? RADIO_CUTOFF_ON_FOOT : s.inside ? 20000 : RADIO_CUTOFF_CHASE;
+    const cutoff = Math.min(baseCutoff, this.getRadioDuckCutoff());
+    this.radioGain.gain.setTargetAtTime(this.isRadioOn() ? radioVol : 0, t, 0.2);
+    this.radioFilter.frequency.setTargetAtTime(cutoff, t, voiceActive ? 0.1 : 0.25);
   }
 
   /** Short low-passed noise burst for collisions and car doors */
@@ -431,7 +557,7 @@ export class GameAudio {
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
     src.connect(lp);
     lp.connect(g);
-    g.connect(this.master);
+    g.connect(this.sfxBus);
     src.start(t, Math.random());
     src.stop(t + 0.4);
   }
@@ -464,7 +590,7 @@ export class GameAudio {
       g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'reject' ? 0.16 : 0.42));
       osc.connect(g);
-      g.connect(this.master);
+      g.connect(this.sfxBus);
       osc.start(t);
       osc.stop(t + 0.5);
     });
@@ -486,7 +612,7 @@ export class GameAudio {
     punchGain.gain.setValueAtTime(0.35 + norm * 0.45, t);
     punchGain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
     punchOsc.connect(punchGain);
-    punchGain.connect(this.master);
+    punchGain.connect(this.sfxBus);
     punchOsc.start(t);
     punchOsc.stop(t + 0.28);
 
@@ -503,7 +629,7 @@ export class GameAudio {
     crunchGain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
     crunch.connect(bp);
     bp.connect(crunchGain);
-    crunchGain.connect(this.master);
+    crunchGain.connect(this.sfxBus);
     crunch.start(t, Math.random());
     crunch.stop(t + 0.4);
 
@@ -522,7 +648,7 @@ export class GameAudio {
       clangGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       clang.connect(clangBp);
       clangBp.connect(clangGain);
-      clangGain.connect(this.master);
+      clangGain.connect(this.sfxBus);
       clang.start(t);
       clang.stop(t + 0.26);
     }
@@ -540,7 +666,7 @@ export class GameAudio {
       glassGain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
       glass.connect(hp);
       hp.connect(glassGain);
-      glassGain.connect(this.master);
+      glassGain.connect(this.sfxBus);
       glass.start(t + 0.02, Math.random());
       glass.stop(t + 0.46);
     }
@@ -562,7 +688,7 @@ export class GameAudio {
     subGain.gain.setValueAtTime(1.15 * atten, t);
     subGain.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
     sub.connect(subGain);
-    subGain.connect(this.master);
+    subGain.connect(this.sfxBus);
     sub.start(t);
     sub.stop(t + 1.2);
 
@@ -578,7 +704,7 @@ export class GameAudio {
     roarGain.gain.exponentialRampToValueAtTime(0.001, t + 1.85);
     roar.connect(lp);
     lp.connect(roarGain);
-    roarGain.connect(this.master);
+    roarGain.connect(this.sfxBus);
     roar.start(t, Math.random());
     roar.stop(t + 1.9);
 
@@ -595,7 +721,7 @@ export class GameAudio {
     crackleGain.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
     crackle.connect(bp);
     bp.connect(crackleGain);
-    crackleGain.connect(this.master);
+    crackleGain.connect(this.sfxBus);
     crackle.start(t + 0.015, Math.random());
     crackle.stop(t + 1.05);
   }
@@ -619,7 +745,7 @@ export class GameAudio {
     lp.frequency.setValueAtTime(1400, now);
     lp.frequency.exponentialRampToValueAtTime(3400, now + 0.45);
     lp.frequency.exponentialRampToValueAtTime(900, now + 2.2);
-    lp.connect(this.master);
+    lp.connect(this.sfxBus);
 
     for (const n of notes) {
       const osc = ctx.createOscillator();
@@ -650,6 +776,16 @@ export class GameAudio {
   }
 
   public dispose(): void {
+    this.unsubscribeDuck?.();
+    this.unsubscribeDuck = null;
+    if (this.ducked) {
+      this.ducked = false;
+      voiceDucking.release(CARA_CALL_TOKEN);
+    }
+    if (this.callDucked) {
+      this.callDucked = false;
+      voiceDucking.release(LEGACY_CALL_TOKEN);
+    }
     if (this.radioEl) {
       this.radioEl.pause();
       this.radioEl.removeAttribute('src');

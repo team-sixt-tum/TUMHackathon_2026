@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
+import { voiceDucking } from '../audio/voiceDucking';
 import { GameEngine } from '../engine/GameEngine';
 import { RealtimeTool, RealtimeVoice } from '../intro/realtimeVoice';
 import { sixtMcpStore } from '../mcp/sixtMcpService';
@@ -306,6 +307,16 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
   }, []);
 
   const active = phase === 'connecting' || phase === 'live';
+
+  // Dim SIXT FM while Cara is ringing so the phone ring cuts through cleanly
+  useEffect(() => {
+    if (phase !== 'ringing') return;
+    const token = 'cara-ringtone';
+    voiceDucking.acquire(token, 'ringing');
+    return () => {
+      voiceDucking.release(token);
+    };
+  }, [phase]);
   useEffect(() => {
     if (!active) return;
     const timer = window.setInterval(() => {
