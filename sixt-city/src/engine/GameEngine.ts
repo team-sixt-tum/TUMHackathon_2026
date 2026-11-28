@@ -396,15 +396,6 @@ export class GameEngine {
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
-      getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
-      stickerAimAt: (from: [number, number, number], to: [number, number, number]) =>
-        this.stickerSystem?.debugAimAt(
-          new THREE.Vector3(...from),
-          new THREE.Vector3(...to),
-          this.stickerWheelSelected,
-          this.character.getPosition(this.tempPlayerPos),
-          this.vehicleManager.vehicles
-        ) ?? null,
       setStickerWheelOpen: (open: boolean) => this.setStickerWheelOpen(open),
       placeSelectedSticker: () => this.placeSelectedSticker(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
