@@ -1072,7 +1072,7 @@ function extractRoadWheels(
 }
 
 const FL_DOOR_NAME =
-  /(?:^|[^a-z0-9])(?:left[\s_-]?door|door[\s_-]?fl|lf[\s_-]?door|door[\s_-]?lf|fl[\s_-]?door|front[\s_-]?left[\s_-]?door|driver[\s_-]?door|dfl)(?:[0-9]|[^a-z]|$)/i;
+  /(?:^|[^a-z])(?:left[\s_-]?door|door[\s_-]?fl|lf[\s_-]?door|door[\s_-]?lf|fl[\s_-]?door|front[\s_-]?left[\s_-]?door|driver[\s_-]?door|dfl)(?:[0-9]|[^a-z]|$)/i;
 const FL_DOOR_EXCL =
   /(?:^|[^a-z0-9])(?:limiter|rear|rl|rr|fr|rf|lr|rb|lb|bl|br|right)(?:[^a-z0-9]|$)/i;
 
@@ -1318,7 +1318,7 @@ function extractDriverDoor(
       const dy = s.maxY - s.minY;
       const dz = s.maxZ - s.minZ;
       if (s.minX < halfW * 0.48 || s.maxX < halfW * 0.78) continue;
-      if (dz < 0.70 || dz > 1.54 || dy < 0.34 || dy > 1.28 || dx > 0.42) continue;
+      if (dz < 0.70 || dz > 1.54 || dy < 0.34 || dy > 1.45 || dx > 0.42) continue;
       if (s.minZ > eyeZ + 0.20 || s.maxZ < eyeZ + 0.12) continue;
       const cz = (s.minZ + s.maxZ) * 0.5;
       const score = dz * dy * (1.25 - Math.abs(cz - (eyeZ + 0.24)) * 0.55) + s.maxX * 0.45;
@@ -1331,9 +1331,10 @@ function extractDriverDoor(
 
   if (seed) {
     // Envelope capturing the door skin + window glass + window frame + inner door card + mirror + handle
+    // Keep envMinY tight (1.5 cm below painted door) so under-door sill/rocker trim stays on the body
     const envMinX = Math.max(halfW * 0.42, seed.minX - 0.18);
     const envMaxX = seed.maxX + 0.30;
-    const envMinY = Math.max(groundY + 0.10, seed.minY - 0.06);
+    const envMinY = Math.max(groundY + 0.10, seed.minY - 0.015);
     const envMaxY = Math.min(carBox.max.y - 0.02, seed.maxY + 0.55);
     const envMinZ = seed.minZ - 0.06;
     const envMaxZ = seed.maxZ + 0.06;

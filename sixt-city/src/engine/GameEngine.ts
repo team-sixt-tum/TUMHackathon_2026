@@ -19,7 +19,7 @@ import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
 import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
-import { CarjackSequence } from '../traffic/CarjackSequence';
+import { CarjackSequence, VehicleExitSequence } from '../traffic/CarjackSequence';
 import { resolveCarNpcsEnabled } from '../traffic/trafficConfig';
 import { TrafficCar, TrafficSystem } from '../traffic/TrafficSystem';
 import {
@@ -94,8 +94,8 @@ export class GameEngine {
   private npcs: NpcSystem | null = null;
   /** Feature flag (VITE_CAR_NPCS): seated Trachten NPC drivers in traffic cars + GTA carjacking */
   private carNpcsEnabled = true;
-  /** Active GTA-style pull-out carjacking animation (null when not carjacking) */
-  private carjack: CarjackSequence | null = null;
+  /** Active GTA-style vehicle entry/carjacking or door-exit animation (null when free) */
+  private carjack: CarjackSequence | VehicleExitSequence | null = null;
   private damageEffects!: DamageEffects;
   private stickerSystem!: StickerSystem;
   private readonly drivingStyle = new DrivingStyleTracker();
@@ -1108,15 +1108,12 @@ export class GameEngine {
       this.audio.setMuted(!this.audio.isMuted());
       this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
     }
-    // R: in the car it opens / closes the radio wheel, on foot it turns the radio on / off
-    if (!this.caraCallActive && this.input.consumePress('KeyR')) {
+    // R: in the car it opens / closes the radio wheel; on foot it does nothing
+    if (!this.caraCallActive && this.input.consumePress('KeyR') && this.mode === 'vehicle') {
       if (!this.audio.hasRadio()) {
         this.showToast('Radio', 'Radio unavailable', 2);
-      } else if (this.mode === 'vehicle') {
-        this.setRadioWheelOpen(!this.radioWheelOpen);
       } else {
-        const track = this.audio.toggleRadio();
-        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (R)', 2.2);
+        this.setRadioWheelOpen(!this.radioWheelOpen);
       }
       this.publishHudSnapshot(true);
     }
@@ -1135,8 +1132,8 @@ export class GameEngine {
     if (this.stickerWheelOpen) {
       this.handleStickerWheelInput();
     }
-    // N: next song in the fixed playlist order
-    if (!this.caraCallActive && this.input.consumePress('KeyN')) {
+    // N: next song in the fixed playlist order (in the car only)
+    if (!this.caraCallActive && this.input.consumePress('KeyN') && this.mode === 'vehicle') {
       if (!this.audio.hasRadio()) {
         this.showToast('Radio', 'Radio unavailable', 2);
       } else {
@@ -1275,22 +1272,89 @@ export class GameEngine {
       }
       return false;
     } else {
+      const activeVehicle = this.vehicleManager.getActiveVehicle();
       this.setRadioWheelOpen(false);
       const exitPos = this.vehicleManager.exitActiveVehicle();
       this.upsell?.setVehicle(null);
-      this.audio.thud(2.2);
       this.rescueTimer = 0;
       this.fade = false;
       this.mode = 'character';
-      if (exitPos) {
-        this.character.setActive(true, exitPos);
+
+      if (activeVehicle) {
+        this.startVehicleExitSequence(activeVehicle, exitPos);
+      } else {
+        this.audio.thud(2.2);
+        if (exitPos) {
+          this.character.setActive(true, exitPos);
+        } else {
+          this.character.setActive(true);
+        }
+        this.cameraController.onModeChanged('character', null);
+        this.publishHudSnapshot(true);
+      }
+      return true;
+    }
+  }
+
+  /**
+   * Plays a snappy door-opening & step-out animation when exiting ANY vehicle, then hands control
+   * back on foot while the 3D driver's door finishes swinging smoothly shut with a door slam SFX.
+   */
+  private startVehicleExitSequence(vehicle: VehicleController, fallbackExitPos: THREE.Vector3 | null): void {
+    this.vehicleManager.prepareVehicleForEntry(vehicle);
+
+    // Verify there is room on the driver's left (+X) side for the door & Gavin to step out
+    const carPos = vehicle.getPosition(new THREE.Vector3());
+    const carQuat = vehicle.getQuaternion(new THREE.Quaternion());
+    const leftDir = new THREE.Vector3(1, 0, 0).applyQuaternion(carQuat);
+    leftDir.y = 0;
+    if (leftDir.lengthSq() < 1e-4) leftDir.set(1, 0, 0);
+    else leftDir.normalize();
+    const halfW = vehicle.config.chassisDimensions[0] * 0.5;
+    const wallHit = this.physics.raycastWorld(
+      new THREE.Vector3(carPos.x, Math.max(0.95, carPos.y + 0.55), carPos.z),
+      leftDir,
+      halfW + 1.35
+    );
+    const driverSideBlocked = wallHit !== null && wallHit.distance < halfW + 0.88;
+
+    if (driverSideBlocked) {
+      // Wall flush on driver's side: place Gavin at safe fallback side & gently crack-open/close the door
+      this.audio.playCarDoorOpen();
+      vehicle.animateDriverDoor(0.38, 0.18, 'open', () => {
+        vehicle.animateDriverDoor(0, 0.28, 'close', () => {
+          this.audio.playCarDoorSlam();
+        });
+      });
+      if (fallbackExitPos) {
+        this.character.setActive(true, fallbackExitPos);
       } else {
         this.character.setActive(true);
       }
       this.cameraController.onModeChanged('character', null);
       this.publishHudSnapshot(true);
-      return true;
+      return;
     }
+
+    this.carjack = new VehicleExitSequence({
+      vehicle,
+      character: this.character,
+      camera: this.rendererManager.camera,
+      physics: this.physics,
+      audio: this.audio,
+      onFinished: (exitFeetPos) => {
+        this.carjack = null;
+        const capsulePos = new THREE.Vector3(
+          exitFeetPos.x,
+          Math.max(exitFeetPos.y + 0.95, 1.05),
+          exitFeetPos.z
+        );
+        this.character.setActive(true, capsulePos);
+        this.cameraController.onModeChanged('character', null);
+        this.publishHudSnapshot(true);
+      },
+    });
+    this.publishHudSnapshot(true);
   }
 
   /** Claims a civilian traffic car and runs the door-opening (+ NPC pull-out if occupied) entry animation */
@@ -1410,7 +1474,11 @@ export class GameEngine {
   private debugEnterVehicleById(id: string): boolean {
     const vehicle = this.vehicleManager.vehicles.find((v) => v.config.id === id);
     if (!vehicle) return false;
-    if (this.mode === 'vehicle') this.tryToggleVehicle();
+    this.carjack?.dispose();
+    this.carjack = null;
+    if (this.mode === 'vehicle') {
+      this.vehicleManager.exitActiveVehicle();
+    }
     this.enterVehicle(vehicle);
     return true;
   }

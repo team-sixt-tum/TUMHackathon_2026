@@ -294,20 +294,22 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ engine, hud }) =
             </>
           )}
 
-          <button
-            type="button"
-            className={`mob-rail-btn ${hud.radioOn || hud.radioWheelOpen ? 'on' : ''}`}
-            aria-label="Radio"
-            onClick={() => {
-              engine?.startAudio();
-              engine?.pressVirtualKey('KeyR');
-            }}
-          >
-            <Radio size={17} />
-            <span>FM</span>
-          </button>
+          {inVehicle && (
+            <button
+              type="button"
+              className={`mob-rail-btn ${hud.radioOn || hud.radioWheelOpen ? 'on' : ''}`}
+              aria-label="Radio"
+              onClick={() => {
+                engine?.startAudio();
+                engine?.pressVirtualKey('KeyR');
+              }}
+            >
+              <Radio size={17} />
+              <span>FM</span>
+            </button>
+          )}
 
-          {hud.radioOn && (
+          {inVehicle && hud.radioOn && (
             <button
               type="button"
               className="mob-rail-btn"

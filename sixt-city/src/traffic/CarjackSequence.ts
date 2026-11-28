@@ -35,7 +35,7 @@ export interface CarjackSequenceParams {
   onFinished: () => void;
 }
 
-export type EntrySequencePhase = 'approach' | 'openDoor' | 'grab' | 'yank' | 'climb' | 'done';
+export type EntrySequencePhase = 'approach' | 'openDoor' | 'grab' | 'yank' | 'climb' | 'stepOut' | 'done';
 
 /** Maximum swing angle of the 3D driver's door (~62 deg, wide enough for crisp visual clarity & NPC exit) */
 const MAX_DOOR_OPEN_RAD = 1.08;
@@ -44,6 +44,9 @@ const GRAB_DURATION = 0.22;
 const YANK_DURATION = 0.52;
 const CLIMB_EMPTY_DURATION = 0.66;
 const CLIMB_AFTER_YANK_DURATION = 0.72;
+const EXIT_OPEN_DURATION = 0.26;
+const EXIT_TOTAL_DURATION = 0.58;
+const EXIT_CLOSE_SWING_DURATION = 0.36;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
@@ -102,6 +105,7 @@ export class CarjackSequence {
   private readonly camStartLook = new THREE.Vector3();
 
   private readonly groundY: number;
+  private readonly initialDoorAngle: number;
   private readonly doorStandDist: number;
   private readonly ejectLandDist: number;
   private readonly handleZLocal: number;
@@ -187,8 +191,9 @@ export class CarjackSequence {
       this.tTotal = this.tOpenDoorEnd + CLIMB_EMPTY_DURATION;
     }
 
-    // Ensure the door starts closed, cabin is visible, character is scripted, and any NPC is LOD 0
-    p.vehicle.setDriverDoorAngle(0);
+    // Preserve any partially-open door angle (e.g. re-entering right after exiting) for zero visual pop
+    this.initialDoorAngle = p.vehicle.getDriverDoorAngle();
+    p.vehicle.setDriverDoorAngle(this.initialDoorAngle);
     p.character.beginScriptedPose();
     if (p.driverNpc) {
       NpcFactory.setLod(p.driverNpc, 0);
@@ -309,7 +314,7 @@ export class CarjackSequence {
       );
       const speed = distRemaining > 0.08 ? 3.2 : 0;
       this.p.character.updateScriptedPose(this.tmpPos, yaw, speed > 0.2 ? 'walk' : 'idle', speed, stepDt);
-      this.p.vehicle.setDriverDoorAngle(0);
+      this.p.vehicle.setDriverDoorAngle(THREE.MathUtils.lerp(this.initialDoorAngle, this.initialDoorAngle * 0.5, u));
 
       if (driver) {
         this.updateSeatedDriver(driver, carYaw, smoothstep(0.55, 1.0, u) * 0.25, stepDt);
@@ -325,9 +330,10 @@ export class CarjackSequence {
         this.p.audio.playCarDoorOpen();
       }
 
-      // Smoothly swing the 3D driver's door open from 0° -> 62° starting right after handle grip
+      // Smoothly swing the 3D driver's door open from its start angle -> 62° starting right after handle grip
       const swingU = THREE.MathUtils.clamp((u - 0.22) / 0.78, 0, 1);
-      const doorAngle = MAX_DOOR_OPEN_RAD * easeOutCubic(swingU);
+      const startAng = this.initialDoorAngle * 0.5;
+      const doorAngle = THREE.MathUtils.lerp(startAng, MAX_DOOR_OPEN_RAD, easeOutCubic(swingU));
       this.p.vehicle.setDriverDoorAngle(doorAngle);
 
       // Gavin steps slightly outward & back with the swinging handle so the door clears his body cleanly
@@ -580,6 +586,260 @@ export class CarjackSequence {
   }
 
   /** Clean abort (e.g. engine dispose mid-sequence) */
+  public dispose(): void {
+    if (!this.finished) {
+      this.finished = true;
+      this.p.vehicle.setDriverDoorAngle(0);
+      this.p.character.endScriptedPose();
+    }
+  }
+}
+
+export interface VehicleExitSequenceParams {
+  vehicle: VehicleController;
+  character: CharacterController;
+  camera: THREE.PerspectiveCamera;
+  physics: PhysicsWorld;
+  audio: GameAudio;
+  onFinished: (exitFeetPos: THREE.Vector3) => void;
+}
+
+/**
+ * Choreographs a snappy ~0.58 s GTA-style vehicle exit animation for EVERY car:
+ *   1. `openDoor` (0.00–0.26s): Plays latch SFX and swings the real 3D driver's door smoothly open
+ *      (0° -> 62°) as Gavin rises out of the driver's seat through the open doorway.
+ *   2. `stepOut`  (0.26–0.58s): Gavin steps cleanly onto the street clear of the open door and pushes
+ *      it shut; at 0.44s the 3D door begins smoothly swinging closed (62° -> 0°), finishing with
+ *      `playCarDoorSlam()` on `VehicleController` even after the player regains on-foot control!
+ */
+export class VehicleExitSequence {
+  private elapsed = 0;
+  private closeTriggered = false;
+  private finished = false;
+
+  private readonly camStartPos = new THREE.Vector3();
+  private readonly camStartLook = new THREE.Vector3();
+  private readonly groundY: number;
+  private readonly exitStandDist: number;
+  private readonly handleZLocal: number;
+  private readonly doorwayZLocal: number;
+
+  // Scratch vectors (zero per-frame heap allocations)
+  private readonly carPos = new THREE.Vector3();
+  private readonly carQuat = new THREE.Quaternion();
+  private readonly leftDir = new THREE.Vector3();
+  private readonly fwdDir = new THREE.Vector3();
+  private readonly climbSeatPos = new THREE.Vector3();
+  private readonly doorwayStepPos = new THREE.Vector3();
+  private readonly exitStandPos = new THREE.Vector3();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly camPos = new THREE.Vector3();
+  private readonly camLook = new THREE.Vector3();
+  private readonly rayDir = new THREE.Vector3();
+
+  constructor(private readonly p: VehicleExitSequenceParams) {
+    this.camStartPos.copy(p.camera.position);
+    p.camera.getWorldDirection(this.camStartLook).multiplyScalar(4.0).add(p.camera.position);
+
+    p.vehicle.getPosition(this.carPos);
+    p.vehicle.getQuaternion(this.carQuat);
+    this.leftDir.set(1, 0, 0).applyQuaternion(this.carQuat);
+    this.leftDir.y = 0;
+    if (this.leftDir.lengthSq() < 1e-4) this.leftDir.set(1, 0, 0);
+    else this.leftDir.normalize();
+    this.fwdDir.set(0, 0, 1).applyQuaternion(this.carQuat);
+    this.fwdDir.y = 0;
+    if (this.fwdDir.lengthSq() < 1e-4) this.fwdDir.set(0, 0, 1);
+    else this.fwdDir.normalize();
+
+    const halfW = p.vehicle.config.chassisDimensions[0] * 0.5;
+    const ez = p.vehicle.config.cockpitEyeOffset[2];
+    const bounds = p.vehicle.getDriverDoorBounds();
+    this.handleZLocal = bounds ? bounds.minZ + Math.min(0.16, (bounds.maxZ - bounds.minZ) * 0.14) : ez - 0.22;
+    this.doorwayZLocal = bounds ? THREE.MathUtils.lerp(bounds.minZ, bounds.maxZ, 0.30) : ez - 0.08;
+
+    const probeOrigin = this.tmpPos.set(
+      this.carPos.x + this.leftDir.x * (halfW + 0.9),
+      this.carPos.y + 1.4,
+      this.carPos.z + this.leftDir.z * (halfW + 0.9)
+    );
+    const groundHit = p.physics.raycastWorld(probeOrigin, DOWN, 4.5);
+    this.groundY = groundHit && groundHit.point.y < 1.5 ? groundHit.point.y : 0;
+
+    const wallOrigin = this.tmpPos.set(this.carPos.x, this.groundY + 0.95, this.carPos.z);
+    const wallHit = p.physics.raycastWorld(wallOrigin, this.leftDir, halfW + 2.2);
+    const maxClear = wallHit ? Math.max(halfW + 0.85, wallHit.distance - 0.38) : halfW + 2.2;
+    this.exitStandDist = Math.min(halfW + 1.05, maxClear);
+
+    // Immediately pop the latch & start scripted exit pose
+    p.character.beginScriptedPose();
+    p.audio.playCarDoorOpen();
+    this.computeAnchors();
+    // Place Gavin at the seat immediately on frame 0 so there is zero pop when switching from cockpit
+    p.character.updateScriptedPose(
+      this.climbSeatPos,
+      p.vehicle.getYaw(),
+      'idle',
+      0,
+      0.001,
+      (root, bones) => applyPlayerCarjackPose(root, bones, 'climb', 0.9)
+    );
+  }
+
+  public getPhase(): EntrySequencePhase {
+    if (this.finished) return 'done';
+    return this.elapsed < EXIT_OPEN_DURATION ? 'openDoor' : 'stepOut';
+  }
+
+  public isFinished(): boolean {
+    return this.finished;
+  }
+
+  private computeAnchors(): { carYaw: number; faceOutYaw: number; faceIntoCarYaw: number } {
+    const { vehicle } = this.p;
+    vehicle.getPosition(this.carPos);
+    vehicle.getQuaternion(this.carQuat);
+
+    this.leftDir.set(1, 0, 0).applyQuaternion(this.carQuat);
+    this.leftDir.y = 0;
+    if (this.leftDir.lengthSq() < 1e-4) this.leftDir.set(1, 0, 0);
+    else this.leftDir.normalize();
+
+    this.fwdDir.set(0, 0, 1).applyQuaternion(this.carQuat);
+    this.fwdDir.y = 0;
+    if (this.fwdDir.lengthSq() < 1e-4) this.fwdDir.set(0, 0, 1);
+    else this.fwdDir.normalize();
+
+    const [ex, ey, ez] = vehicle.config.cockpitEyeOffset;
+    const halfW = vehicle.config.chassisDimensions[0] * 0.5;
+    const carYaw = vehicle.getYaw();
+
+    this.climbSeatPos
+      .copy(this.carPos)
+      .addScaledVector(this.leftDir, ex)
+      .addScaledVector(this.fwdDir, ez - 0.10);
+    this.climbSeatPos.y = this.carPos.y + ey - 1.48;
+
+    this.doorwayStepPos
+      .copy(this.carPos)
+      .addScaledVector(this.leftDir, halfW + 0.24)
+      .addScaledVector(this.fwdDir, this.doorwayZLocal);
+    this.doorwayStepPos.y = this.groundY;
+
+    this.exitStandPos
+      .copy(this.carPos)
+      .addScaledVector(this.leftDir, this.exitStandDist)
+      .addScaledVector(this.fwdDir, this.handleZLocal - 0.26);
+    this.exitStandPos.y = this.groundY;
+
+    const faceOutYaw = Math.atan2(this.leftDir.x, this.leftDir.z);
+    const faceIntoCarYaw = Math.atan2(-this.leftDir.x, -this.leftDir.z);
+    return { carYaw, faceOutYaw, faceIntoCarYaw };
+  }
+
+  public update(dt: number): void {
+    if (this.finished) return;
+    const stepDt = Math.min(0.05, Math.max(0.001, dt));
+    this.elapsed += stepDt;
+
+    const { carYaw, faceOutYaw, faceIntoCarYaw } = this.computeAnchors();
+    const t = this.elapsed;
+
+    // 1. Open the 3D driver door (0° -> 62°) as Gavin rises out of the seat into the open doorway
+    if (t < EXIT_OPEN_DURATION) {
+      const u = THREE.MathUtils.clamp(t / EXIT_OPEN_DURATION, 0, 1);
+      const doorAngle = MAX_DOOR_OPEN_RAD * easeOutCubic(u);
+      this.p.vehicle.setDriverDoorAngle(doorAngle);
+
+      const k = smoothstep(0.10, 1.0, u);
+      this.tmpPos.lerpVectors(this.climbSeatPos, this.doorwayStepPos, k);
+      const yaw = lerpAngle(carYaw, faceOutYaw, k * 0.85);
+      this.p.character.updateScriptedPose(
+        this.tmpPos,
+        yaw,
+        'idle',
+        0,
+        stepDt,
+        (root, bones) => applyPlayerCarjackPose(root, bones, 'climb', 0.9 * (1 - k * 0.72))
+      );
+    }
+    // 2. Step cleanly out onto the street & push the 3D door smoothly shut
+    else {
+      const u = THREE.MathUtils.clamp(
+        (t - EXIT_OPEN_DURATION) / Math.max(0.05, EXIT_TOTAL_DURATION - EXIT_OPEN_DURATION),
+        0,
+        1
+      );
+      const k = smoothstep(0, 1, u);
+      this.tmpPos.lerpVectors(this.doorwayStepPos, this.exitStandPos, k);
+      const yaw = lerpAngle(lerpAngle(carYaw, faceOutYaw, 0.85), lerpAngle(faceOutYaw, faceIntoCarYaw, 0.25), k);
+
+      if (!this.closeTriggered && u >= 0.45) {
+        this.closeTriggered = true;
+        this.p.vehicle.animateDriverDoor(0, EXIT_CLOSE_SWING_DURATION, 'close', () => {
+          this.p.audio.playCarDoorSlam();
+        });
+      } else if (!this.closeTriggered) {
+        this.p.vehicle.setDriverDoorAngle(MAX_DOOR_OPEN_RAD);
+      }
+
+      // Brief push-shut arm follow-through as Gavin clears the door
+      this.p.character.updateScriptedPose(
+        this.tmpPos,
+        yaw,
+        k < 0.78 ? 'walk' : 'idle',
+        k < 0.78 ? 2.4 : 0,
+        stepDt,
+        u >= 0.35
+          ? (root, bones) => applyPlayerCarjackPose(root, bones, 'openDoor', Math.max(0, 1 - (u - 0.35) * 1.4))
+          : undefined
+      );
+    }
+
+    this.updateCamera();
+
+    if (t >= EXIT_TOTAL_DURATION) {
+      if (!this.closeTriggered) {
+        this.closeTriggered = true;
+        this.p.vehicle.animateDriverDoor(0, EXIT_CLOSE_SWING_DURATION, 'close', () => {
+          this.p.audio.playCarDoorSlam();
+        });
+      }
+      this.finished = true;
+      this.p.character.endScriptedPose();
+      this.p.onFinished(this.exitStandPos.clone());
+    }
+  }
+
+  private updateCamera(): void {
+    const halfW = this.p.vehicle.config.chassisDimensions[0] * 0.5;
+    const desiredPos = this.camPos
+      .copy(this.carPos)
+      .addScaledVector(this.leftDir, halfW + 3.25)
+      .addScaledVector(this.fwdDir, -2.05);
+    desiredPos.y = this.groundY + 1.92;
+
+    const desiredLook = this.camLook.lerpVectors(this.doorwayStepPos, this.exitStandPos, 0.5);
+    desiredLook.y = this.groundY + 1.15;
+
+    this.rayDir.subVectors(desiredPos, desiredLook);
+    const rayDist = this.rayDir.length();
+    if (rayDist > 0.2) {
+      this.rayDir.divideScalar(rayDist);
+      const hit = this.p.physics.raycastWorld(desiredLook, this.rayDir, rayDist);
+      if (hit) {
+        const safeDist = Math.max(1.25, hit.distance - 0.38);
+        desiredPos.copy(desiredLook).addScaledVector(this.rayDir, safeDist);
+      }
+    }
+    if (desiredPos.y < this.groundY + 0.85) desiredPos.y = this.groundY + 0.85;
+
+    const blend = smoothstep(0.0, 0.35, this.elapsed);
+    this.p.camera.position.lerpVectors(this.camStartPos, desiredPos, blend);
+    this.tmpPos.lerpVectors(this.camStartLook, desiredLook, blend);
+    this.p.camera.lookAt(this.tmpPos);
+  }
+
   public dispose(): void {
     if (!this.finished) {
       this.finished = true;

@@ -6,7 +6,7 @@ import {
   PATROL_LATERAL_ACCEL,
   PATROL_SAFETY_GAP,
 } from './policeConfig';
-import { Lane, TrafficNetwork } from './TrafficNetwork';
+import { ACUTE_TURN_DOT, Lane, TrafficNetwork } from './TrafficNetwork';
 
 export interface Obstacle {
   /** Optional unique id so self-skip never mistakes an overlapping vehicle for self */
@@ -227,13 +227,17 @@ export class PatrolDriver {
       return cur.reverse >= 0 ? this.net.lanes[cur.reverse] : this.net.lanes[this.net.out[cur.to][0] ?? cur.id];
     }
     const [, , ex, ez] = this.lanePoint(cur, cur.length - 0.5);
-    let total = 0;
-    const weights = options.map((l) => {
+    const turns = options.map((l) => {
       const [, , sx, sz] = this.lanePoint(l, 0.5);
-      const dot = ex * sx + ez * sz;
-      const cross = ex * sz - ez * sx;
+      return { dot: ex * sx + ez * sz, cross: ex * sz - ez * sx };
+    });
+    // acute turn back (e.g. off a slip road into the oncoming lane): only when nothing else is left
+    const onlyAcute = turns.every((t) => t.dot < ACUTE_TURN_DOT);
+    let total = 0;
+    const weights = options.map((l, i) => {
+      const { dot, cross } = turns[i];
+      if (dot < ACUTE_TURN_DOT && !onlyAcute) return 0;
       let w = dot > 0.9 ? 4 : cross < 0 ? 1.6 : 1.1; // straight on, right, left
-      if (dot < -0.3) w *= 0.02; // acute turn back: only when nothing else is left
       if (this.net.degree(l.to) <= 1) w *= 0.04; // dead end ahead
       if (this.recentNodes.includes(l.to)) w *= 0.3; // keep exploring
       if (l.length < 6) w *= 0.6;
@@ -247,9 +251,9 @@ export class PatrolDriver {
     let r = this.rng() * total;
     for (let i = 0; i < options.length; i++) {
       r -= weights[i];
-      if (r <= 0) return options[i];
+      if (weights[i] > 0 && r <= 0) return options[i];
     }
-    return options[options.length - 1];
+    return options[weights.indexOf(Math.max(...weights))];
   }
 
   /** extends the path with junction curves and new lanes until PLAN_AHEAD metres are ready */

@@ -63,6 +63,14 @@ export class VehicleController {
   private currentSteer = 0;
   private visualSteeringWheelAngle = 0;
   private driverDoorAngle = 0;
+  private doorAnim: {
+    startAngle: number;
+    targetAngle: number;
+    duration: number;
+    elapsed: number;
+    ease: 'open' | 'close';
+    onComplete?: () => void;
+  } | null = null;
   private currentThrottle = 0;
   private isBrakingVisual = false;
   private isReversingVisual = false;
@@ -220,18 +228,70 @@ export class VehicleController {
   }
 
   /**
-   * Swings the front-left driver's door open by `angleRad` (0 = closed, ~1.08 rad ≈ 62° wide open).
+   * Swings the front-left driver's door immediately to `angleRad` (0 = closed, ~1.08 rad ≈ 62° wide open),
+   * cancelling any independent open/close animation.
    * Hinge is at the front A-pillar (+Z edge), so negative rotation.y opens outward (+X).
    */
   public setDriverDoorAngle(angleRad: number): void {
+    this.doorAnim = null;
     this.driverDoorAngle = THREE.MathUtils.clamp(angleRad, 0, 1.35);
     if (this.visuals.driverDoorPivot) {
       this.visuals.driverDoorPivot.rotation.y = -this.driverDoorAngle;
     }
   }
 
+  public getDriverDoorAngle(): number {
+    return this.driverDoorAngle;
+  }
+
+  /**
+   * Smoothly animates the 3D driver's door from its current angle to `targetAngleRad` over `durationSec`
+   * (used when doors finish swinging shut after exiting a car, or when opening/closing independently).
+   */
+  public animateDriverDoor(
+    targetAngleRad: number,
+    durationSec: number,
+    ease: 'open' | 'close',
+    onComplete?: () => void
+  ): void {
+    const target = THREE.MathUtils.clamp(targetAngleRad, 0, 1.35);
+    if (durationSec <= 0.005) {
+      this.setDriverDoorAngle(target);
+      onComplete?.();
+      return;
+    }
+    this.doorAnim = {
+      startAngle: this.driverDoorAngle,
+      targetAngle: target,
+      duration: durationSec,
+      elapsed: 0,
+      ease,
+      onComplete,
+    };
+  }
+
+  /** Steps any active independent driver-door open/close swing animation */
+  public stepDoorAnimation(dt: number): void {
+    const anim = this.doorAnim;
+    if (!anim) return;
+    anim.elapsed += Math.min(0.05, Math.max(0, dt));
+    const u = THREE.MathUtils.clamp(anim.elapsed / anim.duration, 0, 1);
+    const eased =
+      anim.ease === 'open'
+        ? 1 - (1 - u) * (1 - u) * (1 - u)
+        : u * u * u;
+    this.driverDoorAngle = THREE.MathUtils.lerp(anim.startAngle, anim.targetAngle, eased);
+    if (this.visuals.driverDoorPivot) {
+      this.visuals.driverDoorPivot.rotation.y = -this.driverDoorAngle;
+    }
+    if (u >= 1) {
+      this.doorAnim = null;
+      anim.onComplete?.();
+    }
+  }
+
   public isDriverDoorOpen(): boolean {
-    return this.driverDoorAngle > 0.005;
+    return this.driverDoorAngle > 0.005 || this.doorAnim !== null;
   }
 
   public getDriverDoorBounds(): {

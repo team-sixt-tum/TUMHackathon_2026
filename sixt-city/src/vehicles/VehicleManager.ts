@@ -70,6 +70,7 @@ export class VehicleManager {
   public updateUpgradeAnimations(dt: number): void {
     for (const v of this.vehicles) {
       v.upgrades.update(dt);
+      v.stepDoorAnimation(dt);
     }
   }
 

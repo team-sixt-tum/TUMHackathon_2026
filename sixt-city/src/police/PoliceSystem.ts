@@ -226,6 +226,8 @@ export class PoliceSystem {
     const dt = 1 / 30;
     let dist = 0, maxDev = 0, devSum = 0, devN = 0, maxYawRate = 0, maxLat = 0, maxDecel = 0, stuckTime = 0, uTurns = 0;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    // where the sharpest turn of the run happened
+    let sharpestX = 0, sharpestZ = 0;
     const prev = drivers.map((d) => d.getPose());
     for (let t = 0; t < seconds; t += dt) {
       drivers.forEach((d, i) => {
@@ -236,7 +238,11 @@ export class PoliceSystem {
         let dy = p.yaw - prev[i].yaw;
         while (dy > Math.PI) dy -= Math.PI * 2;
         while (dy < -Math.PI) dy += Math.PI * 2;
-        maxYawRate = Math.max(maxYawRate, Math.abs(dy) / dt);
+        if (Math.abs(dy) / dt > maxYawRate) {
+          maxYawRate = Math.abs(dy) / dt;
+          sharpestX = p.x;
+          sharpestZ = p.z;
+        }
         if (Math.abs(dy) > 2.5) uTurns++;
         maxLat = Math.max(maxLat, Math.abs(p.lateral));
         maxDecel = Math.max(maxDecel, -p.accel);
@@ -257,6 +263,7 @@ export class PoliceSystem {
       maxYawRateDegS: +((maxYawRate * 180) / Math.PI).toFixed(1), maxLateralAccel: +maxLat.toFixed(2),
       maxDecel: +maxDecel.toFixed(2), stoppedSecondsPerCar: +(stuckTime / cars).toFixed(1), suddenFlips: uTurns,
       minX: Math.round(minX), maxX: Math.round(maxX), minZ: Math.round(minZ), maxZ: Math.round(maxZ),
+      sharpestTurnX: Math.round(sharpestX), sharpestTurnZ: Math.round(sharpestZ),
     };
   }
 
@@ -399,7 +406,9 @@ export class PoliceSystem {
     // Place the first two foot patrols right near the player / SIXT station so walking officers are clearly visible
     const nearTarget = Math.min(2, n);
     for (let i = 0, attempt = 0; i < n && attempt < 400; attempt++) {
-      const pool = i < nearTarget && nearPool.length > 0 ? nearPool : cityPool.length > 0 ? cityPool : fallbackPool;
+      // small road networks run out of free spots around the station: then anywhere on the map will do
+      const crowded = attempt >= 200;
+      const pool = crowded ? fallbackPool : i < nearTarget && nearPool.length > 0 ? nearPool : cityPool.length > 0 ? cityPool : fallbackPool;
       const minGap = i < nearTarget ? 36 : 68;
       const lane = pool[Math.floor(rng() * pool.length)];
       const x = lane.pts[0], z = lane.pts[1];

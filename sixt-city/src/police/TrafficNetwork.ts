@@ -37,7 +37,7 @@ export interface Lane {
  * Lane graph for right-hand traffic built from road centre lines:
  * junctions are road vertices shared by more than two segments (OpenStreetMap junction nodes),
  * every link between two junctions gets one lane per allowed direction, shifted to the right.
- * Only the largest connected part is kept so cars can always find a way on.
+ * Only lanes that are part of a driving circuit are kept so cars can always find a way on.
  *
  * Maps are cut out of a larger city, so many one-way loops close outside the map. One-way
  * streets that would be lost for that reason are opened to both directions (see
@@ -117,9 +117,8 @@ export class TrafficNetwork {
       }
     }
     this.joinCutCarriageways();
-    this.keepLargestComponent();
     this.openStrandedOneWays();
-    this.keepLanes(this.strongCore());
+    this.keepLanes(this.drivableLanes());
   }
 
   /**
@@ -175,15 +174,23 @@ export class TrafficNetwork {
   private oneWayLinks: OneWayLink[] = [];
 
   /**
-   * Grows the drivable core outwards ring by ring: one-way links next to it that are not part of
-   * it (their loop closes beyond the map edge, or through a street the map has no lanes for) get
-   * an oncoming lane, then the core is worked out again. One-way streets inside a working loop
-   * are never touched.
+   * Grows the circuits outwards ring by ring: one-way links next to a circuit that are not part
+   * of it (their loop closes beyond the map edge, or through a street the map has no lanes for)
+   * get an oncoming lane, then the circuits are worked out again. One-way streets inside a
+   * working loop are never touched. Every island of connected roads grows from its own longest
+   * circuit, however small that is to begin with.
    */
   private openStrandedOneWays(): void {
+    const island = this.islands();
     const reached = new Set<number>();
     for (let round = 0; round < 64 && this.oneWayLinks.length; round++) {
-      const core = this.strongCore();
+      const { of, metres } = this.circuits();
+      const seed = new Map<number, number>();
+      for (const l of this.lanes) {
+        const best = seed.get(island[l.from]);
+        if (best === undefined || metres[of[l.id]] > metres[best]) seed.set(island[l.from], of[l.id]);
+      }
+      const core = this.lanes.map((l) => of[l.id] === seed.get(island[l.from]));
       for (const l of this.lanes) {
         if (core[l.id]) reached.add(l.from).add(l.to);
       }
@@ -221,19 +228,53 @@ export class TrafficNetwork {
     lane.reverse = back.id;
   }
 
+  /** Islands of roads that hang together at all, whatever the driving directions: island id per node */
+  private islands(): Int32Array {
+    const island = Int32Array.from(this.nodeX, (_, i) => i);
+    const find = (i: number): number => {
+      while (island[i] !== i) i = island[i] = island[island[i]];
+      return i;
+    };
+    for (const l of this.lanes) island[find(l.from)] = find(l.to);
+    return island.map((_, i) => find(i));
+  }
+
   /**
-   * Marks the lanes from which every other marked lane can be reached without turning around
-   * (largest strongly connected component of "lane -> next lane, no U-turn"). Leaves out
-   * residential dead ends and one-way traps: a patrol only ever turns where a main road is cut.
+   * The lanes worth keeping: those of every circuit with at least MIN_CIRCUIT_LENGTH of lanes, and
+   * always the longest circuit. A cut-out map holds road islands that only connect beyond its
+   * edge; cars never need to get from one to another, so each may carry traffic of its own.
    */
-  private strongCore(): Uint8Array {
+  private drivableLanes(): Uint8Array {
+    const { of, metres } = this.circuits();
+    let longest = 0;
+    for (let c = 1; c < metres.length; c++) if (metres[c] > metres[longest]) longest = c;
+    return Uint8Array.from(this.lanes, (l) => (of[l.id] === longest || metres[of[l.id]] >= MIN_CIRCUIT_LENGTH ? 1 : 0));
+  }
+
+  /**
+   * Circuits a car can drive round for ever without turning around: the strongly connected parts
+   * of "lane -> next lane, no U-turn". Residential dead ends and one-way traps end up as lanes on
+   * their own: a patrol only ever turns where a main road is cut.
+   * Returns the circuit id of every lane and the lane metres of every circuit.
+   */
+  private circuits(): { of: Int32Array; metres: Float64Array } {
     const lanes = this.lanes;
     const n = lanes.length;
-    // a main road never just ends: where one does, the map was cut there and cars turn around
+    // unit directions a lane starts and ends with: [startX, startZ, endX, endZ]
+    const dirs = lanes.map((l) => {
+      const p = l.pts;
+      const e = p.length;
+      const sl = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1;
+      const el = Math.hypot(p[e - 2] - p[e - 4], p[e - 1] - p[e - 3]) || 1;
+      return [(p[2] - p[0]) / sl, (p[3] - p[1]) / sl, (p[e - 2] - p[e - 4]) / el, (p[e - 1] - p[e - 3]) / el];
+    });
     const succ = (i: number) => {
       const lane = lanes[i];
       const onward = this.out[lane.to].filter((j) => j !== lane.reverse);
-      return onward.length === 0 && lane.reverse >= 0 && lane.roadClass >= 2 ? [lane.reverse] : onward;
+      // a main road never just ends: where one does, the map was cut there and cars turn around
+      if (onward.length === 0) return lane.reverse >= 0 && lane.roadClass >= 2 ? [lane.reverse] : onward;
+      // doubling back into a neighbouring lane is no way on (drivers avoid it, see PatrolDriver)
+      return onward.filter((j) => dirs[i][2] * dirs[j][0] + dirs[i][3] * dirs[j][1] >= ACUTE_TURN_DOT);
     };
     // iterative Tarjan
     const index = new Int32Array(n).fill(-1);
@@ -280,13 +321,9 @@ export class TrafficNetwork {
         }
       }
     }
-    const sizes = new Int32Array(compCount);
-    for (let i = 0; i < n; i++) sizes[comp[i]]++;
-    let best = 0;
-    for (let c = 1; c < compCount; c++) if (sizes[c] > sizes[best]) best = c;
-    const mask = new Uint8Array(n);
-    for (let i = 0; i < n; i++) mask[i] = comp[i] === best ? 1 : 0;
-    return mask;
+    const metres = new Float64Array(compCount);
+    for (let i = 0; i < n; i++) metres[comp[i]] += lanes[i].length;
+    return { of: comp, metres };
   }
 
   /** drops every lane not marked in `mask` (indexed by lane id) and renumbers the rest */
@@ -361,45 +398,6 @@ export class TrafficNetwork {
     this.out[lane.from].push(lane.id);
   }
 
-  /** drop lanes that cannot reach the main network (islands left over from clipping the map) */
-  private keepLargestComponent(): void {
-    while (this.out.length < this.nodeX.length) this.out.push([]);
-    const comp = new Int32Array(this.nodeX.length).fill(-1);
-    // undirected reachability over lanes
-    const und: number[][] = this.nodeX.map(() => []);
-    for (const l of this.lanes) {
-      und[l.from].push(l.to);
-      und[l.to].push(l.from);
-    }
-    let best = -1;
-    let bestSize = 0;
-    let c = 0;
-    for (let s = 0; s < this.nodeX.length; s++) {
-      if (comp[s] >= 0 || und[s].length === 0) continue;
-      let size = 0;
-      const stack = [s];
-      comp[s] = c;
-      while (stack.length) {
-        const n = stack.pop()!;
-        size++;
-        for (const m of und[n]) {
-          if (comp[m] < 0) {
-            comp[m] = c;
-            stack.push(m);
-          }
-        }
-      }
-      if (size > bestSize) {
-        bestSize = size;
-        best = c;
-      }
-      c++;
-    }
-    const mask = new Uint8Array(this.lanes.length);
-    for (const l of this.lanes) mask[l.id] = comp[l.from] === best ? 1 : 0;
-    this.keepLanes(mask);
-  }
-
   private degrees: Int32Array | null = null;
 
   /** number of distinct neighbouring junctions (1 = dead end) */
@@ -461,7 +459,12 @@ interface OneWayLink {
   alongRoad: boolean;
 }
 
+/** cosine between two lane directions below which a turn counts as turning back on oneself */
+export const ACUTE_TURN_DOT = -0.3;
+
 const MIN_ROAD_WIDTH = 4.5;
+/** lane metres a separate part of the network needs to be worth driving around in */
+const MIN_CIRCUIT_LENGTH = 1000;
 /** road vertices closer together than this are the same junction (m) */
 const NODE_SNAP = 0.75;
 /** the two halves of a cut dual carriageway are at most this far apart (m) */
