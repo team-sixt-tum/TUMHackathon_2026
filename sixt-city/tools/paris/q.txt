@@ -1,0 +1,16 @@
+[out:json][timeout:170][bbox:48.8630,2.2827,48.8810,2.3182];
+(
+way[building];
+relation[building];
+way["building:part"];
+way[highway];
+way[railway=tram];
+way[leisure~"^(park|garden|pitch|playground)$"];
+relation[leisure~"^(park|garden)$"];
+way[landuse~"^(grass|meadow|forest|village_green|cemetery|recreation_ground)$"];
+way[natural~"^(water|wood|scrub)$"];
+relation[natural=water];
+way[waterway~"^(riverbank|river|stream|canal)$"];
+node[natural=tree];
+);
+out tags geom qt;

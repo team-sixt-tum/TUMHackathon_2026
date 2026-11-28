@@ -1,5 +1,5 @@
 // Converts raw Overpass JSON (tools/<city>/raw/*.json) into a compact game map (public/data/<city>.json).
-// usage: node tools/munich/build-map.mjs [munich|berlin]
+// usage: node tools/munich/build-map.mjs [munich|berlin|paris]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -18,6 +18,12 @@ const CITIES = {
     dir: 'berlin', raw: 'berlin.json',
     bbox: { s: 52.507, w: 13.359, n: 52.525, e: 13.394 },
     lat0: 52.516275, lon0: 13.377704,
+  },
+  // Champs-Élysées / Place de l'Étoile (origin = the Arc de Triomphe)
+  paris: {
+    dir: 'paris', raw: 'paris.json',
+    bbox: { s: 48.8643, w: 2.2852, n: 48.8802, e: 2.3158 },
+    lat0: 48.873792, lon0: 2.295028,
   },
 };
 const cfg = CITIES[CITY];
@@ -267,6 +273,13 @@ function building(id, t, outer, holes) {
 }
 
 if (CITY === 'berlin') mergeDualCarriageway(raw.elements, 'Straße des 17. Juni', -150);
+// Paris: Haussmann blocks carry grey zinc mansards when OSM has no roof colour
+const PARIS_ZINC = ['#5f666c', '#6b7177', '#575e64', '#737a80', '#646a6e'];
+const parisRoofs = (b) => {
+  if (CITY !== 'paris' || b.rc || b.t || b.k === 'roof' || ['dome', 'onion', 'flat'].includes(b.rs)) return b;
+  b.rc = PARIS_ZINC[Math.floor(hash(b.i + 31) * PARIS_ZINC.length)];
+  return b;
+};
 
 const out = {
   meta: {
@@ -303,6 +316,7 @@ for (const e of raw.elements) {
     if (ring.length < 6 || !inView(ring, 0)) continue;
     const b = building(e.id, t, ring, []);
     if (!b) continue;
+    parisRoofs(b);
     (b.p ? partsRaw : outlines).push(b);
     continue;
   }
@@ -370,6 +384,7 @@ for (const r of rels.elements) {
     const hs = inners.filter((h) => { const c = centroid(h); return inPoly(c[0], c[1], o) || inPoly(h[0], h[1], o); });
     if (t.building || t['building:part']) {
       const b = building(r.id * 7 + out.buildings.length, t, o, hs);
+      if (b) parisRoofs(b);
       if (b) (b.p ? partsRaw : outlines).push(b);
     } else if (t.natural === 'water') {
       out.water.push(hs.length ? { o, hs } : { o });

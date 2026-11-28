@@ -84,6 +84,8 @@ sends a line to Rico as if spoken.
 
 **Berlin Mitte** (`?map=berlin`, or the MÜNCHEN / BERLIN switch on the loading screen) — a smaller bounded map (~1.4 × 0.9 km) built the same way: SIXT pop-up station on Straße des 17. Juni in the Tiergarten, the Item Drive east past the Sowjetisches Ehrenmal, finish line through the centre passage of the Brandenburger Tor (bespoke model with Quadriga and Torhäuser) onto Pariser Platz and Unter den Linden; Reichstag with Foster's glass dome and the "DEM DEUTSCHEN VOLKE" portico, the stelae field of the Holocaust memorial, Buddy Bears, U/S-Bahn signs, Fernsehturm and Siegessäule on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/berlin/README.md`.
 
+**Paris Champs-Élysées** (`?map=paris`) — a bounded map (~1.5 × 1.05 km) built the same way: SIXT pop-up station low down the Avenue des Champs-Élysées, the Item Drive up the avenue towards the Étoile, finish line through the grand vault of the Arc de Triomphe (bespoke model: four piers with the transverse vaults, coffered vault, Rude's and Cortot's sculpture groups, bas-reliefs, the grande frise, the attic with the victory shields and the hanging tricolore); Haussmann blocks in cream limestone with grey zinc mansards, Guimard Métro entrances, Morris columns, Wallace fountains and kiosks, the Grand Palais glass nave, and the Eiffel Tower, Sacré-Cœur and La Défense on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/paris/README.md`.
+
 ## Controls
 
 ### On Foot

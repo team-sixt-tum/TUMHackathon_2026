@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -32,6 +32,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Aeroport de Palma',
     finishGate: 'Porta de Mallorca',
     outroRoute: 'AEROPORT DE PALMA → PORTA DE MALLORCA',
+  },
+  paris: {
+    name: 'Paris',
+    city: 'Paris',
+    subtitle: 'PARIS CHAMPS-ÉLYSÉES • OPEN WORLD',
+    runStreet: 'Avenue des Champs-Élysées',
+    finishGate: 'Arc de Triomphe',
+    outroRoute: 'CHAMPS-ÉLYSÉES → ARC DE TRIOMPHE · PARIS',
   },
 };
 
