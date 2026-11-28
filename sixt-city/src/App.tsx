@@ -5,7 +5,7 @@ import { GameEngine } from './engine/GameEngine';
 import { sixtMcpStore } from './mcp/sixtMcpService';
 import { useMobileMode } from './mobile/isMobileDevice';
 import { BookingSuccessPayload } from './types/booking';
-import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
+import { HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
 import { BookingModal, BookingStep } from './ui/BookingModal';
 import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
@@ -98,7 +98,7 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     engine
-      .init(isMobile ? 'medium' : 'high')
+      .init('high')
       .then(() => {
         if (!cancelled) {
           engine.setPausedForMenu(true);
@@ -250,10 +250,6 @@ export const App: React.FC = () => {
     }
   }, [hasEnteredWorld, bookingVehicle, bookingSuccess, isMobile]);
 
-  const handleChangeQuality = useCallback((quality: GraphicsQuality) => {
-    engineRef.current?.setQuality(quality);
-  }, []);
-
   const handleToggleDebug = useCallback(() => {
     engineRef.current?.toggleDebugMode();
   }, []);
@@ -341,7 +337,6 @@ export const App: React.FC = () => {
           onOpenBooking={handleOpenBooking}
           onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
           finishing={finishing !== null}
-          onChangeQuality={handleChangeQuality}
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
           onEnterVehicle={handleEnterVehicle}

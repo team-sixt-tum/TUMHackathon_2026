@@ -28,7 +28,7 @@ import {
   getWorldItemDefinition,
 } from '../inventory/collectedItems';
 import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
-import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
+import { HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
@@ -40,7 +40,6 @@ interface HudProps {
   isMobile?: boolean;
   onOpenBooking: (vehicle: VehicleConfig) => void;
   onRetryMcp: () => void;
-  onChangeQuality: (quality: GraphicsQuality) => void;
   onToggleDebug: () => void;
   onToggleCamera: () => void;
   onEnterVehicle?: () => void;
@@ -67,7 +66,6 @@ export const Hud: React.FC<HudProps> = ({
   isMobile = false,
   onOpenBooking,
   onRetryMcp,
-  onChangeQuality,
   onToggleDebug,
   onToggleCamera,
   onEnterVehicle,
@@ -333,24 +331,9 @@ export const Hud: React.FC<HudProps> = ({
         </button>
       </div>
 
-      {/* TOP RIGHT: quality, fps, help */}
+      {/* TOP RIGHT: fps, help */}
       <div className="hud-top-right">
         <div className="fx-toolbar">
-          {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
-            <button
-              key={q}
-              type="button"
-              className={`fx-seg ${hud.quality === q ? 'active' : ''}`}
-              title={`Graphics: ${q}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onChangeQuality(q);
-              }}
-            >
-              {q[0].toUpperCase()}
-            </button>
-          ))}
-          <span className="fx-sep" />
           <button
             type="button"
             className={`fx-seg ${hud.debugMode ? 'active' : ''}`}

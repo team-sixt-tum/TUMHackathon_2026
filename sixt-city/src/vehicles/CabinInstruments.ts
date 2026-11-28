@@ -707,6 +707,9 @@ export interface DriverReflection {
   setDriverReflection(on: boolean, yaw?: number, pitch?: number): void;
 }
 
+const DOOR_SLOTS: readonly MirrorSlot[] = ['left', 'right'];
+const ALL_SLOTS: readonly MirrorSlot[] = ['left', 'right', 'interior'];
+
 export class CabinMirrorRenderer {
   private readonly cam = new THREE.PerspectiveCamera();
   private frame = 0;
@@ -734,9 +737,8 @@ export class CabinMirrorRenderer {
   }
 
   /**
-   * Renders ONE live mirror of `inst` per frame for the viewer at `eye` (world space), round robin
-   * interior / left / interior / right (rear-view 30 Hz, door mirrors 15 Hz at 60 fps; half that
-   * on low). Call right AFTER the main render: the scene matrices are already up to date then, so
+   * Renders the live mirrors of `inst` due this frame (see slotsThisFrame) for the viewer at the
+   * camera position (world space). Call right AFTER the main render: the scene matrices are already up to date then, so
    * the (expensive) scene-wide matrix update is skipped; the image shows up one frame later.
    * The driver is shown as a real reflection in every mirror, head turned the way `view` looks
    * (rear-view: driver and front passenger at its sides), with the cockpit light dimmed.
@@ -754,21 +756,7 @@ export class CabinMirrorRenderer {
     const eye = view.position;
     if (!shared || !inst.mirrorsActive()) return;
     this.frame++;
-    if (this.quality === 'low' && this.frame % 2 === 1) return;
-    const step = this.quality === 'low' ? this.frame >> 1 : this.frame;
-    const slot: MirrorSlot = step % 2 === 0 ? 'interior' : step % 4 === 1 ? 'left' : 'right';
-
-    const mesh = inst.mirrors[slot];
-    const interior = slot === 'interior';
-    if (interior) {
-      if (!this.setupCamera(inst.interiorAim, eye, 90, INTERIOR_WIDE, INTERIOR_AIM_OUT, INTERIOR_AIM_UP)) return;
-    } else {
-      const aimOut = slot === 'left' ? SIDE_AIM_OUT : -SIDE_AIM_OUT;
-      if (!this.setupCamera(mesh, eye, 160, SIDE_WIDE, aimOut, SIDE_AIM_UP)) return;
-    }
-    const target = shared.mirrorTargets[slot];
-    const [tw, th] = MIRROR_SIZES[this.quality][slot];
-    if (target.width !== tw || target.height !== th) target.setSize(tw, th);
+    const slots = this.slotsThisFrame();
 
     const prevTarget = renderer.getRenderTarget();
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
@@ -778,23 +766,35 @@ export class CabinMirrorRenderer {
     scene.matrixWorldAutoUpdate = false;
     inst.hideMirrors(true);
     if (driver) this.showDriver(driver, view, inst);
-    sky.position.copy(this.cam.position);
-    sky.updateMatrixWorld();
-
-    // the roofed cabin only gets fill light: lift it for the rear-view mirror so the back seats
-    // read clearly (intensity only, no shader recompiles)
     const prevFill = fillLight?.intensity ?? 0;
-    if (interior && fillLight) fillLight.intensity = prevFill * REAR_FILL_BOOST;
     const prevCabin = cabinLight?.intensity ?? 0;
     if (cabinLight) cabinLight.intensity = prevCabin * MIRROR_CABIN_LIGHT;
 
-    renderer.setRenderTarget(target);
-    renderer.clear();
-    renderer.render(scene, this.cam);
+    for (const slot of slots) {
+      const interior = slot === 'interior';
+      if (interior) {
+        if (!this.setupCamera(inst.interiorAim, eye, 90, INTERIOR_WIDE, INTERIOR_AIM_OUT, INTERIOR_AIM_UP)) continue;
+      } else {
+        const aimOut = slot === 'left' ? SIDE_AIM_OUT : -SIDE_AIM_OUT;
+        if (!this.setupCamera(inst.mirrors[slot], eye, 160, SIDE_WIDE, aimOut, SIDE_AIM_UP)) continue;
+      }
+      const target = shared.mirrorTargets[slot];
+      const [tw, th] = MIRROR_SIZES[this.quality][slot];
+      if (target.width !== tw || target.height !== th) target.setSize(tw, th);
 
-    if (interior && fillLight) fillLight.intensity = prevFill;
+      sky.position.copy(this.cam.position);
+      sky.updateMatrixWorld();
+      // the roofed cabin only gets fill light: lift it for the rear-view mirror so the back seats
+      // read clearly (intensity only, no shader recompiles)
+      if (fillLight) fillLight.intensity = interior ? prevFill * REAR_FILL_BOOST : prevFill;
+
+      renderer.setRenderTarget(target);
+      renderer.clear();
+      renderer.render(scene, this.cam);
+    }
+
+    if (fillLight) fillLight.intensity = prevFill;
     if (cabinLight) cabinLight.intensity = prevCabin;
-
     if (driver) driver.setDriverReflection(false);
     inst.hideMirrors(false);
     sky.position.copy(this.savedSky);
@@ -802,6 +802,14 @@ export class CabinMirrorRenderer {
     renderer.setRenderTarget(prevTarget);
     renderer.shadowMap.autoUpdate = prevShadowAuto;
     scene.matrixWorldAutoUpdate = prevMatrixAuto;
+  }
+
+  /**
+   * Which mirrors refresh this frame: the door mirrors every frame (that is where judder shows),
+   * the rear-view every other frame.
+   */
+  private slotsThisFrame(): readonly MirrorSlot[] {
+    return this.frame % 2 === 0 ? ALL_SLOTS : DOOR_SLOTS;
   }
 
   /** shows the driver for this mirror pass, head following the player's look (relative to the car) */
