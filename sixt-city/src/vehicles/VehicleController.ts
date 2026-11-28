@@ -592,10 +592,12 @@ export class VehicleController {
     this.settleStepsRemaining = 60;
   }
 
-  /** Full SIXT Roadside Assistance repair — restores mesh, materials, wheels, and upright pose */
+  /** Full SIXT Roadside Assistance repair — restores mesh, materials, wheels, and upright pose if tipped */
   public repair(): void {
     this.damage.repair();
-    this.resetUpright();
+    if (this.getUpY() < 0.85) {
+      this.resetUpright();
+    }
     if (this.isDriven) {
       this.rpm = this.isElectric ? 0 : IDLE_RPM;
     }
