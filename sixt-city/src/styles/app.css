@@ -631,7 +631,7 @@ body,
   inset: -40px;
   background-size: cover;
   background-position: center;
-  filter: blur(44px) saturate(1.25) brightness(0.4);
+  filter: blur(44px) saturate(0.8) brightness(0.38);
   transition: background-image 900ms ease;
   pointer-events: none;
   z-index: 0;
@@ -649,51 +649,189 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 0;
   opacity: 0;
-  transition: opacity 1100ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: none;
+  will-change: opacity;
   pointer-events: none;
 }
 
-.gta-slide.active {
+.gta-slide.prev {
+  z-index: 1;
   opacity: 1;
+  transition: none;
+}
+
+.gta-slide.active {
+  z-index: 2;
+  opacity: 1;
+  transition: opacity 1200ms ease-in-out;
 }
 
 .gta-slide-img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: center center;
+}
+
+.gta-top-logo {
+  position: absolute;
+  top: clamp(18px, 3.2vh, 42px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+
+.gta-top-logo img {
+  display: block;
+  height: clamp(92px, 16vh, 172px);
+  width: auto;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.72));
+}
+
+.gta-slide-slogan {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: none;
+  will-change: opacity;
+  width: min(88vw, 1180px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gta-slide.prev .gta-slide-slogan {
+  opacity: 0;
+  transition: opacity 340ms ease-out;
+}
+
+.gta-slide.active .gta-slide-slogan {
+  opacity: 1;
+  transition: opacity 560ms ease-out 420ms;
+}
+
+@font-face {
+  font-family: 'SixtCondensedBlack';
+  src:
+    local('Helvetica Neue Condensed Black'),
+    local('HelveticaNeue-CondensedBlack');
+  font-weight: 900;
+  font-style: normal;
+}
+
+.gta-slogan-line {
+  display: block;
+  font-family: 'SixtCondensedBlack', 'Helvetica Neue', 'Anton', 'Oswald', sans-serif;
+  font-stretch: condensed;
+  font-style: normal;
+  font-weight: 900;
+  text-transform: uppercase;
+  font-size: clamp(36px, 5.8vw, 86px);
+  line-height: 1.08;
+  letter-spacing: 0.015em;
+  color: #ffffff;
+  -webkit-text-stroke: clamp(5px, 0.58vw, 9px) #000000;
+  paint-order: stroke fill;
+  text-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.78),
+    0 12px 36px rgba(0, 0, 0, 0.55);
 }
 
 .gta-action-corner {
   position: absolute;
-  left: clamp(22px, 2.8vw, 38px);
-  bottom: calc(clamp(20px, 3vh, 34px) + 68px);
+  left: 50%;
+  top: calc(46% + clamp(98px, 13.5vh, 144px));
+  transform: translateX(-50%);
   z-index: 4;
   display: flex;
   align-items: center;
+  justify-content: center;
 }
 
-/* LOADER & SIXT ORANGE PLAY BUTTON */
+/* LOADER & NEON PINK BOOK MY CAR BUTTON */
 
 .gta-minimal-loader {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 13px;
-  padding: 12px 24px;
+  justify-content: center;
+  min-width: 268px;
+  padding: 15px 40px;
   border-radius: 999px;
-  background: rgba(10, 8, 16, 0.62);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 5px solid #000000;
+  background: rgba(18, 9, 32, 0.9);
+  overflow: hidden;
+  box-shadow:
+    0 12px 34px rgba(229, 25, 155, 0.44),
+    0 0 26px rgba(255, 58, 168, 0.34);
+}
+
+.gta-minimal-loader::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 3px #f62ab3;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gta-loader-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, #43129a 0%, #d9149c 58%, #ff668c 100%);
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 0;
+}
+
+.gta-loader-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: gtaShimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes gtaShimmer {
+  to {
+    transform: translateX(180%);
+  }
+}
+
+.gta-loader-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .gta-spinner-ring {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.2);
-  border-top-color: var(--sixt-orange);
-  animation: gtaSpin 0.8s linear infinite;
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  animation: gtaSpin 0.75s linear infinite;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.5));
 }
 
 @keyframes gtaSpin {
@@ -703,41 +841,50 @@ body,
 }
 
 .gta-loader-label {
-  font-family: 'Rajdhani', 'Inter', sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.24em;
-  color: #f5f5f7;
+  font-family: 'SixtCondensedBlack', 'Helvetica Neue', 'Anton', 'Oswald', sans-serif;
+  font-stretch: condensed;
+  font-size: clamp(19px, 1.9vw, 24px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
 .gta-play-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 11px;
-  min-width: 196px;
-  padding: 15px 38px;
+  gap: 12px;
+  min-width: 248px;
+  padding: 16px 42px;
   border-radius: 999px;
-  border: none;
-  background: var(--sixt-orange);
-  color: #111216;
-  font-family: 'Rajdhani', 'Inter', sans-serif;
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 0.2em;
+  border: 5px solid #000000;
+  background: linear-gradient(180deg, #43129a 0%, #d9149c 58%, #ff668c 100%);
+  color: #ffffff;
+  font-family: 'SixtCondensedBlack', 'Helvetica Neue', 'Anton', 'Oswald', sans-serif;
+  font-stretch: condensed;
+  font-size: clamp(20px, 2.1vw, 26px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   cursor: pointer;
   box-shadow:
-    0 12px 34px rgba(255, 95, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.22) inset;
-  transition: transform 150ms ease, background 150ms ease, box-shadow 150ms ease;
+    inset 0 0 0 3px #f62ab3,
+    0 12px 34px rgba(229, 25, 155, 0.56),
+    0 0 26px rgba(255, 58, 168, 0.48);
+  transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
 }
 
 .gta-play-btn:hover {
-  background: var(--sixt-orange-bright);
-  transform: translateY(-2px) scale(1.03);
+  filter: brightness(1.1);
+  border-color: #000000;
+  transform: translateY(-2px) scale(1.04);
   box-shadow:
-    0 16px 42px rgba(255, 95, 0, 0.68),
-    0 0 0 1px rgba(255, 255, 255, 0.35) inset;
+    inset 0 0 0 3px #ff5cc8,
+    0 16px 44px rgba(229, 25, 155, 0.72),
+    0 0 38px rgba(255, 68, 180, 0.68);
 }
 
 .gta-play-btn:active {
@@ -1818,23 +1965,6 @@ body,
   border-radius: 999px;
   background: rgba(10, 11, 14, 0.62);
   backdrop-filter: blur(10px);
-}
-
-.gta-loader-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.gta-progress {
-  width: 220px;
-}
-
-.gta-loader-stage {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.75);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
 /* ==================== MINIMAL / FUTURISTIC HUD ==================== */

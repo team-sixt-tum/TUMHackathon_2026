@@ -22,26 +22,49 @@ function switchMap(id: MapId): void {
 interface LoadingSlide {
   id: string;
   image: string;
+  lines: string[];
 }
 
 const SLIDES: LoadingSlide[] = [
-  { id: 'leopoldstrasse', image: '/loading/slide-01-leopoldstrasse.jpg' },
-  { id: 'marienplatz', image: '/loading/slide-02-marienplatz.jpg' },
-  { id: 'flughafen', image: '/loading/slide-03-flughafen.jpg' },
-  { id: 'isar', image: '/loading/slide-04-isar.jpg' },
+  {
+    id: 'odeonsplatz',
+    image: '/loading/slide-01-odeonsplatz.jpg',
+    lines: ['Traum zu glauben.'],
+  },
+  {
+    id: 'marienplatz',
+    image: '/loading/slide-02-marienplatz.jpg',
+    lines: ['„Ich bin gleich da.“ sagen.', 'Und meinen.'],
+  },
+  {
+    id: 'flughafen',
+    image: '/loading/slide-03-flughafen.jpg',
+    lines: ['Überflieger mit', 'Straßenzulassung.'],
+  },
+  {
+    id: 'isar',
+    image: '/loading/slide-04-isar.jpg',
+    lines: ['Von 0 auf Isar', 'in 4,2 Sekunden.'],
+  },
 ];
 
-const SLIDE_DURATION_MS = 5000;
+const SLIDE_DURATION_MS = 5600;
 
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, progress, stage, onStart }) => {
-  const [activeSlide, setActiveSlide] = useState(0);
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, progress, onStart }) => {
+  const [slideState, setSlideState] = useState<{ active: number; prev: number | null }>({
+    active: 0,
+    prev: null,
+  });
   const [exiting, setExiting] = useState(false);
   // loading theme: only on this screen, fades out on PLAY
   useLoadingMusic(exiting);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % SLIDES.length);
+      setSlideState(({ active }) => ({
+        prev: active,
+        active: (active + 1) % SLIDES.length,
+      }));
     }, SLIDE_DURATION_MS);
     return () => window.clearInterval(timer);
   }, []);
@@ -68,32 +91,47 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
 
   return (
     <div className={`gta-loader-root ${exiting ? 'gta-loader-exit' : ''}`}>
-      {/* Ambient color-matched backdrop for non-16:9 viewports */}
+      {/* Ambient color-matched backdrop while first image loads */}
       <div
         className="gta-ambient-bg"
-        style={{ backgroundImage: `url(${SLIDES[activeSlide].image})` }}
+        style={{ backgroundImage: `url(${SLIDES[slideState.active].image})` }}
         aria-hidden="true"
       />
 
-      {/* Responsive fullscreen slides: object-fit contain ensures 100% of image & text is always visible */}
+      {/* Fullscreen high-res slides + crisp non-italic vector slogan overlay */}
       <div className="gta-stage">
         {SLIDES.map((slide, idx) => {
-          const isActive = idx === activeSlide;
+          const isActive = idx === slideState.active;
+          const isPrev = idx === slideState.prev;
           return (
             <div
               key={slide.id}
-              className={`gta-slide ${isActive ? 'active' : ''}`}
+              className={`gta-slide${isActive ? ' active' : ''}${isPrev ? ' prev' : ''}`}
               aria-hidden={!isActive}
             >
               <img
                 src={slide.image}
                 alt=""
                 className="gta-slide-img"
+                loading="eager"
+                decoding="async"
                 draggable={false}
               />
+              <div className="gta-slide-slogan">
+                {slide.lines.map((line, li) => (
+                  <span key={li} className="gta-slogan-line">
+                    {line}
+                  </span>
+                ))}
+              </div>
             </div>
           );
         })}
+      </div>
+
+      {/* Fixed GTA SIXT VI logo always locked at exact top-center across all slides */}
+      <div className="gta-top-logo" aria-hidden="true">
+        <img src="/loading/gta-sixt-logo.png" alt="GTA SIXT VI" draggable={false} />
       </div>
 
       {/* Map choice */}
@@ -120,18 +158,19 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
             onClick={handlePlay}
           >
             <Play size={20} fill="currentColor" />
-            <span>PLAY</span>
+            <span>BOOK MY CAR</span>
           </button>
         ) : (
-          <div className="gta-loader-stack">
-            <div className="gta-minimal-loader" role="status" aria-label="Loading">
+          <div className="gta-minimal-loader" role="status" aria-label="Loading">
+            <span
+              className="gta-loader-fill"
+              style={{ width: `${Math.max(4, Math.min(100, Math.round(progress * 100)))}%` }}
+              aria-hidden="true"
+            />
+            <span className="gta-loader-content">
               <span className="gta-spinner-ring" />
               <span className="gta-loader-label">LOADING {Math.round(progress * 100)}%</span>
-            </div>
-            <div className="splash-progress-bar gta-progress">
-              <i style={{ width: `${Math.round(progress * 100)}%` }} />
-            </div>
-            <span className="gta-loader-stage">{stage}</span>
+            </span>
           </div>
         )}
       </div>
