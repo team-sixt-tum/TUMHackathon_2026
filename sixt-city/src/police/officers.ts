@@ -188,12 +188,16 @@ export class OfficerFactory {
     return { root, mixer, idle, walk, bones };
   }
 
-  /** blend between standing and walking and match the step rate to the speed */
+  /** blend between standing and walking (supports negative speed for real backward footsteps) */
   public static setGait(o: Officer, speed: number): void {
-    const w = Math.min(1, speed / 0.6);
+    const abs = Math.abs(speed);
+    const w = Math.min(1, abs / 0.55);
     o.walk?.setEffectiveWeight(w);
     o.idle?.setEffectiveWeight(1 - w);
-    if (o.walk) o.walk.timeScale = Math.max(0.6, speed / WALK_CLIP_SPEED);
+    if (o.walk) {
+      const rate = Math.max(0.6, abs / WALK_CLIP_SPEED);
+      o.walk.timeScale = speed < 0 ? -rate : rate;
+    }
   }
 
   /**

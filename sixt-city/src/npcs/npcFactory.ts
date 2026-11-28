@@ -35,6 +35,7 @@ export interface NpcAvatar {
   mixer: THREE.AnimationMixer;
   idle: THREE.AnimationAction | null;
   walk: THREE.AnimationAction | null;
+  bones: Map<string, THREE.Bone>;
   modelId: NpcModelId;
   outfitId: string;
   lod: NpcLodLevel;
@@ -270,6 +271,7 @@ export class NpcFactory {
       mixer,
       idle,
       walk,
+      bones,
       modelId,
       outfitId: outfit.id,
       lod: 0,
@@ -298,12 +300,16 @@ export class NpcFactory {
     return this.createSpecific(fallback.id, 0, rng);
   }
 
-  /** Blend between standing idle and walking and match stride cadence to ground speed */
+  /** Blend between standing idle and walking (supports negative speed for real backward footsteps) */
   public static setGait(npc: NpcAvatar, speed: number): void {
-    const w = Math.min(1, speed / 0.55);
+    const abs = Math.abs(speed);
+    const w = Math.min(1, abs / 0.55);
     npc.walk?.setEffectiveWeight(w);
     npc.idle?.setEffectiveWeight(1 - w);
-    if (npc.walk) npc.walk.timeScale = Math.max(0.55, speed / NPC_WALK_CLIP_SPEED);
+    if (npc.walk) {
+      const rate = Math.max(0.55, abs / NPC_WALK_CLIP_SPEED);
+      npc.walk.timeScale = speed < 0 ? -rate : rate;
+    }
   }
 
   /**

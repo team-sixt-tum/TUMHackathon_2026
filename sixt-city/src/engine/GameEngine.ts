@@ -10,7 +10,7 @@ import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
 import { StickerSystem } from '../stickers/StickerSystem';
-import { ControlMode, GraphicsQuality, HudNpcSpeech, HudSnapshot, HudToast } from '../types/game';
+import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { getBumpLineIndex, NpcBumpEvent, PlayerMotionSnapshot } from '../npcs/npcBump';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
@@ -79,8 +79,6 @@ export class GameEngine {
   // Notifications & roadside rescue
   private toast: (HudToast & { expiresAt: number }) | null = null;
   private toastSeq = 0;
-  private npcSpeech: (HudNpcSpeech & { expiresAt: number }) | null = null;
-  private npcSpeechSeq = 0;
   private lastBumpSpeechAt = -10;
   private fade = false;
   /** active car totalled: "wasted" screen until Enter (SIXT Insurance) */
@@ -353,9 +351,7 @@ export class GameEngine {
 
     // Place decorative SIXT stickers on curated Munich house facades and selected fleet cars
     this.stickerSystem = new StickerSystem(this.rendererManager.scene, this.gameMap.group);
-    const houseSpots = this.gameMap.getStickerWallSpots?.() ?? [];
-    this.stickerSystem.placeMapHouseStickers(houseSpots);
-    this.stickerSystem.placeFleetCarStickers(this.vehicleManager.vehicles);
+    // no stickers at start: they only get into the world when the player places them (K wheel)
     finalizeFraction = 0.6;
     updateProgress('Compiling shaders & staging scene');
     await new Promise((r) => setTimeout(r, 0));
@@ -400,6 +396,15 @@ export class GameEngine {
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
+      getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
+      stickerAimAt: (from: [number, number, number], to: [number, number, number]) =>
+        this.stickerSystem?.debugAimAt(
+          new THREE.Vector3(...from),
+          new THREE.Vector3(...to),
+          this.stickerWheelSelected,
+          this.character.getPosition(this.tempPlayerPos),
+          this.vehicleManager.vehicles
+        ) ?? null,
       setStickerWheelOpen: (open: boolean) => this.setStickerWheelOpen(open),
       placeSelectedSticker: () => this.placeSelectedSticker(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
@@ -906,8 +911,9 @@ export class GameEngine {
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('Enter')) {
-      this.placeSelectedSticker();
-      this.setStickerWheelOpen(false);
+      // no spot where the sticker lies flat (red preview): keep the wheel open and say so
+      if (this.placeSelectedSticker()) this.setStickerWheelOpen(false);
+      else this.showToast('Sticker', 'Hier passt er nicht drauf. Ziel auf eine andere Stelle.', 1.8);
     } else if (this.input.consumePress('Escape')) {
       this.setStickerWheelOpen(false);
     }
@@ -1029,7 +1035,6 @@ export class GameEngine {
       stickerWheelSelected: 0,
       stickerTargetLabel: null,
       upsell: null,
-      npcSpeech: null,
     };
   }
 
@@ -1809,15 +1814,8 @@ export class GameEngine {
   private handleNpcBump(ev: NpcBumpEvent): void {
     if (this.wasted || this.pausedForMenu || this.disposed) return;
     this.audio.thud(1.3 + ev.strength * 0.8);
-    this.npcSpeech = {
-      id: ++this.npcSpeechSeq,
-      speaker: ev.speaker,
-      text: ev.line,
-      expiresAt: this.elapsedTime + 2.8,
-    };
-    this.publishHudSnapshot(true);
 
-    // Play pre-recorded ultra-realistic human voice clip (never talks over CARa or when muted)
+    // Play pre-recorded ultra-realistic human voice clip (audio-only, no subtitle; never talks over CARa)
     if (
       !this.audio.isMuted() &&
       !this.caraCallActive &&
@@ -1907,10 +1905,6 @@ export class GameEngine {
       stickerWheelSelected: this.stickerWheelSelected,
       stickerTargetLabel: this.stickerTargetLabel,
       upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
-      npcSpeech:
-        this.npcSpeech && this.npcSpeech.expiresAt > this.elapsedTime
-          ? { id: this.npcSpeech.id, speaker: this.npcSpeech.speaker, text: this.npcSpeech.text }
-          : null,
     };
   }
 

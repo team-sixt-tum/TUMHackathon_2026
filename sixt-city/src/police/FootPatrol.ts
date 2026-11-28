@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
 import {
+  applyBumpBonePose,
+  BumpStepResult,
   NpcBumpEvent,
   NpcBumpState,
   NpcSolidCollider,
@@ -194,18 +196,21 @@ export class FootPatrol {
     if (!anyStaggered) {
       this.yaw += Math.max(-2.8 * dt, Math.min(2.8 * dt, d));
     }
-    this.place(dt, nx, nz, dx, dz, playerMotion ?? null, onBump);
+    const bumpResults = this.place(dt, nx, nz, dx, dz, playerMotion ?? null, onBump);
     // far from the player (a few pixels tall at most) the skeletons only advance every 4th frame,
     // with the summed time, so the animation clock stays exactly the same
     this.mixerDebt += dt;
-    const far = player !== null && Math.hypot(player.x - nx, player.z - nz) > 90;
+    const far = !anyStaggered && player !== null && Math.hypot(player.x - nx, player.z - nz) > 90;
     if (!far || ++this.mixerFrame % 4 === 0) {
       const step = this.mixerDebt;
       this.mixerDebt = 0;
-      for (const o of this.officers) {
-        OfficerFactory.setGait(o, anyStaggered ? 0 : this.speed);
+      this.officers.forEach((o, i) => {
+        const br = bumpResults[i];
+        const gait = br.staggered ? br.gaitSpeed : anyStaggered ? 0 : this.speed;
+        OfficerFactory.setGait(o, gait);
         o.mixer.update(step);
-      }
+        applyBumpBonePose(o.bones, br.bonePose);
+      });
     }
     // keep feet on the pavement (kerbs are raised a little)
     this.groundTimer -= dt;
@@ -227,24 +232,28 @@ export class FootPatrol {
     dz: number,
     playerMotion: PlayerMotionSnapshot | null,
     onBump?: (ev: NpcBumpEvent) => void
-  ): void {
+  ): BumpStepResult[] {
     // right of the walking direction = away from the road
     const rx = -dz, rz = dx;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const spots: Array<[number, number]> = [[-PAIR_SPACING / 2, 0.1], [PAIR_SPACING / 2, -0.15]];
+    const results: BumpStepResult[] = [];
     this.officers.forEach((o, i) => {
       const [side, along] = spots[i];
       const baseX = x + rx * side + fx * along;
       const baseZ = z + rz * side + fz * along;
       const res = this.bumps[i].step(dt, baseX, baseZ, this.groundY[i], this.yaw, playerMotion);
-      o.root.position.set(res.x, this.groundY[i] + res.dipY, res.z);
+      results.push(res);
+      // Keep root upright so feet stay planted and step naturally — recoil is applied to spine/arms/head bones
+      o.root.position.set(res.x, this.groundY[i], res.z);
       o.root.rotation.order = 'YXZ';
-      o.root.rotation.set(res.pitch, this.yaw, res.roll);
+      o.root.rotation.set(0, res.yaw, 0);
       this.colliders[i].sync(res.x, this.groundY[i], res.z, true);
       if (res.bumped && onBump) {
         onBump({ speaker: 'POLIZEI', line: pickBumpLine(this.rng), strength: res.strength });
       }
     });
+    return results;
   }
 
   public dispose(): void {

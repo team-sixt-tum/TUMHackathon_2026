@@ -6,6 +6,9 @@ import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, SpawnPose } from '../world/GameMap';
 import { NPC_EDGE_MARGIN, NPC_MODELS, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
 import {
+  applyBumpBonePose,
+  BumpBonePose,
+  BumpStepResult,
   NpcBumpEvent,
   NpcBumpState,
   NpcSolidCollider,
@@ -298,9 +301,9 @@ export class NpcSystem {
     dt: number,
     motion: PlayerMotionSnapshot | null,
     solidActive: boolean
-  ): void {
+  ): BumpStepResult | null {
     const p = n.partner;
-    if (!p || !this.net) return;
+    if (!p || !this.net) return null;
     const fx = Math.sin(pose.yaw);
     const fz = Math.cos(pose.yaw);
     const rx = -fz;
@@ -322,13 +325,15 @@ export class NpcSystem {
     const res = p.bump.step(dt, px, pz, p.groundY, pose.yaw, solidActive ? motion : null, (wx, wz) =>
       this.net ? this.net.isWalkablePoint(wx, wz, pose.onCrosswalk) : true
     );
-    p.avatar.root.position.set(res.x, p.groundY + res.dipY, res.z);
+    // Keep root upright so footsteps look natural; upper-body recoil is applied to skeleton bones
+    p.avatar.root.position.set(res.x, p.groundY, res.z);
     p.avatar.root.rotation.order = 'YXZ';
-    p.avatar.root.rotation.set(res.pitch, pose.yaw, res.roll);
+    p.avatar.root.rotation.set(0, res.yaw, 0);
     p.collider.sync(res.x, p.groundY, res.z, solidActive);
     if (res.bumped && this.onBumpCallback) {
       this.onBumpCallback({ speaker: 'PEDESTRIAN', line: pickBumpLine(), strength: res.strength });
     }
+    return res;
   }
 
   private pickLod(dist: number, current: NpcLodLevel): NpcLodLevel {
@@ -358,16 +363,17 @@ export class NpcSystem {
     return 3;
   }
 
-  private animateAvatar(avatar: NpcAvatar, speed: number, dt: number): void {
+  private animateAvatar(avatar: NpcAvatar, speed: number, dt: number, bonePose?: BumpBonePose, forceFullRate = false): void {
     if (avatar.lod === 3) return;
     if (avatar.lod === 2) {
-      NpcFactory.updateProxyWalk(avatar, speed, dt);
+      NpcFactory.updateProxyWalk(avatar, Math.abs(speed), dt);
       return;
     }
-    if (avatar.lod === 0) {
-      // Full 60 Hz skeletal animation when close
+    if (avatar.lod === 0 || forceFullRate) {
+      // Full 60 Hz skeletal animation when close or actively stumbling
       NpcFactory.setGait(avatar, speed);
       avatar.mixer.update(dt);
+      if (bonePose) applyBumpBonePose(avatar.bones, bonePose);
       return;
     }
     // LOD 1 (mid-range): throttle skeletal skinning to ~20 Hz (saves ~66% CPU skinning!)
@@ -375,6 +381,7 @@ export class NpcSystem {
     if (avatar.animAccum >= 0.05) {
       NpcFactory.setGait(avatar, speed);
       avatar.mixer.update(avatar.animAccum);
+      if (bonePose) applyBumpBonePose(avatar.bones, bonePose);
       avatar.animAccum = 0;
     }
   }
@@ -433,18 +440,27 @@ export class NpcSystem {
       const bumpRes = n.bump.step(dt, pose.x, pose.z, n.groundY, pose.yaw, solidActive ? motion : null, (wx, wz) =>
         this.net ? this.net.isWalkablePoint(wx, wz, pose.onCrosswalk) : true
       );
-      n.avatar.root.position.set(bumpRes.x, n.groundY + bumpRes.dipY, bumpRes.z);
+      // Keep root upright so feet stay planted and take real steps away from the player
+      n.avatar.root.position.set(bumpRes.x, n.groundY, bumpRes.z);
       n.avatar.root.rotation.order = 'YXZ';
-      n.avatar.root.rotation.set(bumpRes.pitch, pose.yaw, bumpRes.roll);
+      n.avatar.root.rotation.set(0, bumpRes.yaw, 0);
       n.collider.sync(bumpRes.x, n.groundY, bumpRes.z, solidActive);
       if (bumpRes.bumped && this.onBumpCallback) {
         this.onBumpCallback({ speaker: 'PEDESTRIAN', line: pickBumpLine(), strength: bumpRes.strength });
       }
-      this.animateAvatar(n.avatar, bumpRes.staggered ? 0 : pose.speed, dt);
+      const mainGait = bumpRes.staggered ? bumpRes.gaitSpeed : anyStaggered ? 0 : pose.speed;
+      this.animateAvatar(n.avatar, mainGait, dt, bumpRes.bonePose, bumpRes.staggered);
 
       if (n.partner) {
-        this.placePartner(n, pose, dt, motion, solidActive);
-        this.animateAvatar(n.partner.avatar, n.partner.bump.isStaggered ? 0 : pose.speed, dt);
+        const partnerRes = this.placePartner(n, pose, dt, motion, solidActive);
+        const partnerGait = partnerRes?.staggered ? partnerRes.gaitSpeed : anyStaggered ? 0 : pose.speed;
+        this.animateAvatar(
+          n.partner.avatar,
+          partnerGait,
+          dt,
+          partnerRes?.bonePose,
+          Boolean(partnerRes?.staggered)
+        );
       }
 
       // Physics ground raycast only needed for close/mid visible rigged NPCs

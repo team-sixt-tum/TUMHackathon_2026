@@ -225,14 +225,6 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* GTA-style NPC / Polizei reaction line when bumped */}
-      {hud.npcSpeech && !hud.wasted && (
-        <div key={hud.npcSpeech.id} className={`npc-bump-sub ${hud.npcSpeech.speaker === 'POLIZEI' ? 'police' : ''}`}>
-          <span className="npc-bump-speaker">{hud.npcSpeech.speaker === 'POLIZEI' ? 'POLIZEI' : 'LOCAL'}</span>
-          <span className="npc-bump-line">“{hud.npcSpeech.text}”</span>
-        </div>
-      )}
-
       {/* TOP CENTER: 3-LEVEL OBJECTIVE HUD */}
       {!hud.wasted && (
         <div key={`lvl-${currentLevel}`} className="fx-level-hud single">
@@ -294,10 +286,6 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* TOP LEFT: logo + one status line */}
       <div className="hud-top-left fx-top-left">
-        <div className="fx-brand">
-          <span className="fx-logo">SIXT</span>
-
-        </div>
         <button
           type="button"
           className={`fx-status ${mcpStatus.tone}`}

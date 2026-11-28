@@ -411,8 +411,8 @@ export class PoliceSystem {
           continue;
         }
         const res = meta.bump.step(dt, meta.baseX, meta.baseZ, 0, meta.yaw, motion);
-        o.position.set(res.x, res.dipY, res.z);
-        o.rotation.set(res.pitch, meta.yaw, res.roll);
+        o.position.set(res.x, res.stepBobY, res.z);
+        o.rotation.set(res.bonePose.spinePitch * 0.25, res.yaw, res.bonePose.spineRoll * 0.25);
         meta.collider.sync(res.x, 0, res.z, true);
         if (res.bumped && this.onBumpCallback) {
           this.onBumpCallback({
@@ -555,7 +555,8 @@ export class PoliceSystem {
       meta.bump.velX = 0;
       meta.bump.velZ = 0;
       meta.bump.staggerTimer = 0;
-      meta.bump.leanTimer = 0;
+      meta.bump.recoilTimer = 0;
+      meta.bump.yawOffset = 0;
       o.rotation.order = 'YXZ';
       o.position.set(bx, 0, bz);
       // face the car / the street
