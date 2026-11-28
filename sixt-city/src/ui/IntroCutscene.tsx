@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronRight, Clock, CornerDownLeft, MapPin, Mic, MicOff, Signpost, SkipForward } from 'lucide-react';
+import { Calendar, Check, ChevronRight, Clock, CornerDownLeft, MapPin, Mic, MicOff, Signpost, SkipForward } from 'lucide-react';
 import { CITIES, CityConfig, cityOfStationTitle, cleanStationTitle, findCity, getCity, getDefaultCity, stationShortTitle } from '../config/cities';
 import { GameEngine } from '../engine/GameEngine';
 import { RealtimeTool, RealtimeVoice } from '../intro/realtimeVoice';
@@ -811,8 +811,6 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
 
       <div className="intro-title">
         <SixtLogo height={24} />
-        <span className="intro-title-text">PROLOGUE · THE CALL</span>
-        <span className="intro-title-place">RASTPLATZ SIXT · {city ? `NEXT STOP ${city.signName.toUpperCase()}` : 'BETWEEN CITIES'}</span>
       </div>
 
       <button type="button" className="intro-skip" onClick={() => finish(false)}>
@@ -829,16 +827,26 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
               {voiceState === 'live' ? `${mm}:${ss}` : voiceState === 'connecting' ? 'CALLING…' : 'TEXT ONLY'}
             </span>
           </div>
-          <div className="intro-wave" ref={barsRef} aria-hidden="true">
-            {Array.from({ length: 9 }, (_, i) => (
-              <i key={i} />
-            ))}
+          <div className="intro-caller-right">
+            <div className="intro-wave" ref={barsRef} aria-hidden="true">
+              {Array.from({ length: 9 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </div>
+            <span className="fx-level-pips intro-pips" aria-hidden="true">
+              <span className={`pip ${cityId ? 'done' : step === 0 ? 'active' : ''}`} />
+              <span className={`pip ${locationId ? 'done' : step === 1 ? 'active' : ''}`} />
+              <span className={`pip ${pickupDate ? 'done' : step === 2 ? 'active' : ''}`} />
+              <span className={`pip ${days ? 'done' : step === 3 ? 'active' : ''}`} />
+            </span>
           </div>
         </header>
 
         <section className={`intro-q ${step === 0 ? 'active' : ''} ${cityId ? 'done' : ''}`}>
           <h4>
+            <span className="intro-q-num">01</span>
             <Signpost size={12} /> WHICH CITY
+            {cityId && <Check size={12} className="intro-q-check" strokeWidth={2.8} />}
           </h4>
           <div className="intro-chips intro-cities">
             {CITIES.map((c) => (
@@ -856,7 +864,9 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
 
         <section className={`intro-q ${step === 1 ? 'active' : ''} ${locationId ? 'done' : ''} ${city ? '' : 'locked'}`}>
           <h4>
+            <span className="intro-q-num">02</span>
             <MapPin size={12} /> {city ? `WHERE IN ${city.signName.toUpperCase()}` : 'WHERE'}
+            {locationId && <Check size={12} className="intro-q-check" strokeWidth={2.8} />}
           </h4>
           {!city ? (
             <p className="intro-hint">SIXT stations show up once you pick a city.</p>
@@ -910,7 +920,9 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
 
         <section className={`intro-q ${step === 2 ? 'active' : ''} ${pickupDate ? 'done' : ''}`}>
           <h4>
+            <span className="intro-q-num">03</span>
             <Calendar size={12} /> WHEN
+            {pickupDate && <Check size={12} className="intro-q-check" strokeWidth={2.8} />}
           </h4>
           <div className="intro-chips">
             {whenChoices.map((c) => (
@@ -937,7 +949,9 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
 
         <section className={`intro-q ${step === 3 ? 'active' : ''} ${days ? 'done' : ''}`}>
           <h4>
+            <span className="intro-q-num">04</span>
             <Clock size={12} /> HOW LONG
+            {days && <Check size={12} className="intro-q-check" strokeWidth={2.8} />}
           </h4>
           <div className="intro-chips">
             {DAY_CHOICES.map((d) => (

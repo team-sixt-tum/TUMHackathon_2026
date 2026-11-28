@@ -930,7 +930,7 @@ export function buildViceCityProps(_o: ViceCityPropsOptions): {
 
 /* ================================================================ GTA Horizon (Skyline + Realistic GTASIXT Hollywood Sign) */
 
-function createGtaSixtHollywoodSignTexture(): THREE.CanvasTexture {
+export function createGtaSixtHollywoodSignTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1536;
   c.height = 384;

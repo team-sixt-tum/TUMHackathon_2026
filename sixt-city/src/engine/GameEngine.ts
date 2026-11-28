@@ -1992,6 +1992,7 @@ export class GameEngine {
     if (!this.introCutscene) this.stageIntroCutscene();
     // the intro location belongs to no city: the city map (and its camera-following horizon) is hidden
     this.gameMap.group.visible = false;
+    this.rendererManager.setIntroMood(true);
     this.introCutscene?.restart();
   }
 
@@ -2018,6 +2019,7 @@ export class GameEngine {
 
   public stopIntroCutscene(): void {
     this.introFinished = true;
+    this.rendererManager.setIntroMood(false);
     if (!this.introCutscene) return;
     this.introCutscene.dispose();
     this.introCutscene = null;

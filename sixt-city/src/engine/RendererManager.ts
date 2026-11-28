@@ -143,9 +143,10 @@ export class RendererManager {
   private composerTarget: THREE.WebGLRenderTarget;
   private bloomPass: UnrealBloomPass;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
-  private skyUniforms: { uSunDir: { value: THREE.Vector3 }; uTime: { value: number } };
+  private skyUniforms: { uSunDir: { value: THREE.Vector3 }; uTime: { value: number }; uIntroCalm: { value: number } };
   private quality: GraphicsQuality = 'high';
   private atmosphere: Atmosphere = 'sunset';
+  private introMood = false;
   // dynamic resolution: render scale 0.55..1 of the preset's pixel ratio, adjusted to hold ~50+ fps
   private renderScale = 1;
   /** Cockpit view: render at full device resolution (interior details are right in front of the camera) */
@@ -233,6 +234,7 @@ export class RendererManager {
     this.skyUniforms = {
       uSunDir: { value: this.sunDirection.clone() },
       uTime: { value: 0 },
+      uIntroCalm: { value: 0 },
     };
     const skyGeo = new THREE.SphereGeometry(560, 36, 26);
     const skyMat = new THREE.ShaderMaterial({
@@ -359,6 +361,56 @@ export class RendererManager {
     if (this.envRenderTarget) this.envRenderTarget.dispose();
     this.bakeEnvironmentMap();
     this.setQuality(this.quality); // re-applies fog distances and bloom for this atmosphere
+    if (this.introMood) this.applyIntroMood();
+  }
+
+  /**
+   * Soft rose-tinted GTA sunset lighting for the intro cutscene (noticeably Vice City / GTA VI
+   * sunset without being as intense as the full city atmosphere). Reuses existing lights and
+   * uniforms so toggling causes zero shader recompiles.
+   */
+  public setIntroMood(active: boolean): void {
+    if (this.introMood === active) return;
+    this.introMood = active;
+    this.applyIntroMood();
+  }
+
+  private applyIntroMood(): void {
+    const uniforms = this.gradePass.uniforms as Record<string, THREE.IUniform>;
+    if (this.introMood) {
+      this.skyUniforms.uIntroCalm.value = 1;
+      this.sunLight.color.set('#ffa38c');
+      this.sunLight.intensity = 3.45;
+      this.hemiLight.color.set('#ffbfd6');
+      this.hemiLight.groundColor.set('#5a425b');
+      this.hemiLight.intensity = 1.18;
+      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#e4a6b5');
+      this.setGrade(true);
+      uniforms.uContrast.value = 1.08;
+      uniforms.uSaturation.value = 1.14;
+      (uniforms.uLift.value as THREE.Vector3).set(0.015, 0.004, 0.017);
+      (uniforms.uGain.value as THREE.Vector3).set(1.05, 0.97, 0.99);
+      uniforms.uVignette.value = 0.24;
+      return;
+    }
+
+    this.skyUniforms.uIntroCalm.value = 0;
+    const isDaylight = this.atmosphere === 'daylight';
+    this.sunLight.color.set(isDaylight ? GTA_LIGHTING.sunColor : '#ffba7a');
+    this.sunLight.intensity = isDaylight ? GTA_LIGHTING.sunIntensity : 3.15;
+    this.hemiLight.color.set(isDaylight ? GTA_LIGHTING.hemiSky : '#ff9680');
+    this.hemiLight.groundColor.set(isDaylight ? GTA_LIGHTING.hemiGround : '#382c54');
+    this.hemiLight.intensity = isDaylight ? GTA_LIGHTING.hemiIntensity : 1.05;
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.set(isDaylight ? GTA_LIGHTING.fog : '#df8378');
+    }
+    this.setGrade(isDaylight);
+    const g = GtaGradeShader.uniforms;
+    uniforms.uContrast.value = g.uContrast.value;
+    uniforms.uSaturation.value = g.uSaturation.value;
+    (uniforms.uLift.value as THREE.Vector3).copy(g.uLift.value);
+    (uniforms.uGain.value as THREE.Vector3).copy(g.uGain.value);
+    uniforms.uVignette.value = g.uVignette.value;
   }
 
   private bakeEnvironmentMap(): void {
@@ -372,6 +424,7 @@ export class RendererManager {
       uniforms: {
         uSunDir: { value: this.sunDirection.clone() },
         uTime: { value: 0 },
+        uIntroCalm: { value: 0 },
       },
       side: THREE.BackSide,
     });

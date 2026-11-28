@@ -785,7 +785,7 @@ html.mobile-portrait .intro-phone {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 12px;
-  gap: 8px;
+  gap: 0;
   touch-action: pan-y;
 }
 
@@ -810,7 +810,7 @@ html.mobile-landscape .intro-phone {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 10px 12px;
-  gap: 8px;
+  gap: 0;
   touch-action: pan-y;
 }
 

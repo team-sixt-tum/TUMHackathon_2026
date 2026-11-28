@@ -2864,20 +2864,26 @@ body,
   align-items: center;
   gap: 6px;
   padding: 6px 11px;
-  background: var(--fx-glass);
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.74), rgba(8, 10, 14, 0.58));
   border: 1px solid var(--fx-line);
-  border-radius: 6px;
-  color: var(--fx-dim);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.84);
   font: 600 10px/1 var(--fx-mono);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
   cursor: pointer;
   pointer-events: auto;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
 }
 
-.intro-skip:hover { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.intro-skip:hover {
+  color: #fff;
+  border-color: var(--fx-accent);
+  background: rgba(255, 95, 0, 0.14);
+}
 
-/* --- the phone: caller + three questions */
+/* --- the phone: styled in the exact in-game HUD / booking console language */
 .intro-phone {
   position: absolute;
   right: 26px;
@@ -2886,13 +2892,14 @@ body,
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   padding: 14px;
-  background: var(--fx-glass);
+  background: linear-gradient(180deg, rgba(10, 13, 20, 0.88), rgba(8, 10, 15, 0.84));
   border: 1px solid var(--fx-line);
-  border-radius: 14px;
-  backdrop-filter: blur(16px) saturate(1.2);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  border-top: 2px solid var(--fx-accent);
+  border-radius: 12px;
+  backdrop-filter: blur(20px) saturate(1.25);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
   pointer-events: auto;
   animation: intro-phone-in 700ms 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -2907,27 +2914,28 @@ body,
   align-items: center;
   gap: 11px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--fx-line);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .intro-avatar {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 9px;
   background: var(--fx-accent);
   color: #111216;
   font: 400 22px/1 var(--fx-display);
-  box-shadow: 0 0 0 3px rgba(255, 95, 0, 0.25);
+  box-shadow: 0 0 0 1px rgba(255, 95, 0, 0.55), 0 6px 18px rgba(255, 95, 0, 0.28);
 }
 
-.intro-caller-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.intro-caller-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 
 .intro-caller-id b {
   font: 400 22px/1 var(--fx-display);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
+  color: #fff;
 }
 
 .intro-caller-id span {
@@ -2935,14 +2943,27 @@ body,
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.16em;
-  color: var(--fx-dim);
+  color: rgba(255, 255, 255, 0.62);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.intro-wave { display: flex; align-items: center; gap: 2px; height: 26px; }
+.intro-caller-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.intro-pips .pip {
+  width: 11px;
+  height: 3px;
+}
+
+.intro-wave { display: flex; align-items: center; gap: 2px; height: 22px; }
 
 .intro-wave i {
   width: 2px;
@@ -2953,10 +2974,10 @@ body,
 }
 
 .intro-q {
-  padding: 12px 0 10px;
-  border-bottom: 1px solid var(--fx-line);
-  opacity: 0.55;
-  transition: opacity 200ms ease;
+  padding: 11px 0 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  opacity: 0.82;
+  transition: opacity 180ms ease;
 }
 
 .intro-q.active,
@@ -2969,11 +2990,27 @@ body,
   gap: 6px;
   margin-bottom: 8px;
   font: 600 10px/1 var(--fx-mono);
-  letter-spacing: 0.26em;
-  color: var(--fx-dim);
+  letter-spacing: 0.22em;
+  color: rgba(255, 255, 255, 0.68);
 }
 
-.intro-q.active h4 { color: var(--fx-accent); }
+.intro-q-num {
+  color: rgba(255, 255, 255, 0.42);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.intro-q.active h4,
+.intro-q.active .intro-q-num { color: var(--fx-accent); }
+
+.intro-q.done h4 { color: rgba(255, 255, 255, 0.88); }
+.intro-q.done .intro-q-num { color: #34d399; }
+
+.intro-q-check {
+  margin-left: auto;
+  color: #34d399;
+  flex-shrink: 0;
+}
 
 .intro-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 
@@ -2983,28 +3020,33 @@ body,
   align-items: baseline;
   gap: 4px;
   padding: 7px 10px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid transparent;
-  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
   color: var(--fx-text);
-  font: 500 12px/1 var(--fx-mono);
+  font: 500 11.5px/1 var(--fx-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
-.intro-chip:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.25); }
+.intro-chip:hover {
+  background: rgba(255, 95, 0, 0.14);
+  border-color: rgba(255, 95, 0, 0.55);
+  color: #fff;
+}
 
 .intro-chip.on {
   background: var(--fx-accent);
   border-color: var(--fx-accent);
   color: #111216;
   font-weight: 700;
+  box-shadow: 0 0 14px rgba(255, 95, 0, 0.34);
 }
 
-.intro-chip-num { font-size: 9px; letter-spacing: 0.14em; }
-.intro-chip-num b { font: 400 16px/1 var(--fx-display); letter-spacing: 0; }
+.intro-chip-num { font-size: 9.5px; letter-spacing: 0.12em; }
+.intro-chip-num b { font: 400 15px/1 var(--fx-display); letter-spacing: 0.01em; }
 
 .intro-chip-date input {
   position: absolute;
@@ -3022,28 +3064,29 @@ body,
   cursor: pointer;
 }
 
-.intro-foot { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
+.intro-foot { display: flex; flex-direction: column; gap: 9px; padding-top: 12px; }
 
 .intro-talk {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  color: var(--fx-dim);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.62);
 }
 
 .intro-talk kbd {
-  padding: 3px 6px;
-  border: 1px solid var(--fx-line);
-  border-radius: 4px;
+  padding: 2px 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
   color: var(--fx-text);
-  font: 600 10px/1 var(--fx-mono);
+  font: 700 9.5px/1.2 var(--fx-mono);
 }
 
 .intro-talk.on { color: var(--fx-accent); }
-.intro-talk.on kbd { border-color: var(--fx-accent); color: var(--fx-accent); }
+.intro-talk.on kbd { border-color: var(--fx-accent); color: var(--fx-accent); background: rgba(255, 95, 0, 0.14); }
 
 .intro-go {
   display: flex;
@@ -3052,21 +3095,28 @@ body,
   gap: 6px;
   padding: 11px 12px;
   background: var(--fx-accent);
-  border: none;
-  border-radius: 8px;
+  border: 1px solid var(--fx-accent);
+  border-radius: 7px;
   color: #111216;
   font: 400 17px/1 var(--fx-display);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: transform 140ms ease, background 140ms ease, opacity 140ms ease;
+  box-shadow: 0 8px 24px rgba(255, 95, 0, 0.34);
+  transition: transform 140ms ease, background 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
-.intro-go:hover:not(:disabled) { background: var(--sixt-orange-bright); transform: translateY(-1px); }
+.intro-go:hover:not(:disabled) {
+  background: var(--sixt-orange-bright);
+  border-color: var(--sixt-orange-bright);
+  transform: translateY(-1px);
+}
 
 .intro-go:disabled {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--fx-dim);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.42);
+  box-shadow: none;
   cursor: default;
 }
 
@@ -3127,42 +3177,20 @@ body,
   .intro-subtitle { width: calc(100vw - 320px); left: 16px; transform: none; text-align: left; }
 }
 
-/* --- intro: city choice, styled after the motorway signs on the gantry in the scene */
-.intro-cities { gap: 6px; }
+/* --- intro: city choice unified with the in-game HUD chip language */
+.intro-cities { gap: 5px; }
 
-.intro-chip.intro-city {
-  padding: 7px 10px 6px;
-  background: #0d4c9e;
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  border-radius: 5px;
-  color: #fff;
-  font: 600 13px/1 'Oswald', var(--fx-mono);
-  letter-spacing: 0.06em;
-  text-transform: none;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
-}
-
-.intro-chip.intro-city:hover {
-  background: #1560c2;
-  border-color: #fff;
-  transform: translateY(-1px);
-}
-
-.intro-chip.intro-city.on {
-  background: var(--fx-accent);
-  border-color: #111216;
-  color: #111216;
-  box-shadow: 0 0 0 2px rgba(255, 95, 0, 0.35), 0 0 18px rgba(255, 95, 0, 0.45);
-}
-
-.intro-q.locked { opacity: 0.4; }
+.intro-q.locked { opacity: 0.62; }
 
 .intro-hint {
-  font: 500 10px/1.5 var(--fx-mono);
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font: 500 10px/1.45 var(--fx-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--fx-dim);
+  color: rgba(255, 255, 255, 0.56);
 }
 
 .intro-hint-load {
@@ -3191,19 +3219,23 @@ body,
 .intro-place input {
   width: 100%;
   padding: 7px 10px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px dashed rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
+  background: rgba(6, 8, 13, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
   color: var(--fx-text);
-  font: 500 12px/1 var(--fx-mono);
+  font: 500 11.5px/1 var(--fx-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   outline: none;
   user-select: text;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.intro-place input::placeholder { color: var(--fx-dim); }
-.intro-place input:focus { border-style: solid; border-color: var(--fx-accent); }
+.intro-place input::placeholder { color: rgba(255, 255, 255, 0.44); }
+.intro-place input:focus {
+  border-color: var(--fx-accent);
+  box-shadow: 0 0 0 2px rgba(255, 95, 0, 0.2);
+}
 .intro-place.miss input::placeholder { color: #f87171; }
 
 .intro-return {
@@ -3221,15 +3253,16 @@ body,
   margin-right: 3px;
   font: 600 9px/1 var(--fx-mono);
   letter-spacing: 0.2em;
-  color: var(--fx-dim);
+  color: rgba(255, 255, 255, 0.56);
 }
 
 .intro-return .intro-chip { padding: 5px 8px; font-size: 10px; }
 .intro-return .intro-place input { padding: 5px 8px; font-size: 10px; }
 
 .intro-go.blocked:disabled {
-  background: rgba(248, 113, 113, 0.14);
-  color: #f87171;
+  background: rgba(185, 28, 28, 0.24);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
   font-size: 14px;
 }
 
