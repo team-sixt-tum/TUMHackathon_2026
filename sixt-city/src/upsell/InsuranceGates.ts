@@ -3,12 +3,10 @@ import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
 const SPACING = 5.3;
-export const INSURANCE_GATE_AHEAD = 15;
-const AHEAD = INSURANCE_GATE_AHEAD;
 const PANEL_W = 4.7;
 const PANEL_H = 5.9;
-/** height of the card centre above the road: the road underneath stays free */
-const PANEL_Y = 3.1;
+/** height of the card centre above the middle of the screen (metres at card distance) */
+const PANEL_Y = 0.15;
 const FADE_IN = 0.8;
 const FADE_OUT = 0.7;
 /** seconds before a key counts: the offer is read first */
@@ -276,6 +274,9 @@ interface Gate {
   confirmMat: THREE.MeshBasicMaterial;
   mats: THREE.Material[];
   baseOffset: number;
+  /** resting depth (side cards stand further back) and turn towards the middle */
+  baseZ: number;
+  baseYaw: number;
   /** 0..1 eased "this one is highlighted" */
   hot: number;
 }
@@ -318,8 +319,8 @@ export class InsuranceGates {
   private readonly gates: Gate[] = [];
   private readonly geoms: THREE.BufferGeometry[] = [];
   private readonly textures: THREE.Texture[] = [];
-  private readonly anchor = new THREE.Vector3();
-  private yaw = 0;
+  private readonly fwd = new THREE.Vector3();
+  private placed = false;
   private time = 0;
   private selected = -1;
   private infoOpen = false;
@@ -335,13 +336,9 @@ export class InsuranceGates {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly request: InsuranceGateRequest,
-    origin: { x: number; z: number },
-    forward: { x: number; z: number },
-    private readonly groundY: number
+    camera: THREE.PerspectiveCamera
   ) {
     this.group.name = 'InsuranceGates';
-    this.yaw = Math.atan2(forward.x, forward.z);
-    this.anchor.set(origin.x + Math.sin(this.yaw) * AHEAD, groundY, origin.z + Math.cos(this.yaw) * AHEAD);
 
     const glowTex = glowTexture();
     const confirmTex = confirmTexture();
@@ -358,11 +355,11 @@ export class InsuranceGates {
       this.infoTextures.push(t);
       this.textures.push(t);
     });
-    this.infoMat = new THREE.MeshBasicMaterial({ map: this.infoTextures[0], transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    this.infoMat = new THREE.MeshBasicMaterial({ map: this.infoTextures[0], transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
     const infoGeo = new THREE.PlaneGeometry(PANEL_W * 2.3, PANEL_W * 2.3 * (800 / 1280));
     this.geoms.push(infoGeo);
     this.infoMesh = new THREE.Mesh(infoGeo, this.infoMat);
-    this.infoMesh.position.set(0, PANEL_Y, 1.6);
+    this.infoMesh.position.set(0, PANEL_Y, 1.0);
     this.infoMesh.renderOrder = 30;
     this.infoMesh.visible = false;
     this.group.add(this.infoMesh);
@@ -370,8 +367,7 @@ export class InsuranceGates {
     const best = this.gates.findIndex((g) => g.option.badge === 'best');
     this.selected = best >= 0 ? best : this.gates.findIndex((g) => g.option.selectable);
     this.scene.add(this.group);
-    this.placeGroup(1);
-    this.update(0, origin.x, origin.z, forward.x, forward.z);
+    this.update(0, camera);
   }
 
   private buildGate(option: InsuranceGateOption, index: number, offset: number, glowTex: THREE.Texture, confirmTex: THREE.Texture): Gate {
@@ -392,7 +388,7 @@ export class InsuranceGates {
     panel.renderOrder = 20;
     g.add(panel);
 
-    const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, color: accent.clone().multiplyScalar(2.6), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, color: accent.clone().multiplyScalar(2.6), transparent: true, opacity: 0.3, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false });
     mats.push(glowMat);
     const glowGeo = new THREE.PlaneGeometry(PANEL_W * 1.6, PANEL_H * 1.4);
     this.geoms.push(glowGeo);
@@ -402,7 +398,7 @@ export class InsuranceGates {
     g.add(glow);
 
     // "Enter" tag under the highlighted card
-    const confirmMat = new THREE.MeshBasicMaterial({ map: confirmTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    const confirmMat = new THREE.MeshBasicMaterial({ map: confirmTex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
     mats.push(confirmMat);
     const confirmGeo = new THREE.PlaneGeometry(2.6, 0.49);
     this.geoms.push(confirmGeo);
@@ -411,9 +407,14 @@ export class InsuranceGates {
     confirm.renderOrder = 22;
     g.add(confirm);
 
-    g.position.x = offset;
+    // a shallow arc: the outer cards stand a little further back and turn towards the middle
+    const k = offset / SPACING;
+    const baseZ = -Math.abs(k) * 1.1;
+    const baseYaw = -k * 0.2;
+    g.position.set(offset, 0, baseZ);
+    g.rotation.y = baseYaw;
     this.group.add(g);
-    return { option, group: g, panelMat, glowMat, confirmMat, mats, baseOffset: offset, hot: 0 };
+    return { option, group: g, panelMat, glowMat, confirmMat, mats, baseOffset: offset, baseZ, baseYaw, hot: 0 };
   }
 
   /** Highlight a package (1-3). Ignored while the offer is still being read */
@@ -466,31 +467,34 @@ export class InsuranceGates {
     return !this.finished && this.confirmedIndex === null;
   }
 
-  private placeGroup(k: number): void {
-    this.group.position.x += (this.anchor.x - this.group.position.x) * k;
-    this.group.position.y = this.groundY;
-    this.group.position.z += (this.anchor.z - this.group.position.z) * k;
-    let dyaw = this.yaw - this.group.rotation.y;
-    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
-    // the cards face back at the car
-    this.group.rotation.y += dyaw * k;
+  /**
+   * The cards hang in front of the camera in a shallow arc, at a distance where all three fit
+   * whatever the screen shape, and turn with the view a moment late so they feel placed in the
+   * world. (They are drawn in their own pass on top of it: a tree or a wall can never cover them.)
+   */
+  private placeInView(camera: THREE.PerspectiveCamera, dt: number): void {
+    const halfV = Math.tan((camera.fov * Math.PI) / 360);
+    const halfH = halfV * camera.aspect;
+    const n = this.gates.length;
+    const spanW = (n - 1) * SPACING + PANEL_W * 1.2;
+    const spanH = PANEL_H * 1.2;
+    // the cards take up about 60 % of the width / 56 % of the height: the world stays visible
+    const dist = Math.max(spanW / 2 / (halfH * 0.6), spanH / 2 / (halfV * 0.56), 9);
+    if (!this.placed) {
+      this.group.quaternion.copy(camera.quaternion);
+      this.placed = true;
+    } else {
+      // the cards turn with the view a moment late: they hang in the world, not on the glass
+      this.group.quaternion.slerp(camera.quaternion, Math.min(1, dt * 4.5));
+    }
+    this.fwd.set(0, 0, -1).applyQuaternion(this.group.quaternion);
+    this.group.position.copy(camera.position).addScaledVector(this.fwd, dist);
   }
 
-  public update(dt: number, carX: number, carZ: number, fx: number, fz: number): InsuranceGateUpdate {
+  public update(dt: number, camera: THREE.PerspectiveCamera): InsuranceGateUpdate {
     this.time += dt;
     const picked: string | null = null;
-
-    // always on the way: the cards glide along with the car, ahead of it
-    if (fx !== 0 || fz !== 0) {
-      const target = Math.atan2(fx, fz);
-      let d = target - this.yaw;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.yaw += d * Math.min(1, dt * 1.4);
-    }
-    this.anchor.set(carX + Math.sin(this.yaw) * AHEAD, this.groundY, carZ + Math.cos(this.yaw) * AHEAD);
-    this.placeGroup(Math.min(1, dt * 3));
-    // the group faces the car: front of the plane (+Z) points back along the driving direction
-    this.group.rotation.y = this.yaw + Math.PI;
+    this.placeInView(camera, dt);
 
     if (!this.finished && this.confirmedIndex === null && this.time > MAX_SECONDS) this.skip();
 
@@ -509,7 +513,7 @@ export class InsuranceGates {
         this.infoMat.needsUpdate = true;
       }
     }
-    const cardDim = 1 - 0.8 * this.infoHot;
+    const cardDim = 1 - this.infoHot;
     this.gates.forEach((gate, i) => {
       const chosen = this.confirmedIndex === i;
       const isSel = this.selected === i && !this.finished;
@@ -517,13 +521,14 @@ export class InsuranceGates {
       const fade = leaving ? (chosen ? 1 - Math.max(0, outT - 0.4) / 0.6 : 1 - Math.min(1, outT * 2)) : 1;
       const alpha = easeIn * Math.max(0, fade);
       const bob = Math.sin(this.time * 1.5 + i * 1.7) * 0.06;
-      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.22 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
+      const sc = (0.9 + 0.1 * easeIn) * (1 + 0.18 * gate.hot) * (chosen ? 1 + Math.sin(Math.min(1, outT * 3) * Math.PI) * 0.1 : 1);
       gate.group.scale.setScalar(sc);
       // scale about the card centre, not the road: the highlighted card grows in place
       gate.group.position.y = bob - PANEL_Y * (sc - 1);
       // the highlighted card steps towards the car so it is drawn over its neighbours
-      gate.group.position.z = 0.9 * gate.hot;
-      gate.panelMat.opacity = alpha * (0.78 + 0.22 * gate.hot) * cardDim;
+      gate.group.position.z = gate.baseZ + 1.0 * gate.hot;
+      gate.group.rotation.y = gate.baseYaw * (1 - 0.85 * gate.hot);
+      gate.panelMat.opacity = alpha * (0.93 + 0.07 * gate.hot) * cardDim;
       gate.glowMat.opacity = alpha * (0.12 + 0.55 * gate.hot) * cardDim;
       gate.confirmMat.opacity = alpha * gate.hot * (this.time > READ_TIME ? 1 : 0) * cardDim;
     });

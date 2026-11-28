@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
-import { InsuranceGates, INSURANCE_GATE_AHEAD } from '../upsell/InsuranceGates';
+import { InsuranceGates } from '../upsell/InsuranceGates';
 import type { InsuranceGateRequest } from '../upsell/insuranceGateData';
 import { IntroCutsceneScene, EXIT_SECONDS as INTRO_EXIT_SECONDS } from '../intro/IntroCutsceneScene';
 import { DonutCircle, DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
@@ -2176,15 +2176,7 @@ export class GameEngine {
     const car = this.vehicleManager.getActiveVehicle();
     if (!car || this.mode !== 'vehicle') return;
     this.insuranceGates?.dispose();
-    const pos = car.getPosition(new THREE.Vector3());
-    const yaw = car.getYaw();
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    const ground =
-      this.groundHeightAt(pos.x + fx * INSURANCE_GATE_AHEAD, pos.z + fz * INSURANCE_GATE_AHEAD, pos.y) ??
-      this.groundHeightAt(pos.x, pos.z, pos.y) ??
-      pos.y - 0.5;
-    this.insuranceGates = new InsuranceGates(this.rendererManager.scene, request, { x: pos.x, z: pos.z }, { x: fx, z: fz }, ground);
+    this.insuranceGates = new InsuranceGates(this.rendererManager.overlayScene, request, this.rendererManager.camera);
     this.insuranceGateMeta = { mode: request.mode, rawDamageEur: request.rawDamageEur };
     // no steering while choosing: the arrows / WASD pick a card (the world crawls anyway)
     this.input.setSuppressedKeys(INSURANCE_DRIVE_KEYS);
@@ -2200,14 +2192,8 @@ export class GameEngine {
     const gates = this.insuranceGates;
     if (!gates) return;
     const car = this.mode === 'vehicle' && !this.wasted ? this.vehicleManager.getActiveVehicle() : null;
-    if (!car) {
-      gates.skip();
-      this.tempVehPos.set(0, 0, 0);
-    } else {
-      car.getPosition(this.tempVehPos);
-    }
-    const yaw = car ? car.getYaw() : 0;
-    const res = gates.update(realDt, this.tempVehPos.x, this.tempVehPos.z, car ? Math.sin(yaw) : 0, car ? Math.cos(yaw) : 0);
+    if (!car) gates.skip();
+    const res = gates.update(realDt, this.rendererManager.camera);
     if (res.done) {
       gates.dispose();
       this.insuranceGates = null;

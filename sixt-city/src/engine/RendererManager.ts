@@ -163,6 +163,8 @@ export class RendererManager {
   private gradeOn = false;
   private fxaaPass!: ShaderPass;
   private sunFlare: THREE.Object3D | null = null;
+  /** Drawn after everything else, on top of the finished picture (UI that lives in the 3D view) */
+  public readonly overlayScene = new THREE.Scene();
   private readonly container: HTMLElement;
   private readonly onContextLostBound: (e: Event) => void;
   private readonly onContextRestoredBound: () => void;
@@ -603,6 +605,14 @@ export class RendererManager {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+    }
+    if (this.overlayScene.children.length > 0) {
+      const r = this.renderer;
+      const auto = r.autoClear;
+      r.autoClear = false;
+      r.clearDepth();
+      r.render(this.overlayScene, this.camera);
+      r.autoClear = auto;
     }
   }
 
