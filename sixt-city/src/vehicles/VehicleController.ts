@@ -63,6 +63,7 @@ export class VehicleController {
   private currentSteer = 0;
   private visualSteeringWheelAngle = 0;
   private driverDoorAngle = 0;
+  private passengerDoorAngle = 0;
   private doorAnim: {
     startAngle: number;
     targetAngle: number;
@@ -212,6 +213,7 @@ export class VehicleController {
     this.impact = 0;
     if (driven) {
       this.setDriverDoorAngle(0);
+      this.setPassengerDoorAngle(0);
       this.chassisBody.wakeUp();
       this.rpm = this.isElectric || this.damage.isWrecked() ? 0 : IDLE_RPM;
       this.gear = 0;
@@ -242,6 +244,22 @@ export class VehicleController {
 
   public getDriverDoorAngle(): number {
     return this.driverDoorAngle;
+  }
+
+  /**
+   * Swings the front passenger door (-X side, mirrored hinge: positive rotation.y opens outward).
+   * Used when the player gets in from the passenger side and slides across to the driver's seat.
+   */
+  public setPassengerDoorAngle(angleRad: number): void {
+    this.passengerDoorAngle = THREE.MathUtils.clamp(angleRad, 0, 1.35);
+    if (this.visuals.passengerDoorPivot) {
+      this.visuals.passengerDoorPivot.rotation.y = this.passengerDoorAngle;
+    }
+  }
+
+  public getPassengerDoorBounds(): { minZ: number; maxZ: number } | null {
+    const b = this.visuals.passengerDoorPivot?.userData?.doorBounds;
+    return b ? (b as { minZ: number; maxZ: number }) : null;
   }
 
   /**
@@ -291,7 +309,7 @@ export class VehicleController {
   }
 
   public isDriverDoorOpen(): boolean {
-    return this.driverDoorAngle > 0.005 || this.doorAnim !== null;
+    return this.driverDoorAngle > 0.005 || this.passengerDoorAngle > 0.005 || this.doorAnim !== null;
   }
 
   public getDriverDoorBounds(): {

@@ -588,9 +588,12 @@ export class GameEngine {
         traffic: this.traffic?.getInfo() ?? null,
         carjackActive: this.carjack !== null,
         carjackPhase: this.carjack?.getPhase() ?? null,
+        entryViaPassengerDoor: this.carjack instanceof CarjackSequence ? this.carjack.usesPassengerDoor() : null,
+        entryPathLength: this.carjack instanceof CarjackSequence ? this.carjack.getApproachPathLength() : null,
         adoptedDrivers: this.npcs?.getAdoptedDrivers() ?? [],
         fleetDoorCoverage: {
           withDoor: this.vehicleManager.vehicles.filter((v) => !!v.visuals.driverDoorPivot).length,
+          withPassengerDoor: this.vehicleManager.vehicles.filter((v) => !!v.visuals.passengerDoorPivot).length,
           total: this.vehicleManager.vehicles.length,
         },
       }),

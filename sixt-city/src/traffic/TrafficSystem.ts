@@ -776,6 +776,7 @@ export class TrafficSystem {
       if (v.shadowProxy) exclude.add(v.shadowProxy);
       if (v.steeringWheelNode) exclude.add(v.steeringWheelNode);
       if (v.driverDoorPivot) exclude.add(v.driverDoorPivot);
+      if (v.passengerDoorPivot) exclude.add(v.passengerDoorPivot);
       if (job.driverAnchor) exclude.add(job.driverAnchor);
       job.baking = ParkedCarBatch.start(v.root, exclude, 'traffic');
     }
