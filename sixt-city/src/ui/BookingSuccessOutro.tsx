@@ -15,6 +15,8 @@ import {
   Gauge,
   Globe,
   KeyRound,
+  Loader2,
+  Mail,
   MapPin,
   Navigation,
   Package,
@@ -27,9 +29,11 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { sendBookingConfirmationEmail } from '../booking/bookingEmailClient';
 import { WorldItemIconKey } from '../inventory/collectedItems';
 import { BookingSuccessPayload } from '../types/booking';
 import { addonImageUrl } from '../upsell/upsellIcons';
+import { SixtLogo } from './SixtLogo';
 
 interface BookingSuccessOutroProps {
   payload: BookingSuccessPayload;
@@ -84,6 +88,31 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
   const [bannerSettled, setBannerSettled] = useState(false);
   const [copied, setCopied] = useState(false);
   const [replayEpoch, setReplayEpoch] = useState(0);
+  const [emailState, setEmailState] = useState<{
+    status: 'sending' | 'sent' | 'skipped' | 'error';
+    detail?: string;
+  }>({ status: 'sending' });
+
+  useEffect(() => {
+    let active = true;
+    setEmailState({ status: 'sending' });
+    void sendBookingConfirmationEmail(payload).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setEmailState({
+          status: 'sent',
+          detail: res.invoiceNumber ? `PDF ${res.invoiceNumber}` : undefined,
+        });
+      } else if (res.skipped) {
+        setEmailState({ status: 'skipped', detail: res.reason });
+      } else {
+        setEmailState({ status: 'error', detail: res.error });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [payload]);
 
   useEffect(() => {
     setDossierOpen(false);
@@ -128,7 +157,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
 
       {/* Top-left persistent badge once the center slam settles */}
       <div className={`outro-corner-brand ${bannerSettled ? 'visible' : ''}`}>
-        <span className="fx-logo">SIXT</span>
+        <SixtLogo height={26} />
         <div className="outro-corner-meta">
           <span className="outro-corner-eyebrow">MISSION PASSED · KEYS ISSUED</span>
           <strong className="outro-corner-code">#{payload.reservationCode}</strong>
@@ -377,7 +406,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
             </div>
           </section>
 
-          {/* Driver Credentials */}
+          {/* Driver Credentials & Live Email Confirmation Status */}
           <section className="outro-section outro-driver-bar">
             <UserCheck size={14} className="outro-driver-ico" />
             <div className="outro-driver-info">
@@ -385,6 +414,27 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
               <span>
                 {payload.driverEmail} · {payload.driverPhone}
               </span>
+              {emailState.status === 'sending' && (
+                <div className="outro-email-pill sending">
+                  <Loader2 size={11} className="spin-icon" />
+                  <span>Sending SIXT confirmation &amp; invoice PDF…</span>
+                </div>
+              )}
+              {emailState.status === 'sent' && (
+                <div className="outro-email-pill sent">
+                  <Mail size={11} />
+                  <span>
+                    Confirmation &amp; PDF invoice sent
+                    {emailState.detail ? ` (${emailState.detail})` : ''}
+                  </span>
+                </div>
+              )}
+              {emailState.status === 'error' && (
+                <div className="outro-email-pill error" title={emailState.detail}>
+                  <Mail size={11} />
+                  <span>Email delivery failed: {emailState.detail || 'Check Resend config'}</span>
+                </div>
+              )}
             </div>
           </section>
 

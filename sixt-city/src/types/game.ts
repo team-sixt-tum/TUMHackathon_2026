@@ -53,6 +53,20 @@ export interface VehiclePhysicsParams {
   driftFrictionSlip: number;
   centerOfMassYOffset: number;
   antiRollStrength: number;
+  /** Share of engine torque sent to front wheels (0.08 = RWD sports, 0.35-0.50 = AWD, 0.80+ = FWD) */
+  frontDriveRatio?: number;
+  /** Throttle ramp speed (4 = calm family car, 9-11 = razor-sharp M/hybrid instant punch) */
+  throttleResponse?: number;
+  /** Exponent of high-speed power taper (1.5 = small engine runs out of breath early, 2.7 = V8 pulls hard) */
+  powerCurveExp?: number;
+  /** Lateral tire bite multiplier (0.95 = soft comfort cruiser, 1.4 = sharp track grip) */
+  lateralGripBias?: number;
+  /** Rear vs front lateral grip balance (< 1 = playful RWD oversteer, > 1 = planted stability) */
+  rearGripRatio?: number;
+  /** Engine redline RPM for gearbox, rev bar & sound pitch */
+  redlineRpm?: number;
+  /** Number of forward gears (5, 6, 7 or 8) matching real transmission */
+  gearCount?: 5 | 6 | 7 | 8;
 }
 
 export interface VehicleSpecs {

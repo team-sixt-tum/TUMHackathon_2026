@@ -4,6 +4,7 @@ import { GameEngine } from '../engine/GameEngine';
 import { RealtimeTool, RealtimeVoice } from '../intro/realtimeVoice';
 import { checkMcpTrip, McpTripProblem, searchMcpStations } from '../mcp/sixtMcpService';
 import { McpFleetState, McpStation } from '../types/mcp';
+import { SixtLogo } from './SixtLogo';
 
 export interface IntroTrip {
   locationId: string;
@@ -656,7 +657,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, mcpFleet, 
       <div className="intro-bar intro-bar-bottom" />
 
       <div className="intro-title">
-        <span className="fx-logo">SIXT</span>
+        <SixtLogo height={24} />
         <span className="intro-title-text">PROLOGUE · THE CALL</span>
       </div>
 

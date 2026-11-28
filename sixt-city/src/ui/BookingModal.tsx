@@ -60,6 +60,7 @@ import {
   upsellIconImageUrl,
 } from '../upsell/upsellIcons';
 import { upsellStore } from '../upsell/upsellStore';
+import { SixtLogo } from './SixtLogo';
 import { useUpsellVersion } from './UpsellHud';
 
 export type BookingStep = 0 | 1 | 2 | 3;
@@ -694,6 +695,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           protectionPriceLabel: summary.protection?.price_label || protPkg?.price_label || 'Included',
           equippedItems: finalItems,
           priceBreakdown: summary.priceBreakdown,
+          roadVoucherEur: roadVoucher > 0 ? roadVoucher : undefined,
           totalPriceLabel: confirmed.totalPrice,
           paymentPlan: summary.paymentPlan || 'Pay on pickup',
         });
@@ -761,6 +763,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               ],
             },
           ],
+          roadVoucherEur: roadVoucher > 0 ? roadVoucher : undefined,
           totalPriceLabel: `€${res.grandTotal.toFixed(2)} EUR`,
           paymentPlan: 'Simulated offline demo',
         });
@@ -796,7 +799,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
       {/* TOP LEFT: In-game Deal Header */}
       <div className="deal-top-left">
-        <span className="fx-logo">SIXT</span>
+        <SixtLogo height={24} />
         <span className={`deal-mcp-tag ${mcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : 'dim'}`}>
           <i className={`fx-dot ${mcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : ''}`} />
           {mcpOffer

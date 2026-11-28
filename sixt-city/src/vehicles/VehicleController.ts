@@ -26,10 +26,15 @@ export interface VehicleTelemetry {
   isHandbraking: boolean;
 }
 
-/** Simulated automatic gearbox (drives HUD + engine sound; Rapier handles the actual forces) */
-const GEAR_RATIOS = [3.6, 2.25, 1.55, 1.18, 0.95, 0.78];
+/** Simulated automatic gearboxes (drives HUD + engine sound; Rapier handles the actual forces) */
+const GEAR_RATIO_SETS: Record<5 | 6 | 7 | 8, readonly number[]> = {
+  5: [3.45, 2.05, 1.38, 1.02, 0.79],
+  6: [3.6, 2.25, 1.55, 1.18, 0.95, 0.78],
+  7: [3.85, 2.48, 1.78, 1.34, 1.06, 0.88, 0.74],
+  8: [4.1, 2.75, 1.98, 1.5, 1.2, 0.99, 0.84, 0.72],
+};
 const IDLE_RPM = 850;
-const REDLINE_RPM = 6800;
+const DEFAULT_REDLINE_RPM = 6800;
 const DOWN = new THREE.Vector3(0, -1, 0);
 
 /**
@@ -65,6 +70,8 @@ export class VehicleController {
   // Drivetrain / feedback telemetry
   public readonly isElectric: boolean;
   public readonly cylinders: number;
+  private readonly redlineRpm: number;
+  private readonly gearRatios: readonly number[];
   private readonly finalDrive: number;
   private gear = 0;
   private shiftTimer = 0;
@@ -114,9 +121,11 @@ export class VehicleController {
     this.isElectric = /electric/i.test(config.specs.fuel);
     const hp = config.specs.horsepower;
     this.cylinders = hp >= 500 ? 8 : hp >= 330 ? 6 : 4;
+    this.redlineRpm = config.physics.redlineRpm ?? DEFAULT_REDLINE_RPM;
+    this.gearRatios = GEAR_RATIO_SETS[config.physics.gearCount ?? 6];
     // Pick the final drive so top gear sits just below the redline at top speed
     const topWheelRpm = (config.physics.maxSpeedKmh / 3.6 / config.physics.wheelRadius) * 9.549;
-    this.finalDrive = (REDLINE_RPM * 0.95) / (topWheelRpm * GEAR_RATIOS[GEAR_RATIOS.length - 1]);
+    this.finalDrive = (this.redlineRpm * 0.95) / (topWheelRpm * this.gearRatios[this.gearRatios.length - 1]);
 
     const [sx, sy, sz] = config.spawnPosition;
     const halfYaw = config.spawnYaw * 0.5;
@@ -176,7 +185,8 @@ export class VehicleController {
       this.vehicleController.setWheelMaxSuspensionTravel(i, p.maxSuspensionTravel);
       this.vehicleController.setWheelMaxSuspensionForce(i, p.mass * 24);
       this.vehicleController.setWheelFrictionSlip(i, p.frictionSlip);
-      this.vehicleController.setWheelSideFrictionStiffness(i, 1.25);
+      const sideStiff = 1.25 * (p.lateralGripBias ?? 1.0) * (i >= 2 ? (p.rearGripRatio ?? 1.0) : 1.0);
+      this.vehicleController.setWheelSideFrictionStiffness(i, sideStiff);
     }
 
     // Initialize visual transform
@@ -317,11 +327,14 @@ export class VehicleController {
           rearBrake = p.maxBrakeForce;
           this.isBrakingVisual = true;
         } else {
-          this.currentThrottle = THREE.MathUtils.lerp(this.currentThrottle, 1, Math.min(1, 6.5 * dt));
-          // Taper force gently near top speed for smooth arcade feel
+          const throttleResp = p.throttleResponse ?? 6.5;
+          const powerExp = p.powerCurveExp ?? 2.2;
+          this.currentThrottle = THREE.MathUtils.lerp(this.currentThrottle, 1, Math.min(1, throttleResp * dt));
+          // Taper force toward top speed using each engine's power-band exponent
+          const speedRatio = Math.max(0, this.forwardSpeedMs) / maxSpeedMs;
           const topSpeedFactor =
             this.forwardSpeedMs < maxSpeedMs
-              ? Math.max(0.12, 1 - Math.pow(Math.max(0, this.forwardSpeedMs) / maxSpeedMs, 2.2))
+              ? Math.max(0.08, 1 - Math.pow(speedRatio, powerExp))
               : 0;
           engineForce = this.currentThrottle * p.engineForce * topSpeedFactor * healthMult * sputterMult;
         }
@@ -365,11 +378,13 @@ export class VehicleController {
         this.isBrakingVisual = true;
       }
 
-      // Apply AWD/RWD split (35% front / 65% rear feels sporty, balanced, and driftable)
-      this.vehicleController.setWheelEngineForce(0, engineForce * 0.35);
-      this.vehicleController.setWheelEngineForce(1, engineForce * 0.35);
-      this.vehicleController.setWheelEngineForce(2, engineForce * 0.65);
-      this.vehicleController.setWheelEngineForce(3, engineForce * 0.65);
+      // Per-model drivetrain torque split (FWD / AWD / rear-biased xDrive / RWD sports)
+      const frontRatio = THREE.MathUtils.clamp(p.frontDriveRatio ?? 0.35, 0, 1);
+      const rearRatio = 1 - frontRatio;
+      this.vehicleController.setWheelEngineForce(0, engineForce * frontRatio);
+      this.vehicleController.setWheelEngineForce(1, engineForce * frontRatio);
+      this.vehicleController.setWheelEngineForce(2, engineForce * rearRatio);
+      this.vehicleController.setWheelEngineForce(3, engineForce * rearRatio);
 
       // Front steering
       this.vehicleController.setWheelSteering(0, this.currentSteer);
@@ -381,8 +396,9 @@ export class VehicleController {
       this.vehicleController.setWheelBrake(2, rearBrake);
       this.vehicleController.setWheelBrake(3, rearBrake);
 
-      // Tire lateral grip — drop rear slip smoothly during handbrake for fun controlled drifts!
-      const rearGrip = handbrake ? p.driftFrictionSlip : p.frictionSlip;
+      // Tire lateral grip — combine per-model rear balance with handbrake drift drop
+      const rearBalance = p.rearGripRatio ?? 1.0;
+      const rearGrip = handbrake ? p.driftFrictionSlip : p.frictionSlip * rearBalance;
       const frontGrip = handbrake ? p.frictionSlip * 0.92 : p.frictionSlip;
       this.vehicleController.setWheelFrictionSlip(0, frontGrip);
       this.vehicleController.setWheelFrictionSlip(1, frontGrip);
@@ -393,13 +409,14 @@ export class VehicleController {
       this.isDrifting =
         this.speedKmh > 24 && (Math.abs(lateralSpeedMs) > 3.6 || (handbrake && Math.abs(this.currentSteer) > 0.1));
 
-      // Launch wheelspin for the powerful cars (burnouts from standstill)
+      // Launch wheelspin for powerful cars (RWD breaks traction slightly earlier than AWD)
       const powerToWeight = p.engineForce / p.mass;
+      const spinThreshold = frontRatio <= 0.2 ? 4.0 : 4.55;
       const launch =
         accelInput > 0 && engineForce > 0
           ? this.currentThrottle *
-            THREE.MathUtils.clamp(1 - totalSpeedMs / 7, 0, 1) *
-            THREE.MathUtils.clamp((powerToWeight - 3.6) / 1.2, 0, 1)
+            THREE.MathUtils.clamp(1 - totalSpeedMs / 7.5, 0, 1) *
+            THREE.MathUtils.clamp((powerToWeight - spinThreshold) / 1.35, 0, 1)
           : 0;
       this.wheelSpin += (launch - this.wheelSpin) * Math.min(1, 8 * dt);
 
@@ -442,21 +459,21 @@ export class VehicleController {
       ratio = 3.3;
       this.gear = 0;
     } else {
-      const upshiftRpm = 3000 + 3300 * throttle;
+      const upshiftRpm = this.redlineRpm * (0.44 + 0.49 * throttle);
       if (this.shiftTimer <= 0) {
-        const rpmNow = wheelRpm * GEAR_RATIOS[this.gear] * this.finalDrive;
-        if (rpmNow > upshiftRpm && this.gear < GEAR_RATIOS.length - 1) {
+        const rpmNow = wheelRpm * this.gearRatios[this.gear] * this.finalDrive;
+        if (rpmNow > upshiftRpm && this.gear < this.gearRatios.length - 1) {
           this.gear++;
-          this.shiftTimer = 0.18;
+          this.shiftTimer = 0.16;
         } else if (
           this.gear > 0 &&
-          wheelRpm * GEAR_RATIOS[this.gear - 1] * this.finalDrive < upshiftRpm * 0.62
+          wheelRpm * this.gearRatios[this.gear - 1] * this.finalDrive < upshiftRpm * 0.62
         ) {
           this.gear--;
           this.shiftTimer = 0.12;
         }
       }
-      ratio = GEAR_RATIOS[this.gear];
+      ratio = this.gearRatios[this.gear];
     }
     if (this.shiftTimer > 0) this.shiftTimer -= dt;
 
@@ -466,7 +483,7 @@ export class VehicleController {
     target = Math.max(IDLE_RPM, target);
     if (this.shiftTimer > 0) target *= 0.86;
     target += this.wheelSpin * 1400;
-    target = Math.min(target, REDLINE_RPM * 1.02);
+    target = Math.min(target, this.redlineRpm * 1.02);
     this.rpm += (target - this.rpm) * Math.min(1, 10 * dt);
   }
 
@@ -789,7 +806,7 @@ export class VehicleController {
 
     const rpmRatio = this.isElectric
       ? Math.min(1, this.speedKmh / this.config.physics.maxSpeedKmh)
-      : Math.min(1, this.rpm / REDLINE_RPM);
+      : Math.min(1, this.rpm / this.redlineRpm);
 
     return {
       speedKmh: Math.round(this.speedKmh),
