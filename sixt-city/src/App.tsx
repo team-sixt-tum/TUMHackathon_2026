@@ -20,6 +20,7 @@ import { StickerWheel } from './ui/StickerWheel';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
+  introReady: false,
   mode: 'character',
   cameraPerspective: 'chase',
   speedKmh: 0,
@@ -65,6 +66,9 @@ const INITIAL_HUD: HudSnapshot = {
   upsell: null,
 };
 
+/** share of the whole loading bar that is done once the opening call can start (see GameEngine.init) */
+const INTRO_LOAD_SHARE = 0.76;
+
 const PENDING_TRIP_KEY = 'sixtcity.pendingTrip';
 
 /** The trip picked on the call before the page reloaded into that city's map */
@@ -89,6 +93,10 @@ export const App: React.FC = () => {
   const [mcpFleet, setMcpFleet] = useState<McpFleetState>(() => sixtMcpStore.getState());
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
   const [introActive, setIntroActive] = useState(false);
+  /** the call is over but the world is still loading: enter it as soon as it is ready */
+  const [pendingEnter, setPendingEnter] = useState<{ trip: IntroTrip | null } | null>(null);
+  const worldReadyRef = useRef(false);
+  worldReadyRef.current = hud.ready;
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
   const [bookingInitialStep, setBookingInitialStep] = useState<BookingStep>(0);
   const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
@@ -117,11 +125,6 @@ export const App: React.FC = () => {
     // distance keep GPU memory and fill rate in a phone's budget (desktop stays on high)
     engine
       .init(detectMobileDevice() ? 'medium' : 'high')
-      .then(() => {
-        if (!cancelled) {
-          engine.setPausedForMenu(true);
-        }
-      })
       .catch((err) => {
         if (!cancelled) {
           console.warn('SIXT City init notice:', err);
@@ -236,6 +239,15 @@ export const App: React.FC = () => {
     setIntroActive(true);
   }, []);
 
+  const enterWorld = useCallback(() => {
+    setHasEnteredWorld(true);
+    engineRef.current?.setPausedForMenu(false);
+    engineRef.current?.startAudio();
+    if (!isMobile) {
+      engineRef.current?.requestPointerLock();
+    }
+  }, [isMobile]);
+
   const handleIntroComplete = useCallback((trip: IntroTrip | null) => {
     // the picked city has its own map: reload into it and carry the trip over
     if (trip?.city.mapId && trip.city.mapId !== getSelectedMapId()) {
@@ -261,13 +273,17 @@ export const App: React.FC = () => {
     }
     engineRef.current?.stopIntroCutscene();
     setIntroActive(false);
-    setHasEnteredWorld(true);
-    engineRef.current?.setPausedForMenu(false);
-    engineRef.current?.startAudio();
-    if (!isMobile) {
-      engineRef.current?.requestPointerLock();
+    // the world keeps loading behind the call: if it is not done yet, wait for it on the loading screen
+    if (worldReadyRef.current) enterWorld();
+    else setPendingEnter({ trip });
+  }, [enterWorld]);
+
+  useEffect(() => {
+    if (pendingEnter && hud.ready) {
+      setPendingEnter(null);
+      enterWorld();
     }
-  }, [isMobile]);
+  }, [pendingEnter, hud.ready, enterWorld]);
 
   // back from a city switch on the call: skip the title screen, the call already happened
   const pendingTripRef = useRef<IntroTrip | null | undefined>(undefined);
@@ -289,6 +305,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (hasEnteredWorld && !introActive) engineRef.current?.stopIntroCutscene();
   }, [hasEnteredWorld, introActive, hud.ready]);
+
+  // Two loading phases: the screen before the call waits only for what the call needs (the engine
+  // flips introReady); the one after it, if it is still shown, waits for the rest of the world
+  const waitingForWorld = pendingEnter !== null || pendingTripRef.current != null;
+  const introProgress = hud.introReady ? 1 : Math.min(1, hud.loadProgress / INTRO_LOAD_SHARE);
+  const worldProgress = Math.min(1, Math.max(0, (hud.loadProgress - INTRO_LOAD_SHARE) / (1 - INTRO_LOAD_SHARE)));
 
   const handleCanvasClick = useCallback(() => {
     if (hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
@@ -359,8 +381,8 @@ export const App: React.FC = () => {
 
       {!hasEnteredWorld && !introActive && (
         <LoadingScreen
-          ready={hud.ready}
-          progress={hud.loadProgress}
+          ready={hud.introReady && !waitingForWorld}
+          progress={pendingEnter ? worldProgress : waitingForWorld ? hud.loadProgress : introProgress}
           stage={hud.loadStage}
           onStart={handlePlay}
         />

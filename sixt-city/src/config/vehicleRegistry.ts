@@ -6,6 +6,10 @@ import { VehicleConfig } from '../types/game';
  * `steeringWheelMeshName` / `steeringWheelZone` coordinates so every car's
  * original steering wheel rotates smoothly in-plane via PCA column alignment.
  * Spawn positions and headings are supplied by the active map (only Y ride height is read here).
+ *
+ * `displayName` is the exact SIXT MCP offer title (GetOffers `title`) of the car. It is both
+ * the in-game name and the one key matchOfferForVehicle (mcp/sixtMcpService.ts) looks up:
+ * renaming a car changes which SIXT offer it gets, so copy the title from a live GetOffers.
  */
 export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
@@ -13,7 +17,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
   {
     id: 'bmw-m8-convertible',
-    displayName: 'BMW M8 Competition Convertible',
+    displayName: 'BMW 8 Series Convertible',
     brand: 'BMW',
     category: 'Sports',
     dailyPrice: 219,
@@ -45,7 +49,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m4-competition',
-    displayName: 'BMW M4 Competition (2025)',
+    displayName: 'BMW M4 Coupé',
     brand: 'BMW',
     category: 'Coupe',
     dailyPrice: 159,
@@ -77,7 +81,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-x7-m60i',
-    displayName: 'BMW X7 M60i xDrive',
+    displayName: 'BMW X7 M60',
     brand: 'BMW',
     category: 'Luxury SUV',
     dailyPrice: 229,
@@ -109,7 +113,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m850i-gran-coupe',
-    displayName: 'BMW M850i xDrive Gran Coupé',
+    displayName: 'BMW 8 Series Gran Coupé',
     brand: 'BMW',
     category: 'Coupe',
     dailyPrice: 179,
@@ -141,7 +145,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m2-g87-coupe',
-    displayName: 'BMW M2 Coupé (G87)',
+    displayName: 'BMW M240 Coupé',
     brand: 'BMW',
     category: 'Coupe',
     dailyPrice: 139,
@@ -173,8 +177,8 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'abarth-500',
-    displayName: 'Abarth 500 Competizione',
-    brand: 'Abarth',
+    displayName: 'Fiat 500',
+    brand: 'Fiat',
     category: 'Compact',
     dailyPrice: 79,
     tagline: 'Feisty Italian pocket rocket with razor-tight agility for South Beach streets.',
@@ -209,7 +213,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
   {
     id: 'audi-rs6-avant',
-    displayName: 'Audi RS 6 Avant Performance',
+    displayName: 'Audi A6 Avant',
     brand: 'Audi',
     category: 'Wagon',
     dailyPrice: 199,
@@ -273,7 +277,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m5-g90-2025',
-    displayName: 'BMW M5 Sedan (2025)',
+    displayName: 'BMW M5',
     brand: 'BMW',
     category: 'Sedan',
     dailyPrice: 209,
@@ -305,7 +309,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-golf-r-2025',
-    displayName: 'VW Golf R (2025)',
+    displayName: 'VW Golf',
     brand: 'Volkswagen',
     category: 'Compact',
     dailyPrice: 99,
@@ -341,7 +345,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   // =========================================================================
   {
     id: 'bmw-x5-2024',
-    displayName: 'BMW X5 xDrive40i (2024)',
+    displayName: 'BMW X5 xDrive',
     brand: 'BMW',
     category: 'SUV',
     dailyPrice: 149,
@@ -373,7 +377,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-tiguan-2024',
-    displayName: 'VW Tiguan R-Line (2024)',
+    displayName: 'VW Tiguan',
     brand: 'Volkswagen',
     category: 'SUV',
     dailyPrice: 95,
@@ -405,7 +409,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-m340i-g20',
-    displayName: 'BMW M340i xDrive Sedan',
+    displayName: 'BMW M340',
     brand: 'BMW',
     category: 'Sedan',
     dailyPrice: 129,
@@ -437,7 +441,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-touran',
-    displayName: 'VW Touran Comfortline',
+    displayName: 'VW Touran',
     brand: 'Volkswagen',
     category: 'Van',
     dailyPrice: 89,
@@ -469,7 +473,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-t-cross',
-    displayName: 'VW T-Cross Style',
+    displayName: 'VW T-Cross',
     brand: 'Volkswagen',
     category: 'Compact',
     dailyPrice: 69,
@@ -500,15 +504,17 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     },
   },
   {
-    id: 'mercedes-amg-g63',
-    displayName: 'Mercedes-AMG G 63',
+    // Real SIXT offer "Mercedes-AMG GLS 63" (MCP 2026-11-28: SUV, 7 seats, automatic, 3 bags,
+    // 291.65 €/day MUC airport, 255.29 €/day MUC Stachus). Live offer data replaces these values in the HUD.
+    id: 'mercedes-amg-gls63',
+    displayName: 'Mercedes-AMG GLS 63',
     brand: 'Mercedes-AMG',
     category: 'Luxury SUV',
-    // offline fallback = live SIXT price of the closest bookable car (Mercedes-AMG GLS 63, MUC airport)
+    // offline fallback = live SIXT price at Munich Airport (the game's default station)
     dailyPrice: 292,
-    tagline: 'Iconic hand-built V8 off-road legend that glides through the city on soft, relaxed springs.',
-    specs: { horsepower: 585, zeroToHundred: '4.5 s', seats: 5, transmission: '9G-TRONIC', fuel: 'Petrol' },
-    modelPath: '/models/vehicles/2020_mercedes_g63_amg.glb',
+    tagline: 'Seven-seat AMG V8 flagship SUV that glides through the city on soft, relaxed springs.',
+    specs: { horsepower: 612, zeroToHundred: '4.2 s', seats: 7, transmission: 'Automatic', fuel: 'Petrol' },
+    modelPath: '/models/vehicles/mercedes_amg_gls63.glb',
     scale: [1, 1, 1],
     rotation: [0, 0, 0],
     positionOffset: [0, 0, 0],
@@ -539,22 +545,24 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     },
   },
   {
-    id: 'porsche-911-gt3',
-    displayName: 'Porsche 911 GT3 (992)',
+    // Real SIXT offer "Porsche 911 Carrera" (MCP 2026-11-28: premium coupé, 4 seats, automatic,
+    // 3 bags, 292.65 €/day MUC airport, 256.27 €/day MUC Stachus). Live offer data replaces these values in the HUD.
+    id: 'porsche-911-carrera',
+    displayName: 'Porsche 911 Carrera',
     brand: 'Porsche',
     category: 'Sports',
-    // offline fallback = live SIXT price of the closest bookable car (Porsche 911 Carrera, MUC airport)
+    // offline fallback = live SIXT price at Munich Airport (the game's default station)
     dailyPrice: 293,
-    tagline: 'Naturally aspirated 9,000 rpm flat-six with motorsport steering precision for the city.',
-    specs: { horsepower: 510, zeroToHundred: '3.4 s', seats: 2, transmission: '7-Speed PDK', fuel: 'Petrol' },
-    modelPath: '/models/vehicles/porsche_911_gt3.glb',
+    tagline: 'Twin-turbo flat-six 2+2 icon with precise rear-drive steering for the city.',
+    specs: { horsepower: 394, zeroToHundred: '4.1 s', seats: 4, transmission: 'Automatic', fuel: 'Petrol' },
+    modelPath: '/models/vehicles/porsche_911_carrera.glb',
     scale: [1, 1, 1],
     rotation: [0, 0, 0],
     positionOffset: [0, 0, 0],
     // GLB is real size (1.0 at 4.57 m). Chassis space = raw GLB metres with
     // y - 0.785 (tyre bottom on the resting road) and z + 0.044 (bounding-box centre).
     cockpitEyeOffset: [0.34, 0.165, -0.32],
-    // GT3 wheel: rim, spokes, hub, back cover and PDK paddles are separate index islands of the
+    // Steering wheel (GT3 interior in the GLB): rim, spokes, hub, back cover and PDK paddles are separate index islands of the
     // batched interior mesh. radius 0.176 keeps the stalk tip caps (x 0.151 / 0.529) out, maxZ sits
     // between the back cover (0.353) and the column stalks (0.395) so the stalks stay put.
     steeringWheelZone: { center: [0.34, -0.013, 0.25], radius: 0.176, maxZ: 0.355 },
@@ -567,15 +575,16 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     interiorColor: '#16171a',
     spawnPosition: [0, 0.8, 0],
     spawnYaw: 0,
-    // Sharp but controllable rear-drive track car: light, quick steering, firm low springs, strong rear traction
+    // Sharp but controllable rear-drive sports car: quick steering, firm low springs, strong rear
+    // traction; Carrera power (394 hp, 8-speed PDK, 7,500 rpm) rather than the GT3's
     physics: {
-      mass: 1480, engineForce: 9300, reverseForce: 3800, maxBrakeForce: 215, handbrakeForce: 225,
-      maxSpeedKmh: 205, maxSteerAngle: 0.58, highSpeedSteerAngle: 0.19, steerSpeed: 7.9,
+      mass: 1505, engineForce: 7900, reverseForce: 3700, maxBrakeForce: 210, handbrakeForce: 225,
+      maxSpeedKmh: 195, maxSteerAngle: 0.58, highSpeedSteerAngle: 0.19, steerSpeed: 7.9,
       suspensionStiffness: 64, suspensionDamping: 6.1, suspensionCompression: 5.1,
       suspensionRestLength: 0.33, maxSuspensionTravel: 0.17, wheelRadius: 0.355, wheelWidth: 0.29,
       frictionSlip: 3.3, driftFrictionSlip: 1.0, centerOfMassYOffset: -0.31, antiRollStrength: 2650,
       frontDriveRatio: 0.0, throttleResponse: 10.4, powerCurveExp: 2.7,
-      lateralGripBias: 1.52, rearGripRatio: 0.94, redlineRpm: 9000, gearCount: 7, bodyRollFactor: 0.25,
+      lateralGripBias: 1.52, rearGripRatio: 0.94, redlineRpm: 7500, gearCount: 8, bodyRollFactor: 0.25,
     },
   },
 ];
