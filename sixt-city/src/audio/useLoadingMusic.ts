@@ -1,16 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LOADING_MUSIC_FADE_MS, LOADING_MUSIC_URL, LOADING_MUSIC_VOLUME } from '../config/radioConfig';
 
 /**
  * Loops the loading-screen theme while the calling component is mounted and
- * `fadingOut` is false. Browsers block sound until the first user gesture, so if the
- * immediate play() is refused it starts on the first click / key press instead.
+ * `fadingOut` is false. Browsers like Chrome block sound until the first user gesture,
+ * so if the immediate play() is refused it starts on the first click / key press instead.
  * When `fadingOut` turns true (PLAY pressed) or the component unmounts, it fades out
  * and stops, so the theme never plays in the game itself.
+ *
+ * Returns true while the browser is blocking the sound and waiting for that gesture,
+ * so the loading screen can show a "press any key" prompt.
  */
-export function useLoadingMusic(fadingOut: boolean): void {
+export function useLoadingMusic(fadingOut: boolean): boolean {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
+  const [needsGesture, setNeedsGesture] = useState(false);
 
   useEffect(() => {
     const audio = new Audio(LOADING_MUSIC_URL);
@@ -22,9 +26,16 @@ export function useLoadingMusic(fadingOut: boolean): void {
     (window as unknown as Record<string, unknown>).__SIXT_LOADING_MUSIC__ = audio;
 
     const tryPlay = () => {
-      audio.play().then(removeGestureListeners).catch(() => {
-        /* autoplay blocked or file missing: wait for a gesture */
-      });
+      audio
+        .play()
+        .then(() => {
+          removeGestureListeners();
+          setNeedsGesture(false);
+        })
+        .catch((err: unknown) => {
+          // NotAllowedError = autoplay blocked until the user clicks or presses a key
+          if (err instanceof DOMException && err.name === 'NotAllowedError') setNeedsGesture(true);
+        });
     };
     const onGesture = () => tryPlay();
     function removeGestureListeners() {
@@ -35,6 +46,7 @@ export function useLoadingMusic(fadingOut: boolean): void {
     window.addEventListener('keydown', onGesture);
     audio.addEventListener('error', () => {
       removeGestureListeners();
+      setNeedsGesture(false);
       console.info(`[loading music] ${LOADING_MUSIC_URL} not found, loading screen stays silent`);
     });
     tryPlay();
@@ -65,4 +77,6 @@ export function useLoadingMusic(fadingOut: boolean): void {
       }
     }, stepMs);
   }, [fadingOut]);
+
+  return needsGesture;
 }

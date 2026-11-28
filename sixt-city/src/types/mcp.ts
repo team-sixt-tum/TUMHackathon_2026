@@ -102,8 +102,22 @@ export interface McpAddOn {
   price_label: string;
   max_quantity?: number;
   is_selected: boolean;
+  /** selected quantity (child seats, extra drivers) */
+  quantity?: number;
   is_protection?: boolean;
   icon_url?: string;
+}
+
+export interface McpPriceBreakdownLine {
+  description: string;
+  amount: number;
+  currency: string;
+}
+
+export interface McpPriceBreakdownSection {
+  type?: string;
+  title: string;
+  lines: McpPriceBreakdownLine[];
 }
 
 export interface McpBookingDraft {

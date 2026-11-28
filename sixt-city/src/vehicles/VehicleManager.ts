@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { InputManager } from '../engine/InputManager';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
+import { VehicleConditionSnapshot } from '../types/damage';
 import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types/game';
 import { SpawnPose } from '../world/GameMap';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
@@ -69,7 +70,22 @@ export class VehicleManager {
   }
 
   public getLoadedFleetCount(): number {
-    return this.vehicles.length;
+    return this.vehicles.filter((v) => !v.config.isPolice).length;
+  }
+
+  /** A car managed elsewhere (parked police car) joins the drivable vehicles */
+  public addVehicle(controller: VehicleController): void {
+    if (!this.vehicles.includes(controller)) this.vehicles.push(controller);
+  }
+
+  /** Takes a car out again without disposing its visuals; never the one being driven */
+  public removeVehicle(controller: VehicleController): boolean {
+    if (controller === this.activeVehicle) return false;
+    const i = this.vehicles.indexOf(controller);
+    if (i < 0) return false;
+    this.vehicles.splice(i, 1);
+    this.lodState.delete(controller);
+    return true;
   }
 
   public async spawnFleet(onFleetCountChanged?: () => void, spawns?: SpawnPose[]): Promise<void> {
@@ -236,6 +252,9 @@ export class VehicleManager {
         category: best.config.category,
         dailyPrice: best.config.dailyPrice,
         distance: bestDist,
+        conditionPercent: Math.round(best.damage.getConditionPercent()),
+        damageStage: best.damage.getStage(),
+        estimatedRepairCostEur: best.damage.getEstimatedRepairCostEur(),
       },
     };
   }
@@ -303,8 +322,14 @@ export class VehicleManager {
         yaw: v.getYaw(),
         isActive: v === this.activeVehicle,
         color: v.config.primaryColor,
+        conditionPercent: Math.round(v.damage.getConditionPercent()),
+        isWrecked: v.damage.isWrecked(),
       };
     });
+  }
+
+  public getFleetConditionSnapshots(): VehicleConditionSnapshot[] {
+    return this.vehicles.map((v) => v.damage.getSnapshot());
   }
 
   public dispose(): void {

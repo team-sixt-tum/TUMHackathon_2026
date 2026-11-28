@@ -56,8 +56,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
     prev: null,
   });
   const [exiting, setExiting] = useState(false);
-  // loading theme: only on this screen, fades out on PLAY
-  useLoadingMusic(exiting);
+  // loading theme: only on this screen, fades out on PLAY. needsGesture = the browser
+  // blocks sound until a click / key press, so we show a "press any key" prompt.
+  const needsGesture = useLoadingMusic(exiting);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -78,7 +79,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
   }, [ready, exiting, onStart]);
 
   useEffect(() => {
-    if (!ready) return;
+    // while the sound prompt is up, the first key only starts the music
+    if (!ready || needsGesture) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
@@ -87,10 +89,16 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, prog
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ready, handlePlay]);
+  }, [ready, needsGesture, handlePlay]);
 
   return (
     <div className={`gta-loader-root ${exiting ? 'gta-loader-exit' : ''}`}>
+      {/* Browser blocks sound until a gesture: GTA-style prompt; loading continues behind it */}
+      {needsGesture && !exiting && (
+        <div className="gta-press-any-key" role="button" aria-label="Press any key">
+          <span>Press any key</span>
+        </div>
+      )}
       {/* Ambient color-matched backdrop while first image loads */}
       <div
         className="gta-ambient-bg"

@@ -6,6 +6,7 @@ import {
   McpBookingDraft,
   McpFleetState,
   McpMileagePlan,
+  McpPriceBreakdownSection,
   McpProtectionPackage,
   McpRawOffer,
   McpStation,
@@ -988,8 +989,21 @@ export async function configureMcpDriver(
 
 export interface McpBookingSummary {
   totalPrice: string;
+  currency: string;
   paymentPlan: string;
   expiresAt?: string;
+  pickupLocation?: string;
+  returnLocation?: string;
+  pickupAt?: string;
+  returnAt?: string;
+  mileagePlan?: { plan_number?: string; label?: string; price_label?: string };
+  protection?: { id?: string; name?: string; price_label?: string };
+  addOns: Array<{
+    charge_code: string;
+    name: string;
+    price_label: string;
+    quantity: number;
+  }>;
   missingDriverFields: string[];
   terms: Array<{
     consent_id?: string;
@@ -997,12 +1011,7 @@ export interface McpBookingSummary {
     type?: string;
     confirmation?: string;
   }>;
-  priceBreakdown: Array<{
-    label?: string;
-    title?: string;
-    amount?: string;
-    price?: string;
-  }>;
+  priceBreakdown: McpPriceBreakdownSection[];
 }
 
 export async function getMcpBookingSummary(
@@ -1011,8 +1020,22 @@ export async function getMcpBookingSummary(
 ): Promise<McpBookingSummary> {
   const res = await callMcpTool<{
     total_price: string;
+    currency?: string;
     payment_plan?: string;
     expires_at?: string;
+    pickup_location?: string;
+    return_location?: string;
+    pickup_at?: string;
+    return_at?: string;
+    mileage_plan?: { plan_number?: string; label?: string; price_label?: string };
+    protection?: { id?: string; name?: string; price_label?: string };
+    add_ons?: Array<{
+      charge_code: string;
+      name?: string;
+      title?: string;
+      price_label?: string;
+      quantity?: number;
+    }>;
     missing_driver_fields?: string[];
     terms?: Array<{
       consent_id?: string;
@@ -1021,10 +1044,16 @@ export async function getMcpBookingSummary(
       confirmation?: string;
     }>;
     price_breakdown?: Array<{
-      label?: string;
+      type?: string;
       title?: string;
-      amount?: string;
-      price?: string;
+      label?: string;
+      amount?: number | string;
+      currency?: string;
+      lines?: Array<{
+        description?: string;
+        amount?: number;
+        currency?: string;
+      }>;
     }>;
   }>('GetBookingSummary', {
     booking_id: bookingId,
@@ -1032,13 +1061,58 @@ export async function getMcpBookingSummary(
     language: 'en',
   });
 
+  const resolvedCurrency = res.currency || currency || 'EUR';
+  const normalizedBreakdown: McpPriceBreakdownSection[] = [];
+  for (const sec of res.price_breakdown ?? []) {
+    if (Array.isArray(sec.lines) && sec.lines.length > 0) {
+      normalizedBreakdown.push({
+        type: sec.type,
+        title: sec.title || sec.label || sec.type || 'Charges',
+        lines: sec.lines.map((l) => ({
+          description: l.description || 'Item',
+          amount: typeof l.amount === 'number' ? l.amount : Number(l.amount ?? 0),
+          currency: l.currency || resolvedCurrency,
+        })),
+      });
+    } else if (sec.amount !== undefined) {
+      const numeric =
+        typeof sec.amount === 'number'
+          ? sec.amount
+          : Number(String(sec.amount).replace(/[^\d.-]/g, '')) || 0;
+      normalizedBreakdown.push({
+        type: sec.type,
+        title: sec.title || sec.label || 'Charge',
+        lines: [
+          {
+            description: sec.label || sec.title || 'Item',
+            amount: numeric,
+            currency: sec.currency || resolvedCurrency,
+          },
+        ],
+      });
+    }
+  }
+
   return {
     totalPrice: res.total_price,
+    currency: resolvedCurrency,
     paymentPlan: res.payment_plan || 'Pay on pickup',
     expiresAt: res.expires_at,
+    pickupLocation: res.pickup_location,
+    returnLocation: res.return_location,
+    pickupAt: res.pickup_at,
+    returnAt: res.return_at,
+    mileagePlan: res.mileage_plan,
+    protection: res.protection,
+    addOns: (res.add_ons ?? []).map((a) => ({
+      charge_code: a.charge_code,
+      name: a.name || a.title || a.charge_code,
+      price_label: a.price_label || '',
+      quantity: a.quantity ?? 1,
+    })),
     missingDriverFields: res.missing_driver_fields ?? [],
     terms: res.terms ?? [],
-    priceBreakdown: res.price_breakdown ?? [],
+    priceBreakdown: normalizedBreakdown,
   };
 }
 

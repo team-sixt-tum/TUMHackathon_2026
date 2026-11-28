@@ -144,6 +144,8 @@ export class RendererManager {
   private renderScale = 1;
   /** Cockpit view: render at full device resolution (interior details are right in front of the camera) */
   private detailBoost = false;
+  /** booking showroom: full resolution, no adaptive downscaling */
+  private showroom = false;
   private frameTimeAcc = 0;
   private frameCount = 0;
   private readonly sunDirection = SUN_DIRECTION.clone();
@@ -368,6 +370,7 @@ export class RendererManager {
     const avg = this.frameTimeAcc / this.frameCount;
     this.frameTimeAcc = 0;
     this.frameCount = 0;
+    if (this.showroom) return;
     const floor = this.detailBoost ? 0.85 : 0.6;
     let next = this.renderScale;
     // wide dead band (50..75 fps) so the resolution does not oscillate
@@ -387,6 +390,16 @@ export class RendererManager {
     this.applyPixelRatio();
   }
 
+  /** Booking showroom: render the car at full resolution (up to 2x device pixels) */
+  public setShowroomQuality(on: boolean): void {
+    if (on === this.showroom) return;
+    this.showroom = on;
+    if (on) this.renderScale = 1;
+    this.frameTimeAcc = 0;
+    this.frameCount = 0;
+    this.applyPixelRatio();
+  }
+
   public getMaxAnisotropy(): number {
     return this.renderer.capabilities.getMaxAnisotropy();
   }
@@ -394,7 +407,7 @@ export class RendererManager {
   private applyPixelRatio(): void {
     const preset = GRAPHICS_PRESETS[this.quality];
     // cockpit: up to the full device pixel ratio (max 2) instead of the preset cap
-    const cap = this.detailBoost ? Math.max(preset.maxPixelRatio, 2) : preset.maxPixelRatio;
+    const cap = this.detailBoost || this.showroom ? Math.max(preset.maxPixelRatio, 2) : preset.maxPixelRatio;
     const ratio = Math.min(window.devicePixelRatio, cap) * this.renderScale;
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);

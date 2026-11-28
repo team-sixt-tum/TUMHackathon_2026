@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BookingCameraAngle } from './booking/BookingShowroomScene';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
 import { sixtMcpStore } from './mcp/sixtMcpService';
+import { BookingSuccessPayload } from './types/booking';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
 import { BookingModal } from './ui/BookingModal';
+import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
 import { Hud } from './ui/Hud';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
@@ -37,6 +40,9 @@ const INITIAL_HUD: HudSnapshot = {
   cameraYaw: Math.PI,
   currentStreet: 'SIXT Flagship Station',
   activeVehicle: null,
+  activeVehicleCondition: null,
+  drivingStyle: null,
+  impactFlash: 0,
   nearbyVehicle: null,
   vehicles: [],
   loadProgress: 0,
@@ -50,6 +56,7 @@ const INITIAL_HUD: HudSnapshot = {
   pointerLocked: false,
   quality: 'high',
   debugMode: false,
+  upsell: null,
 };
 
 export const App: React.FC = () => {
@@ -61,6 +68,7 @@ export const App: React.FC = () => {
   const [hasEnteredWorld, setHasEnteredWorld] = useState(false);
   const [introActive, setIntroActive] = useState(false);
   const [bookingVehicle, setBookingVehicle] = useState<VehicleConfig | null>(null);
+  const [bookingSuccess, setBookingSuccess] = useState<BookingSuccessPayload | null>(null);
 
   // Load live Sixt Munich MCP offers in background right on startup
   useEffect(() => {
@@ -102,31 +110,92 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Keyboard shortcut 'B' while driving or standing next to a car opens live MCP booking details
+  const handleOpenBooking = useCallback((vehicle: VehicleConfig) => {
+    // police cars can be driven off the kerb, but SIXT does not rent them out
+    if (vehicle.isPolice) return;
+    setBookingVehicle(vehicle);
+    engineRef.current?.setPausedForMenu(true);
+    engineRef.current?.startBookingShowroom(vehicle.id);
+  }, []);
+
+  const handleCloseBooking = useCallback(() => {
+    setBookingVehicle(null);
+    engineRef.current?.stopBookingShowroom();
+    engineRef.current?.setPausedForMenu(false);
+  }, []);
+
+  const handleBookingCameraAngle = useCallback((angle: BookingCameraAngle) => {
+    engineRef.current?.setBookingCameraAngle(angle);
+  }, []);
+
+  const handleBookingConfirmed = useCallback((payload: BookingSuccessPayload) => {
+    setBookingVehicle(null);
+    setBookingSuccess(payload);
+    engineRef.current?.startDriveOffCutscene(payload.vehicle.id);
+  }, []);
+
+  const handleReplayOutro = useCallback(() => {
+    engineRef.current?.replayDriveOffCutscene();
+  }, []);
+
+  // Upgrade run finish: the driving HUD (minimap first) fades out, letterbox bars slide in and the
+  // booking page opens for the car you crossed the line with
+  const [finishing, setFinishing] = useState<{ seq: number; count: number } | null>(null);
+  const lastFinishSeq = useRef(0);
+  const finishTimers = useRef<number[]>([]);
+  const finishSeq = hud.upsell?.finish?.seq ?? 0;
+  useEffect(() => {
+    const f = hud.upsell?.finish;
+    const vehicle = hud.activeVehicle;
+    if (!f || f.seq === lastFinishSeq.current) return;
+    lastFinishSeq.current = f.seq;
+    if (!vehicle || bookingVehicle || bookingSuccess) return;
+    setFinishing({ seq: f.seq, count: f.count });
+    finishTimers.current.push(
+      window.setTimeout(() => handleOpenBooking(vehicle), 1150),
+      window.setTimeout(() => setFinishing(null), 1900)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishSeq]);
+  useEffect(() => () => finishTimers.current.forEach((t) => window.clearTimeout(t)), []);
+
+  const handleKeepCruising = useCallback(() => {
+    setBookingSuccess(null);
+    engineRef.current?.stopDriveOffCutscene(true);
+    engineRef.current?.requestPointerLock();
+  }, []);
+
+  // Keyboard shortcut 'B' while driving or standing next to a car opens live in-game booking showroom
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'KeyB' && hasEnteredWorld && !bookingVehicle) {
+      if (e.code === 'KeyB' && hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
         if (hud.mode === 'vehicle' && hud.activeVehicle) {
           e.preventDefault();
-          setBookingVehicle(hud.activeVehicle);
-          engineRef.current?.setPausedForMenu(true);
+          handleOpenBooking(hud.activeVehicle);
         } else if (hud.mode === 'character' && hud.nearbyVehicle) {
           const matched = VEHICLE_REGISTRY.find((v) => v.id === hud.nearbyVehicle!.id);
           if (matched) {
             e.preventDefault();
-            setBookingVehicle(matched);
-            engineRef.current?.setPausedForMenu(true);
+            handleOpenBooking(matched);
           }
         }
       }
       if (e.code === 'Escape' && bookingVehicle) {
-        setBookingVehicle(null);
-        engineRef.current?.setPausedForMenu(false);
+        handleCloseBooking();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hasEnteredWorld, bookingVehicle, hud.mode, hud.activeVehicle, hud.nearbyVehicle]);
+  }, [
+    hasEnteredWorld,
+    bookingVehicle,
+    bookingSuccess,
+    hud.mode,
+    hud.activeVehicle,
+    hud.nearbyVehicle,
+    handleOpenBooking,
+    handleCloseBooking,
+  ]);
 
   // PLAY opens the phone-call cutscene; the world only unpauses once the call is over
   const handlePlay = useCallback(() => {
@@ -152,21 +221,11 @@ export const App: React.FC = () => {
   }, []);
 
   const handleCanvasClick = useCallback(() => {
-    if (hasEnteredWorld && !bookingVehicle) {
+    if (hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
       engineRef.current?.startAudio();
       engineRef.current?.requestPointerLock();
     }
-  }, [hasEnteredWorld, bookingVehicle]);
-
-  const handleOpenBooking = useCallback((vehicle: VehicleConfig) => {
-    setBookingVehicle(vehicle);
-    engineRef.current?.setPausedForMenu(true);
-  }, []);
-
-  const handleCloseBooking = useCallback(() => {
-    setBookingVehicle(null);
-    engineRef.current?.setPausedForMenu(false);
-  }, []);
+  }, [hasEnteredWorld, bookingVehicle, bookingSuccess]);
 
   const handleChangeQuality = useCallback((quality: GraphicsQuality) => {
     engineRef.current?.setQuality(quality);
@@ -182,6 +241,18 @@ export const App: React.FC = () => {
 
   const handleResetVehicle = useCallback(() => {
     engineRef.current?.resetActiveVehicle();
+  }, []);
+
+  const handleDebugCrash = useCallback(() => {
+    engineRef.current?.simulateCrashOnActiveVehicle(36);
+  }, []);
+
+  const handleDebugExplode = useCallback(() => {
+    engineRef.current?.simulateExplosionOnActiveVehicle();
+  }, []);
+
+  const handleDebugRepair = useCallback(() => {
+    engineRef.current?.repairActiveOrNearestVehicle();
   }, []);
 
   return (
@@ -206,20 +277,24 @@ export const App: React.FC = () => {
         />
       )}
 
-      {hasEnteredWorld && (
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && (
         <Hud
           hud={hud}
           mcpFleet={mcpFleet}
           onOpenBooking={handleOpenBooking}
           onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
+          finishing={finishing !== null}
           onChangeQuality={handleChangeQuality}
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
           onResetVehicle={handleResetVehicle}
+          onDebugCrash={handleDebugCrash}
+          onDebugExplode={handleDebugExplode}
+          onDebugRepair={handleDebugRepair}
         />
       )}
 
-      {hasEnteredWorld && hud.radioWheelOpen && hud.mode === 'vehicle' && (
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && hud.radioWheelOpen && hud.mode === 'vehicle' && (
         <RadioWheel
           selected={hud.radioWheelSelected}
           playingIndex={hud.radioTrackIndex}
@@ -227,11 +302,37 @@ export const App: React.FC = () => {
         />
       )}
 
+      {finishing && (
+        <div className="finish-tx" key={finishing.seq}>
+          <div className="finish-tx-flash" />
+          <div className="finish-tx-bar top" />
+          <div className="finish-tx-bar bottom" />
+          <div className="finish-tx-text">
+            <span className="finish-tx-title">FINISH</span>
+            <span className="finish-tx-sub">
+              {finishing.count
+                ? `${finishing.count} upgrade${finishing.count === 1 ? '' : 's'} on your booking`
+                : 'Your booking is ready'}
+            </span>
+          </div>
+        </div>
+      )}
+
       {bookingVehicle && (
         <BookingModal
           vehicle={bookingVehicle}
           mcpFleet={mcpFleet}
+          onCameraAngleChange={handleBookingCameraAngle}
+          onConfirmed={handleBookingConfirmed}
           onClose={handleCloseBooking}
+        />
+      )}
+
+      {bookingSuccess && (
+        <BookingSuccessOutro
+          payload={bookingSuccess}
+          onReplay={handleReplayOutro}
+          onKeepCruising={handleKeepCruising}
         />
       )}
     </div>

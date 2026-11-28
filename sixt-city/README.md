@@ -180,6 +180,39 @@ textures at most 1024 px). Without the files the player model stands in for ever
 
 Debug (browser console): `__SIXT_CITY__.getNpcInfo()`, `__SIXT_CITY__.getNpcPositions()`.
 
+## Police Patrols (Munich)
+
+BMW 320i patrol cars with two officers each drive the Munich streets: right-hand lane, smooth
+turning curves at junctions, slower in bends, braking for the player, parked cars and each
+other. Routes stay at least `PATROL_EDGE_MARGIN` (70 m) inside the map and only use the part
+of the road network where every lane can reach every other one, so cars never hit a dead end,
+never turn around and never vanish.
+
+Now and then a patrol pulls over to the kerb; two officers then stand on the pavement. While it
+stands there it is a normal drivable car (`E`), it cannot be rented (`B` does nothing). If the
+player takes it, that patrol ends; otherwise it drives on after 45 to 90 s, but only when the
+player is out of sight (38 m), so nobody sees officers appear or disappear.
+
+- `src/police/policeConfig.ts`: `POLICE_NPC_COUNT` (how many officers) and `POLICE_SEED`
+  (where they start and how they patrol), speeds, pull-over timing. URL override for testing:
+  `?police=12&policeSeed=7`
+- `src/police/TrafficNetwork.ts`: lane graph from the map's road centre lines
+- `src/police/PatrolDriver.ts`: route choice, junction curves, speed profile, pulling over
+- `src/police/PoliceSystem.ts`: cars, officers, switching between AI and physics car
+- `src/police/policeLivery.ts`: repaints the Romanian livery to German "POLIZEI" at load time
+- Models: `public/models/police/` (credits in `CREDITS.md`), rebuilt with
+  `tools/police/build-police-car.mjs` and `tools/police/build-police-officer.mjs`
+
+Debug (browser console): `__SIXT_CITY__.getPoliceInfo()`, `__SIXT_CITY__.getPolicePatrols()`,
+`__SIXT_CITY__.simulatePolice(300, 6, seed)` drives 6 cars for 300 s game time without
+rendering and reports lane deviation, turn rates and speeds.
+
+Officer pairs without a car walk the pavements as foot patrols (rigged Mixamo models, walk / idle
+blended by speed, "POLIZEI" patch on the back). They follow the same lane graph on the pavement
+side, cross side streets at junctions and stop for the player. Patrol cars carry two seated
+officers of the same models. Rebuild them with `tools/police/build-police-walkers.mjs`.
+`__SIXT_CITY__.getFootPatrols()` lists where they are.
+
 ## Adding External 3D Vehicle Models (GLB / glTF)
 
 1. Drop `.glb` or `.gltf` vehicle models into `public/models/vehicles/`.

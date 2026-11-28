@@ -704,13 +704,18 @@ function createInscriptionTexture(lines: string[], bg = '#dfd6c2'): THREE.Canvas
   );
 }
 
+/**
+ * Siegestor placement: exact OSM footprint centre & orientation (local +Z faces SOUTH down
+ * Ludwigstraße). The centre arch is open between the inner piers (±2.9 m) up to 7.3 m.
+ */
+export const SIEGESTOR = { x: 103.25, z: -1261.4, yaw: -0.3218, depth: 10, archWidth: 5.8, archHeight: 7.3 };
+
 function buildSiegestor(mats: Materials, physics: PhysicsWorld): THREE.Group {
   const g = new THREE.Group();
   g.name = 'Siegestor';
-  // Exact OSM footprint center & orientation (local +Z faces SOUTH down Ludwigstraße)
-  const cx = 103.25;
-  const cz = -1261.4;
-  const yaw = -0.3218;
+  const cx = SIEGESTOR.x;
+  const cz = SIEGESTOR.z;
+  const yaw = SIEGESTOR.yaw;
   g.position.set(cx, 0, cz);
   g.rotation.y = yaw;
 

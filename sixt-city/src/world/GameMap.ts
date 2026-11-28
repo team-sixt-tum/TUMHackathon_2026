@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { TrafficRoad } from '../police/TrafficNetwork';
+import type { UpsellRunPath } from '../upsell/UpsellRun';
 
 export type MapId = 'munich' | 'miami';
 
@@ -56,6 +58,20 @@ export interface GameMap {
   /** Required map data attribution shown in the HUD (e.g. OpenStreetMap) */
   readonly attribution?: string;
 
+  /** Boulevard the SIXT upgrade run (collectable booking options) is laid out on */
+  readonly upsellRun?: UpsellRunPath | null;
+
+  /**
+   * Roads for AI traffic (police patrols): drivable centre lines with width / lanes / one-way,
+   * already clipped well inside the playable area. Maps without traffic leave this out.
+   */
+  getTrafficRoads?(edgeMargin: number): TrafficRoad[];
+
+  /** Drivable route (flat [x0, z0, ...]) between two points, for the minimap navigation */
+  findRoute?(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null;
+  /** Point `dist` metres down the road ahead of (x, z) in drive direction (hx, hz) */
+  roadPointAhead?(x: number, z: number, hx: number, hz: number, dist: number, maxSnap?: number): { x: number; z: number; dx: number; dz: number } | null;
+
   getLocationName(x: number, z: number): string;
   /** A street or parking area: a good place to put a rescued car back */
   isOnRoadSurface(x: number, z: number): boolean;
@@ -63,6 +79,8 @@ export interface GameMap {
   isInWater(x: number, y: number, z: number): boolean;
   /** Named sight within reach, for HUD notifications */
   landmarkNear(x: number, z: number): string | null;
+  /** Optional clear scenic road polyline for the post-booking drive-off cutscene */
+  getDriveOffRoute?(): Array<{ x: number; z: number }>;
 
   update(elapsedTime: number, camera: THREE.Camera): void;
   dispose(): void;
