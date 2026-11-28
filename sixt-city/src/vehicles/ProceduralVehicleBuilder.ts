@@ -10,6 +10,12 @@ export interface BuiltVehicleVisuals {
   reverseLightMat: THREE.MeshStandardMaterial;
   steeringWheelNode?: THREE.Object3D;
   isExternalModel: boolean;
+  /** Cabin parts (seats, dashboard, steering wheel …): only rendered close up or when driving */
+  interiorParts?: THREE.Object3D[];
+  /** Outer meshes with simplified index buffers in userData.lodIndex = [full, mid, far] */
+  lodMeshes?: THREE.Mesh[];
+  /** Invisible one-draw-call shadow caster (layer 1: seen only by the sun's shadow camera) */
+  shadowProxy?: THREE.Mesh;
 }
 
 /**

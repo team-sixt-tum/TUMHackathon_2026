@@ -208,7 +208,7 @@ export const Hud: React.FC<HudProps> = ({
               onToggleDebug();
             }}
           >
-            {hud.debugMode ? hud.fps : <Gauge size={12} />}
+            <span className={`fx-fps ${hud.fps < 30 ? 'bad' : hud.fps < 50 ? 'warn' : 'ok'}`}>{hud.fps} FPS</span>
           </button>
           <button
             type="button"

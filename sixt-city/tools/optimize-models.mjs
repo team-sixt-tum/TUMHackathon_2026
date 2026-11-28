@@ -5,14 +5,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { compactPrimitive, weld } from '@gltf-transform/functions';
+import { compactPrimitive, dedup, weld } from '@gltf-transform/functions';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(here, '../../models');
 const OUT = path.resolve(here, '../.model-cache');
-const VERSION = 'v3-lossless'; // bump to rebuild the cache when settings change
+const VERSION = 'v4-lossless-dedup'; // bump to rebuild the cache when settings change
 
 if (!fs.existsSync(SRC)) {
   console.log('[optimize-models] no ../models folder, skipping');
@@ -38,7 +38,8 @@ for (const file of fs.readdirSync(SRC).filter((f) => f.endsWith('.glb'))) {
     }
     // No mesh simplification: it moved vertices on curved body panels while keeping their old
     // normals, which made the paint look dented. Only lossless vertex welding remains.
-    await doc.transform(weld());
+    // dedup: identical materials / textures / accessors become one (fewer draw calls after merging)
+    await doc.transform(dedup({ propertyTypes: [PropertyType.MATERIAL, PropertyType.TEXTURE, PropertyType.ACCESSOR] }), weld());
     await io.write(dst, doc);
     const mb = (n) => (n / 1e6).toFixed(1);
     console.log(`[optimize-models] ${file}: ${mb(fs.statSync(src).size)} MB -> ${mb(fs.statSync(dst).size)} MB (${Date.now() - t0} ms)`);

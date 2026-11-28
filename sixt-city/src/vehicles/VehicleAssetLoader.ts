@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { VehicleConfig } from '../types/game';
 import { attachLicensePlatesToGltfVehicle } from './LicensePlateBuilder';
 import { buildProceduralVehicle, BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
@@ -241,7 +242,16 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
 
   await yieldToBrowser();
   // Performance: collapse the hundreds of static body/interior meshes into one mesh per material
+  // tag cabin parts first so interior and exterior pieces are merged separately
+  await tagInteriorMeshes(modelScene, chassisMesh, [...wheelNodes]);
   mergeStaticMeshes(modelScene, chassisMesh, [...wheelNodes, ...(steeringWheelNode ? [steeringWheelNode] : [])]);
+  // drop the empty GLB scaffolding left after merging (thousands of nodes otherwise updated every frame)
+  pruneStaticHierarchy(root, [...wheelNodes, ...(steeringWheelNode ? [steeringWheelNode] : [])]);
+  const interiorParts: THREE.Object3D[] = [];
+  chassisMesh.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.userData.interior) interiorParts.push(o);
+  });
+  if (steeringWheelNode) interiorParts.push(steeringWheelNode);
   // ...and the many cut-out parts of each moving wheel / the steering wheel inside their pivots
   for (const node of [...wheelNodes, steeringWheelNode]) {
     if (node && !node.name.startsWith('VirtualWheel_')) mergeStaticMeshes(node, node as THREE.Group, []);
@@ -258,6 +268,8 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     reverseLightMat: dummyReverseMat,
     steeringWheelNode,
     isExternalModel: true,
+    interiorParts,
+    ...(await buildLodAndShadow(root)),
   };
 }
 
@@ -928,7 +940,7 @@ function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group
     return false;
   };
 
-  const groups = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[] }>();
+  const groups = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[]; interior: boolean }>();
   modelScene.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh || !obj.visible) return;
     if (Array.isArray(obj.material) || isKept(obj)) return;
@@ -942,14 +954,15 @@ function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group
       return (at.array ?? at.data?.array) as unknown;
     };
     if (attrs.some((a) => !(arr(a) instanceof Float32Array))) return;
-    const k = `${obj.material.uuid}|${attrs.join(',')}`;
+    const interior = !!obj.userData.interior;
+    const k = `${obj.material.uuid}|${attrs.join(',')}|${interior ? 'in' : 'out'}`;
     let g = groups.get(k);
-    if (!g) groups.set(k, (g = { material: obj.material, meshes: [] }));
+    if (!g) groups.set(k, (g = { material: obj.material, meshes: [], interior }));
     g.meshes.push(obj);
   });
 
   const m = new THREE.Matrix4();
-  for (const { material, meshes } of groups.values()) {
+  for (const { material, meshes, interior } of groups.values()) {
     if (meshes.length < 2) continue;
     const parts: THREE.BufferGeometry[] = [];
     for (const mesh of meshes) {
@@ -990,7 +1003,8 @@ function mergeStaticMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group
     merged.computeBoundingSphere();
     merged.computeBoundingBox();
     const mesh = new THREE.Mesh(merged, material);
-    mesh.name = `Merged_${material.name || 'material'}`;
+    mesh.name = `Merged_${material.name || 'material'}${interior ? '_interior' : ''}`;
+    mesh.userData.interior = interior;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     // transparent glass is sorted per object; keep it after the opaque body
@@ -1014,4 +1028,305 @@ function makeGeometriesUnique(modelScene: THREE.Object3D): void {
     if (seen.has(geo)) obj.geometry = geo.clone();
     else seen.add(geo);
   });
+}
+
+/**
+ * Splits every mesh of a GLB car into an outer shell and hidden insides (userData.interior):
+ * for 5 directions (top, left, right, front, back) a coarse depth map of the outermost surface is
+ * built; a triangle belongs to the shell if any of its corners lies on (or near) that surface.
+ * Everything only reachable behind it (cabin, engine bay, underbody, inner door skins) is tagged
+ * interior and rendered only close up. Errors are conservative: unknown cells keep geometry visible.
+ */
+async function tagInteriorMeshes(modelScene: THREE.Object3D, chassisSpace: THREE.Group, exclude: THREE.Object3D[]): Promise<void> {
+  // time slicing: never block a frame for more than ~6 ms (cars also stream in while driving)
+  let sliceStart = performance.now();
+  const maybeYield = async () => {
+    if (performance.now() - sliceStart > 6) {
+      await yieldToBrowser();
+      sliceStart = performance.now();
+    }
+  };
+  chassisSpace.updateMatrixWorld(true);
+  const inv = chassisSpace.matrixWorld.clone().invert();
+  const isExcluded = (o: THREE.Object3D) => {
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (exclude.includes(p)) return true;
+    return false;
+  };
+
+  interface Entry {
+    mesh: THREE.Mesh;
+    pts: Float32Array; // chassis-space positions
+    transparent: boolean;
+  }
+  const entries: Entry[] = [];
+  const hull = new THREE.Box3();
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  modelScene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh || !o.visible || isExcluded(o)) return;
+    if (Array.isArray(o.material)) return;
+    const geo = o.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position;
+    if (!pos || pos.count === 0 || geo.groups.length > 1) return;
+    m.multiplyMatrices(inv, o.matrixWorld);
+    const pts = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m);
+      pts[i * 3] = v.x;
+      pts[i * 3 + 1] = v.y;
+      pts[i * 3 + 2] = v.z;
+      hull.expandByPoint(v);
+    }
+    const mat = o.material as THREE.Material;
+    entries.push({ mesh: o, pts, transparent: mat.transparent || (mat as THREE.MeshPhysicalMaterial).transmission > 0 });
+  });
+  await maybeYield();
+  if (hull.isEmpty() || entries.length === 0) return;
+
+  // depth maps: [axisU, axisV, depthAxis, sign] -> outermost depth per (u, v) cell
+  const CELL = 0.04;
+  const EPS = 0.06;
+  const views: Array<[number, number, number, 1 | -1]> = [
+    [0, 2, 1, 1], // top: max y
+    [1, 2, 0, 1], // right side: max x
+    [1, 2, 0, -1], // left side: min x
+    [0, 1, 2, 1], // front: max z
+    [0, 1, 2, -1], // back: min z
+  ];
+  const lo = [hull.min.x, hull.min.y, hull.min.z];
+  const hi = [hull.max.x, hull.max.y, hull.max.z];
+  const maps = views.map(([u, w]) => {
+    const nu = Math.max(1, Math.ceil((hi[u] - lo[u]) / CELL) + 1);
+    const nv = Math.max(1, Math.ceil((hi[w] - lo[w]) / CELL) + 1);
+    return { nu, nv, depth: new Float32Array(nu * nv).fill(-Infinity) };
+  });
+  const cellOf = (view: number, p: Float32Array, i: number) => {
+    const [u, w] = views[view];
+    const mp = maps[view];
+    const cu = Math.min(mp.nu - 1, Math.floor((p[i * 3 + u] - lo[u]) / CELL));
+    const cv = Math.min(mp.nv - 1, Math.floor((p[i * 3 + w] - lo[w]) / CELL));
+    return cv * mp.nu + cu;
+  };
+  for (const e of entries) {
+    await maybeYield();
+    const n = e.pts.length / 3;
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < views.length; k++) {
+        const d = e.pts[i * 3 + views[k][2]] * views[k][3];
+        const c = cellOf(k, e.pts, i);
+        if (d > maps[k].depth[c]) maps[k].depth[c] = d;
+      }
+    }
+  }
+  // a vertex is on the shell if it is within EPS of the outermost depth around its cell
+  const onShell = (p: Float32Array, i: number): boolean => {
+    for (let k = 0; k < views.length; k++) {
+      const mp = maps[k];
+      const [u, w, dAxis, sign] = views[k];
+      const cu = Math.min(mp.nu - 1, Math.floor((p[i * 3 + u] - lo[u]) / CELL));
+      const cv = Math.min(mp.nv - 1, Math.floor((p[i * 3 + w] - lo[w]) / CELL));
+      let top = -Infinity;
+      for (let dv = -1; dv <= 1; dv++) {
+        for (let du = -1; du <= 1; du++) {
+          const a = cu + du;
+          const b = cv + dv;
+          if (a < 0 || b < 0 || a >= mp.nu || b >= mp.nv) continue;
+          const val = mp.depth[b * mp.nu + a];
+          if (val > top) top = val;
+        }
+      }
+      if (p[i * 3 + dAxis] * sign >= top - EPS) return true;
+    }
+    return false;
+  };
+
+  for (const e of entries) {
+    await maybeYield();
+    if (e.transparent) continue; // glass is always part of the shell
+    const geo = e.mesh.geometry as THREE.BufferGeometry;
+    const n = e.pts.length / 3;
+    const shell = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      shell[i] = onShell(e.pts, i) ? 1 : 0;
+      if ((i & 4095) === 0) await maybeYield();
+    }
+    const idx = geo.index ? geo.index.array : null;
+    const triCount = idx ? idx.length / 3 : n / 3;
+    const outer: number[] = [];
+    const inner: number[] = [];
+    for (let t = 0; t < triCount; t++) {
+      const a = idx ? idx[t * 3] : t * 3;
+      const b = idx ? idx[t * 3 + 1] : t * 3 + 1;
+      const c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+      (shell[a] || shell[b] || shell[c] ? outer : inner).push(a, b, c);
+    }
+    if (inner.length === 0) continue;
+    const Ctor = n > 65535 ? Uint32Array : Uint16Array;
+    if (outer.length === 0) {
+      e.mesh.userData.interior = true;
+      continue;
+    }
+    // inside part: shares the vertex attributes, own index
+    const part = new THREE.BufferGeometry();
+    for (const name of Object.keys(geo.attributes)) part.setAttribute(name, geo.attributes[name]);
+    part.setIndex(new THREE.BufferAttribute(new Ctor(inner), 1));
+    part.computeBoundingSphere();
+    part.computeBoundingBox();
+    const im = new THREE.Mesh(part, e.mesh.material);
+    im.name = `${e.mesh.name}_inside`;
+    im.castShadow = e.mesh.castShadow;
+    im.receiveShadow = e.mesh.receiveShadow;
+    im.position.copy(e.mesh.position);
+    im.quaternion.copy(e.mesh.quaternion);
+    im.scale.copy(e.mesh.scale);
+    im.userData.interior = true;
+    e.mesh.parent?.add(im);
+    geo.setIndex(new THREE.BufferAttribute(new Ctor(outer), 1));
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
+  }
+}
+
+/** Target share of triangles per level of detail (0 = full detail) and allowed shape error */
+const LOD_LEVELS: Array<{ ratio: number; error: number }> = [
+  { ratio: 0.4, error: 0.006 },
+  { ratio: 0.15, error: 0.02 },
+];
+
+/**
+ * Precomputes simplified index buffers for every outer mesh of a car (body, glass, wheels).
+ * At runtime only the index buffer is swapped (VehicleController.setLod), so there are no extra
+ * meshes or draw calls. Vertices are never moved, the simplifier only drops triangles.
+ */
+async function buildLodLevels(root: THREE.Object3D): Promise<THREE.Mesh[]> {
+  // returns the visible outer meshes; simplified index buffers are stored in userData.lodIndex
+  await MeshoptSimplifier.ready;
+  const out: THREE.Mesh[] = [];
+  const meshes: THREE.Mesh[] = [];
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.userData.interior || o instanceof THREE.SkinnedMesh) return;
+    if (!o.visible) return; // already hidden by the wheel / steering extraction
+    meshes.push(o);
+    // size in metres (car space) -> small details are hidden at distance (VehicleManager.updateLod)
+    box.setFromObject(o).applyMatrix4(inv).getSize(size);
+    o.userData.lodSize = Math.max(size.x, size.y, size.z);
+    let inWheel = false;
+    for (let p: THREE.Object3D | null = o.parent; p; p = p.parent) if (/^WheelPivot_/.test(p.name)) inWheel = true;
+    const mat = o.material as THREE.Material;
+    o.userData.lodKeep = inWheel || mat.transparent; // wheels and glass always stay
+  });
+  let sliceStart = performance.now();
+  for (const mesh of meshes) {
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position;
+    if (!pos || !geo.index) {
+      out.push(mesh);
+      continue;
+    }
+    const triCount = geo.index.count / 3;
+    out.push(mesh);
+    if (triCount < 600) continue; // tiny parts: not worth simplifying
+    const positions = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      positions[i * 3] = pos.getX(i);
+      positions[i * 3 + 1] = pos.getY(i);
+      positions[i * 3 + 2] = pos.getZ(i);
+    }
+    const full = geo.index;
+    const indices = Uint32Array.from(full.array as ArrayLike<number>);
+    const levels: THREE.BufferAttribute[] = [full as THREE.BufferAttribute];
+    for (const { ratio, error } of LOD_LEVELS) {
+      const target = Math.max(36, Math.floor((indices.length * ratio) / 3) * 3);
+      const [lod] = MeshoptSimplifier.simplify(indices, positions, 3, target, error);
+      levels.push(new THREE.BufferAttribute(lod.length >= 3 ? lod : indices, 1));
+    }
+    mesh.userData.lodIndex = levels;
+    mesh.userData.lodLevel = 0;
+    if (performance.now() - sliceStart > 6) {
+      await yieldToBrowser();
+      sliceStart = performance.now();
+    }
+  }
+  return out;
+}
+
+/**
+ * After merging, the original GLB hierarchy is mostly empty groups and hidden leftovers, yet three.js
+ * still walks and updates every node each frame. Removes nodes without visible meshes and freezes the
+ * local matrices of static parts. Moving parts (wheels, steering wheel) keep updating.
+ */
+function pruneStaticHierarchy(root: THREE.Object3D, moving: THREE.Object3D[]): void {
+  const isMoving = (o: THREE.Object3D) => moving.includes(o) || o.name.startsWith('VirtualWheel_');
+  const prune = (o: THREE.Object3D): boolean => {
+    // returns true if o should be kept
+    for (const child of [...o.children]) {
+      if (!prune(child)) o.remove(child);
+    }
+    if (isMoving(o) || o === root) return true;
+    if (o instanceof THREE.Mesh) return o.visible;
+    return o.children.length > 0;
+  };
+  prune(root);
+  const freeze = (o: THREE.Object3D, underMoving: boolean) => {
+    const moves = underMoving || isMoving(o);
+    if (o !== root && !moves) {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    }
+    for (const c of o.children) freeze(c, moves);
+  };
+  // the car root itself moves with physics; only its static descendants are frozen
+  for (const c of root.children) freeze(c, false);
+}
+
+/** Layer only the sun's shadow camera renders (main camera stays on layer 0) */
+export const SHADOW_ONLY_LAYER = 1;
+const SHADOW_PROXY_MATERIAL = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+/**
+ * LOD index buffers for the outer meshes + one merged, simplified shadow caster for the whole car,
+ * so the shadow pass costs 1 draw call per car instead of 30-100.
+ */
+async function buildLodAndShadow(root: THREE.Object3D): Promise<{ lodMeshes: THREE.Mesh[]; shadowProxy?: THREE.Mesh }> {
+  const lodMeshes = await buildLodLevels(root);
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const pos: number[] = [];
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  let sliceStart = performance.now();
+  for (const mesh of lodMeshes) {
+    if (performance.now() - sliceStart > 6) {
+      await yieldToBrowser();
+      sliceStart = performance.now();
+    }
+    if ((mesh.userData.lodSize ?? 1) < 0.15 && !mesh.userData.lodKeep) continue;
+    if ((mesh.material as THREE.Material).transparent) continue; // glass casts no real shadow
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    const p = geo.attributes.position;
+    if (!p) continue;
+    const levels = mesh.userData.lodIndex as THREE.BufferAttribute[] | undefined;
+    const index = levels ? levels[2] : geo.index;
+    m.multiplyMatrices(inv, mesh.matrixWorld);
+    const count = index ? index.count : p.count;
+    for (let i = 0; i < count; i++) {
+      v.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(m);
+      pos.push(v.x, v.y, v.z);
+    }
+  }
+  if (pos.length === 0) return { lodMeshes };
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeBoundingSphere();
+  const shadowProxy = new THREE.Mesh(g, SHADOW_PROXY_MATERIAL);
+  shadowProxy.name = 'ShadowProxy';
+  shadowProxy.layers.set(SHADOW_ONLY_LAYER);
+  shadowProxy.castShadow = true;
+  shadowProxy.receiveShadow = false;
+  root.add(shadowProxy);
+  return { lodMeshes, shadowProxy };
 }
