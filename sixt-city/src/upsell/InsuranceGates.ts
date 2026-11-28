@@ -187,7 +187,7 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
     roundRect(ctx, pad, by, inner, 96, 12);
     ctx.stroke();
   }
-  const label = opt.selectable ? req.actionLabel : opt.badge === 'current' ? 'YOUR PROTECTION' : 'ALREADY INCLUDED';
+  const label = opt.selectable ? opt.action : 'YOUR PROTECTION NOW';
   fit(ctx, label, inner - 30, 50, BODY, '700');
   const lw = ctx.measureText(label).width;
   ctx.fillStyle = opt.selectable ? '#10131a' : 'rgba(255,255,255,0.6)';
@@ -228,7 +228,7 @@ function drawStats(req: InsuranceGateRequest, widthRatio: number): HTMLCanvasEle
     }
     ctx.font = `600 34px ${BODY}`;
     text(ctx, st.label, x + 10, 72, 'rgba(255,255,255,0.65)');
-    fit(ctx, st.value, cell - 40, 110, DISPLAY);
+    fit(ctx, st.value, cell - 40, 84, DISPLAY);
     text(ctx, st.value, x + 10, H - 40, st.tone === 'warn' ? RED : st.tone === 'good' ? GREEN : '#ffffff');
   });
   return canvas;
@@ -342,7 +342,10 @@ export class InsuranceGates {
     this.mats.push(this.statsMat);
     // start on the package the numbers recommend, so Enter alone is a sensible answer
     const best = this.gates.findIndex((g) => g.option.badge === 'best');
-    this.selected = best >= 0 ? best : this.gates.findIndex((g) => g.option.selectable);
+    this.selected =
+      best >= 0 ? best : this.gates.findIndex((g) => g.option.selectable && g.option.tier > 0) >= 0
+        ? this.gates.findIndex((g) => g.option.selectable && g.option.tier > 0)
+        : this.gates.findIndex((g) => g.option.selectable);
     this.scene.add(this.group);
     this.update(0, camera);
   }
@@ -450,7 +453,7 @@ export class InsuranceGates {
     const spanW = (n - 1) * SPACING + PANEL_W * 1.2;
     const spanH = PANEL_H * 1.2 + 3.3;
     // the cards take up about 60 % of the width / 56 % of the height: the world stays visible
-    const dist = Math.max(spanW / 2 / (halfH * 0.6), spanH / 2 / (halfV * 0.56), 9);
+    const dist = Math.max(spanW / 2 / (halfH * (n > 3 ? 0.74 : 0.6)), spanH / 2 / (halfV * 0.56), 9);
     if (!this.placed) {
       this.group.quaternion.copy(camera.quaternion);
       this.placed = true;

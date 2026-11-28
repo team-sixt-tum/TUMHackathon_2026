@@ -17,8 +17,10 @@ export interface InsuranceGateOption {
   yourCost: number;
   /** how much less than today (0 = no saving) */
   savings: number;
-  /** can be picked (not the current or a lower tier) */
+  /** can be picked (everything but the package the car holds now) */
   selectable: boolean;
+  /** the button text: upgrade, switch to a lower package, or remove */
+  action: string;
   badge: 'current' | 'included' | 'best' | null;
   features: string[];
   /** what the player still pays per crash, as SIXT words it */
@@ -49,6 +51,9 @@ export interface InsuranceGateStat {
 }
 
 const EXAMPLE_CRASH_EUR = 2500;
+
+/** The "no protection" choice (removes the package the car holds) */
+export const NO_PROTECTION_KEY = 'none';
 
 /**
  * The numbers behind the insurance choice, for the gates in the world. Same maths as
@@ -97,22 +102,43 @@ export async function buildInsuranceGateRequest(
     )?.key ||
     null;
 
-  const options: InsuranceGateOption[] = packages.map((pkg, idx) => {
-    const tier = pkg.tier ?? idx + 1;
-    const yourCost = crashCostWithProtection(compareDamageEur, pkg.deductibleText, tier);
-    return {
-      key: pkg.key,
-      tier,
-      title: pkg.title,
-      price: shortPrice(pkg),
-      yourCost,
-      savings: Math.max(0, currentCostEur - yourCost),
-      selectable: tier > heldTier,
-      badge: tier === heldTier ? 'current' : tier < heldTier ? 'included' : pkg.key === recommendedKey ? 'best' : null,
-      features: pkg.features ?? [],
-      deductible: pkg.deductibleText ?? '',
-    };
-  });
+  const costFor = (def: UpsellItemDef | undefined, tier: number) =>
+    crashCostWithProtection(compareDamageEur, def?.deductibleText, tier);
+  const willRepairNow = mode === 'repair' || (isCheckpoint && rawDamageEur > 0);
+  const upgradeLabel = willRepairNow ? 'SELECT & REPAIR' : 'SELECT';
+
+  const options: InsuranceGateOption[] = [
+    {
+      key: NO_PROTECTION_KEY,
+      tier: 0,
+      title: 'No protection',
+      price: '€0/day',
+      yourCost: costFor(undefined, 0),
+      savings: Math.max(0, currentCostEur - costFor(undefined, 0)),
+      selectable: heldTier > 0,
+      action: 'REMOVE PROTECTION',
+      badge: heldTier === 0 ? 'current' : null,
+      features: ['You pay the full damage yourself'],
+      deductible: '',
+    },
+    ...packages.map((pkg, idx): InsuranceGateOption => {
+      const tier = pkg.tier ?? idx + 1;
+      const yourCost = costFor(pkg, tier);
+      return {
+        key: pkg.key,
+        tier,
+        title: pkg.title,
+        price: shortPrice(pkg),
+        yourCost,
+        savings: Math.max(0, currentCostEur - yourCost),
+        selectable: tier !== heldTier,
+        action: tier > heldTier ? upgradeLabel : 'SWITCH TO THIS',
+        badge: tier === heldTier ? 'current' : tier > heldTier && pkg.key === recommendedKey ? 'best' : null,
+        features: pkg.features ?? [],
+        deductible: pkg.deductibleText ?? '',
+      };
+    }),
+  ];
 
   const eur = (v: number) => `€${Math.round(v).toLocaleString('de-DE')}`;
   const crashes = metrics?.crashCount ?? 0;
@@ -131,7 +157,6 @@ export async function buildInsuranceGateRequest(
   if (drivingStyle?.styleLabel) stats.push({ label: 'DRIVING STYLE', value: drivingStyle.styleLabel.toUpperCase(), tone: 'plain' });
   stats.push({ label: 'YOU PAY TODAY', value: eur(currentCostEur), tone: currentCostEur > 0 ? 'warn' : 'good' });
 
-  const willRepairNow = mode === 'repair' || (isCheckpoint && rawDamageEur > 0);
   return {
     vehicleName: vehicle.displayName,
     mode,
@@ -140,7 +165,7 @@ export async function buildInsuranceGateRequest(
     currentCostEur,
     hasRealDamage,
     crashes: metrics?.crashCount ?? 0,
-    actionLabel: willRepairNow ? 'SELECT & REPAIR' : 'SELECT',
+    actionLabel: upgradeLabel,
     stats,
     options,
   };

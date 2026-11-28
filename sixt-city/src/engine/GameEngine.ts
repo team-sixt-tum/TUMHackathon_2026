@@ -1118,7 +1118,7 @@ export class GameEngine {
 
   private handleGlobalInputs(): void {
     if (this.insuranceGates) {
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         if (this.input.consumePress(`Digit${i + 1}`) || this.input.consumePress(`Numpad${i + 1}`)) this.insuranceGates.select(i);
       }
       if (this.input.consumePress('ArrowLeft') || this.input.consumePress('KeyA')) this.insuranceGates.move(-1);
