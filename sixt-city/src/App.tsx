@@ -26,6 +26,8 @@ const INITIAL_HUD: HudSnapshot = {
   activeVehicle: null,
   nearbyVehicle: null,
   vehicles: [],
+  fleetLoadedCount: 0,
+  fleetTotalCount: 15,
   fps: 60,
   pointerLocked: false,
   quality: 'high',

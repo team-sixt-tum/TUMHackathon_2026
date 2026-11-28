@@ -396,18 +396,13 @@ export class SixtStation {
     const bandGeo = new THREE.CylinderGeometry(0.088, 0.125, 0.16, 12);
 
     const conePositions: Array<[number, number]> = [
-      // Flanking the SIXT lot entrance & service lane
-      [27.2, -14.0],
-      [27.2, -30.0],
+      // Flanking the SIXT lot entrance & service lane (clear of all 11 bays & Ocean Drive bays)
+      [27.8, -14.0],
+      [27.8, -30.0],
       [2.5, -11.5],
       [19.5, -11.5],
-      [-7.2, -24.0],
-      [-7.2, -28.0],
-      // Coastal chicane cones along Ocean Drive edge for fun physics testing
-      [46.0, -34.0],
-      [46.0, -28.0],
-      [46.0, 22.0],
-      [46.0, 28.0],
+      [-8.5, -30.0],
+      [-8.5, -14.0],
     ];
 
     for (const [cx, cz] of conePositions) {

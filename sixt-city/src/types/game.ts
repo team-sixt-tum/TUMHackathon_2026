@@ -4,7 +4,15 @@ export type ControlMode = 'character' | 'vehicle';
 
 export type CameraPerspective = 'chase' | 'cockpit';
 
-export type VehicleCategory = 'Sports' | 'Coupe' | 'Luxury SUV' | 'SUV' | 'Compact';
+export type VehicleCategory =
+  | 'Sports'
+  | 'Coupe'
+  | 'Luxury SUV'
+  | 'SUV'
+  | 'Wagon'
+  | 'Sedan'
+  | 'Van'
+  | 'Compact';
 
 export type ProceduralBodyStyle = 'roadster' | 'coupe' | 'boxySuv' | 'sleekSuv' | 'compact';
 
@@ -76,6 +84,8 @@ export interface VehicleConfig {
     radius: number;
     maxZ: number;
     tiltX?: number;
+    /** When true, splits triangles directly by cylinder volume (handles wheels welded to the column) */
+    splitByVolume?: boolean;
   };
   wheelMeshNames?: WheelMeshNames;
   /** Wheel attachment points relative to chassis center: FL, FR, RL, RR */
@@ -145,6 +155,8 @@ export interface HudSnapshot {
   activeVehicle: VehicleConfig | null;
   nearbyVehicle: NearbyVehicleInfo | null;
   vehicles: MinimapVehicleMarker[];
+  fleetLoadedCount: number;
+  fleetTotalCount: number;
   fps: number;
   pointerLocked: boolean;
   quality: GraphicsQuality;

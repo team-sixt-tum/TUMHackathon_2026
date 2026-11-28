@@ -83,7 +83,7 @@ export class GameEngine {
     this.input = new InputManager(this.rendererManager.renderer.domElement);
     this.worldBuilder = new WorldBuilder(this.rendererManager.scene, this.physics, this.textures);
     this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
-    await this.vehicleManager.spawnFleet();
+    await this.vehicleManager.spawnFleet(() => this.publishHudSnapshot(true));
 
     if (this.disposed) return;
 
@@ -448,6 +448,8 @@ export class GameEngine {
       activeVehicle: activeVehicle ? activeVehicle.config : null,
       nearbyVehicle,
       vehicles: this.vehicleManager.getMinimapMarkers(),
+      fleetLoadedCount: this.vehicleManager.getLoadedFleetCount(),
+      fleetTotalCount: this.vehicleManager.getTotalFleetCount(),
       fps: this.currentFps,
       pointerLocked: this.input.isPointerLocked(),
       quality: this.rendererManager.getQuality(),
@@ -461,8 +463,8 @@ export class GameEngine {
     };
   }
 
-  private publishHudSnapshot(force: boolean): void {
-    if (!this.ready && !force) return;
+  private publishHudSnapshot(_force: boolean): void {
+    if (!this.ready) return;
     this.onHudUpdate(this.buildHudSnapshot());
   }
 

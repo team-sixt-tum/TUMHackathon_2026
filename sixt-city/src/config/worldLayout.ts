@@ -149,14 +149,33 @@ export const SIXT_LAYOUT = {
   playerSpawn: { x: 10, y: 1.05, z: -43.5, yaw: 0 },
 };
 
-/** 6 dedicated SIXT rental bays inside the open-air lot, oriented cleanly for easy pull-out */
+/**
+ * 10 SIXT Flagship Lot bays (Row 1 north + Row 2 south with wide central aisle & clear driveway exits)
+ * plus 5 Ocean Drive coastal VIP bays for a full 15-vehicle SIXT Miami Beach fleet!
+ */
 export const SIXT_PARKING_BAYS: ParkingBayDef[] = [
-  { id: 'bay-1', label: '01', x: -5.5, z: -34.5, yaw: 0 },
-  { id: 'bay-2', label: '02', x: 0.5, z: -34.5, yaw: 0 },
-  { id: 'bay-3', label: '03', x: 6.5, z: -34.5, yaw: 0 },
-  { id: 'bay-4', label: '04', x: 12.5, z: -34.5, yaw: 0 },
-  { id: 'bay-5', label: '05', x: 18.5, z: -34.5, yaw: 0 },
-  { id: 'bay-6', label: '06', x: 24.5, z: -34.5, yaw: 0 },
+  // Row 1 — North showroom row (facing South +Z)
+  { id: 'bay-1', label: '01', x: -5.5, z: -37.5, yaw: 0 },
+  { id: 'bay-2', label: '02', x: 0.5, z: -37.5, yaw: 0 },
+  { id: 'bay-3', label: '03', x: 6.5, z: -37.5, yaw: 0 },
+  { id: 'bay-4', label: '04', x: 12.5, z: -37.5, yaw: 0 },
+  { id: 'bay-5', label: '05', x: 18.5, z: -37.5, yaw: 0 },
+  { id: 'bay-6', label: '06', x: 24.5, z: -37.5, yaw: 0 },
+
+  // Row 2 — South lot row (facing South +Z toward SIXT Plaza Way, leaving East Driveway completely open)
+  { id: 'bay-7', label: '07', x: -4.0, z: -21.5, yaw: 0 },
+  { id: 'bay-8', label: '08', x: 2.5, z: -21.5, yaw: 0 },
+  { id: 'bay-9', label: '09', x: 9.0, z: -21.5, yaw: 0 },
+  { id: 'bay-10', label: '10', x: 15.5, z: -21.5, yaw: 0 },
+];
+
+/** 5 Scenic Ocean Drive coastal valet bays along the beachfront promenade curb */
+export const OCEAN_DRIVE_SIXT_BAYS: ParkingBayDef[] = [
+  { id: 'bay-11', label: '11', x: 44.8, z: -50.0, yaw: 0 },
+  { id: 'bay-12', label: '12', x: 44.8, z: -39.0, yaw: 0 },
+  { id: 'bay-13', label: '13', x: 44.8, z: 22.0, yaw: 0 },
+  { id: 'bay-14', label: '14', x: 44.8, z: 35.0, yaw: 0 },
+  { id: 'bay-15', label: '15', x: 44.8, z: 48.0, yaw: 0 },
 ];
 
 /** Returns a human-readable district/street label for the HUD */

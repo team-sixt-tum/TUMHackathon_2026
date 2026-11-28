@@ -12,7 +12,7 @@ const gltfLoader = new GLTFLoader();
  *
  * Keeps the real GLB interior intact and crystal-clear from inside the driver's seat,
  * and either re-pivots a named steering wheel node OR surgically extracts steering wheel
- * triangle islands from merged interior meshes so every car's real steering wheel rotates live!
+ * triangle islands into compacted wheel geometry with exact PCA steering-column alignment.
  */
 export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVehicleVisuals> {
   if (config.modelPath) {
@@ -36,6 +36,25 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
   return buildProceduralVehicle(config);
 }
 
+function findNodeFlexible(root: THREE.Object3D, rawName: string): THREE.Object3D | undefined {
+  const exact = root.getObjectByName(rawName);
+  if (exact) return exact;
+  // GLTFLoader sanitizes node names (strips ':', spaces, '#', etc.)
+  const sanitized = THREE.PropertyBinding.sanitizeNodeName(rawName);
+  const bySanitized = root.getObjectByName(sanitized);
+  if (bySanitized) return bySanitized;
+
+  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const targetNorm = normalize(rawName);
+  let found: THREE.Object3D | undefined;
+  root.traverse((obj) => {
+    if (!found && obj.name && normalize(obj.name) === targetNorm) {
+      found = obj;
+    }
+  });
+  return found;
+}
+
 function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): BuiltVehicleVisuals {
   const root = new THREE.Group();
   root.name = `ExternalVehicle_${config.id}`;
@@ -44,7 +63,6 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
   const orientGroup = new THREE.Group();
   orientGroup.add(modelScene);
 
-  // Apply configured orientation first so bounding box aligns with +Z forward
   orientGroup.rotation.set(config.rotation[0], config.rotation[1], config.rotation[2]);
   orientGroup.updateMatrixWorld(true);
 
@@ -54,7 +72,6 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
   rawBox.getSize(rawSize);
   rawBox.getCenter(rawCenter);
 
-  // Auto-rotate 90 degrees if model's longest horizontal axis is X instead of Z
   if (rawSize.x > rawSize.z * 1.15 && config.rotation[1] === 0) {
     orientGroup.rotation.y += Math.PI * 0.5;
     orientGroup.updateMatrixWorld(true);
@@ -63,7 +80,6 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
     rawBox.getCenter(rawCenter);
   }
 
-  // Uniformly normalize scale to match real-world target vehicle length (chassisDimensions[2])
   const targetLength = config.chassisDimensions[2];
   const currentLength = Math.max(rawSize.z, 0.0001);
   const autoScale = targetLength / currentLength;
@@ -77,7 +93,6 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
   );
   scaleGroup.updateMatrixWorld(true);
 
-  // Re-measure scaled bounding box to center X/Z and place tire bottoms flush with road
   const scaledBox = new THREE.Box3().setFromObject(scaleGroup);
   const scaledCenter = new THREE.Vector3();
   scaledBox.getCenter(scaledCenter);
@@ -92,28 +107,51 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
     -scaledCenter.z + config.positionOffset[2]
   );
 
-  // Optimize materials for golden-hour reflections, 60 FPS, and crystal-clear interior visibility
+  // Optimize materials & shadow draw-calls for 15-car 60 FPS performance & solid opaque bodies
+  let totalMeshCount = 0;
+  modelScene.traverse((child) => {
+    if (child instanceof THREE.Mesh) totalMeshCount++;
+  });
+  const isHighMeshModel = totalMeshCount > 220;
+  const tempSphere = new THREE.Sphere();
+  const tempMeshBox = new THREE.Box3();
+
   modelScene.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
-    child.castShadow = true;
+    if (isHighMeshModel) {
+      tempMeshBox.setFromObject(child);
+      tempMeshBox.getBoundingSphere(tempSphere);
+      child.castShadow = tempSphere.radius >= 0.32;
+    } else {
+      child.castShadow = true;
+    }
     child.receiveShadow = true;
 
     const meshName = child.name.toLowerCase();
     const isInsideWindow = meshName.includes('windowinside');
-    const isWindowMesh =
-      isInsideWindow || meshName.includes('window') || meshName.includes('glass');
 
     const mats = Array.isArray(child.material) ? child.material : [child.material];
     for (const mat of mats) {
       const matName = (mat.name || '').toLowerCase();
+      // Only treat as glass based on the MATERIAL itself (never mutate a shared carpaint material!)
+      const isOpaqueBodyMat =
+        matName.includes('paint') ||
+        matName.includes('body') ||
+        matName.includes('metal') ||
+        matName.includes('chrome') ||
+        matName.includes('plastic') ||
+        matName.includes('interior') ||
+        matName.includes('light') ||
+        matName.includes('red');
       const isGlassMat =
-        isWindowMesh ||
-        matName.includes('glass') ||
-        matName.includes('window') ||
-        (mat instanceof THREE.MeshPhysicalMaterial && mat.transmission > 0.05);
+        !isOpaqueBodyMat &&
+        (matName.includes('glass') ||
+          matName.includes('window') ||
+          matName.includes('windshield') ||
+          (mat instanceof THREE.MeshPhysicalMaterial && mat.transmission > 0.35));
 
       if (mat instanceof THREE.MeshPhysicalMaterial) {
-        if (mat.transmission > 0.05 || isGlassMat) {
+        if (isGlassMat) {
           mat.transmission = 0;
           mat.transparent = true;
           mat.opacity = isInsideWindow ? 0.1 : 0.28;
@@ -121,11 +159,13 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
           mat.clearcoat = 1.0;
           mat.depthWrite = false;
           mat.side = THREE.FrontSide;
+        } else if (mat.transmission > 0) {
+          mat.transmission = 0;
         }
         mat.envMapIntensity = Math.max(mat.envMapIntensity || 1, 1.3);
         mat.needsUpdate = true;
       } else if (mat instanceof THREE.MeshStandardMaterial) {
-        if (isGlassMat && !matName.includes('light') && !matName.includes('red')) {
+        if (isGlassMat) {
           mat.transparent = true;
           mat.opacity = isInsideWindow ? 0.1 : 0.28;
           mat.depthWrite = false;
@@ -141,15 +181,16 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
   root.add(chassisMesh);
   root.updateMatrixWorld(true);
 
-  // 1. Named real steering wheel node (e.g. BMW X7, BMW M850i)
+  // 1. Named real steering wheel node (handles GLTFLoader sanitized names!)
   let steeringWheelNode: THREE.Object3D | undefined;
   if (config.steeringWheelMeshName) {
-    const foundWheel = modelScene.getObjectByName(config.steeringWheelMeshName);
+    const foundWheel = findNodeFlexible(modelScene, config.steeringWheelMeshName);
     if (foundWheel && foundWheel.parent) {
       steeringWheelNode = createCenteredSteeringPivot(foundWheel, chassisMesh);
     }
-  } else if (config.steeringWheelZone) {
-    // 2. Surgically extract connected steering wheel triangle islands from merged interior meshes (M8, M4, Abarth 500)
+  }
+  // 2. Fallback / primary surgical island extractor for merged or multi-submesh steering wheels
+  if (!steeringWheelNode && config.steeringWheelZone) {
     steeringWheelNode = extractSteeringWheelFromMergedMeshes(
       modelScene,
       chassisMesh,
@@ -166,7 +207,7 @@ function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig): Built
   const wheelNodes: THREE.Object3D[] = wheelKeys.map((name, idx) => {
     if (autoWheels[idx]) return autoWheels[idx]!;
     if (name) {
-      const found = modelScene.getObjectByName(name);
+      const found = findNodeFlexible(modelScene, name);
       if (found) {
         const localBox = new THREE.Box3().setFromObject(found);
         const worldCenter = new THREE.Vector3();
@@ -254,10 +295,9 @@ function computeSteeringColumnTiltX(
     });
   }
 
-  if (count < 12) return 0.38;
-  // Principal max-variance axis in Y-Z plane = rim's 12-o'clock axis -> exact +X rotation!
+  if (count < 12) return 0.42;
   const angle = 0.5 * Math.atan2(2 * syz, syy - szz);
-  return THREE.MathUtils.clamp(angle, 0.05, 0.75);
+  return THREE.MathUtils.clamp(angle, 0.22, 0.56);
 }
 
 /**
@@ -293,32 +333,121 @@ function createCenteredSteeringPivot(
 }
 
 /**
+ * Creates a compact BufferGeometry containing ONLY the vertices referenced by `indices`.
+ * This ensures `Box3.setFromObject()` computes the exact steering wheel bounds (ignoring
+ * all other vertices of the original interior mesh) and saves GPU memory.
+ */
+function buildCompactedSubGeometry(
+  sourceGeo: THREE.BufferGeometry,
+  indices: number[]
+): THREE.BufferGeometry {
+  const oldToNew = new Map<number, number>();
+  const newIndices = new Uint32Array(indices.length);
+  const uniqueOldIndices: number[] = [];
+
+  for (let i = 0; i < indices.length; i++) {
+    const oldIdx = indices[i];
+    let mapped = oldToNew.get(oldIdx);
+    if (mapped === undefined) {
+      mapped = uniqueOldIndices.length;
+      oldToNew.set(oldIdx, mapped);
+      uniqueOldIndices.push(oldIdx);
+    }
+    newIndices[i] = mapped;
+  }
+
+  const outGeo = new THREE.BufferGeometry();
+  const newVertCount = uniqueOldIndices.length;
+
+  for (const attrName of Object.keys(sourceGeo.attributes)) {
+    const srcAttr = sourceGeo.attributes[attrName] as THREE.BufferAttribute;
+    const itemSize = srcAttr.itemSize;
+    const Ctor = srcAttr.array.constructor as new (len: number) => THREE.TypedArray;
+    const dstArr = new Ctor(newVertCount * itemSize);
+    for (let i = 0; i < newVertCount; i++) {
+      const oldIdx = uniqueOldIndices[i];
+      const srcBase = oldIdx * itemSize;
+      const dstBase = i * itemSize;
+      for (let k = 0; k < itemSize; k++) {
+        dstArr[dstBase + k] = srcAttr.array[srcBase + k];
+      }
+    }
+    outGeo.setAttribute(attrName, new THREE.BufferAttribute(dstArr, itemSize, srcAttr.normalized));
+  }
+
+  const IndexCtor = newVertCount > 65535 ? Uint32Array : Uint16Array;
+  const finalIdx = new IndexCtor(newIndices.length);
+  for (let i = 0; i < newIndices.length; i++) finalIdx[i] = newIndices[i];
+  outGeo.setIndex(new THREE.BufferAttribute(finalIdx, 1));
+  outGeo.computeBoundingBox();
+  outGeo.computeBoundingSphere();
+  return outGeo;
+}
+
+/**
  * Surgically splits connected triangle islands belonging to the steering wheel out of
- * merged interior GLB meshes and re-parents them onto a centered, column-tilted pivot.
- * Zero dashboard triangles are affected, and the original GLB files stay untouched.
+ * merged interior GLB meshes (and captures whole steering wheel sub-meshes), then
+ * re-parents them onto an exact PCA-aligned steering column pivot.
  */
 function extractSteeringWheelFromMergedMeshes(
   modelScene: THREE.Group,
   chassisSpace: THREE.Group,
-  zone: { center: [number, number, number]; radius: number; maxZ: number; tiltX?: number }
+  zone: {
+    center: [number, number, number];
+    radius: number;
+    maxZ: number;
+    tiltX?: number;
+    splitByVolume?: boolean;
+  }
 ): THREE.Object3D | undefined {
   chassisSpace.updateMatrixWorld(true);
   const invChassis = chassisSpace.matrixWorld.clone().invert();
   const zoneCenter = new THREE.Vector3(...zone.center);
-  const zoneSphere = new THREE.Sphere(zoneCenter, zone.radius * 1.15);
+  const zoneBox = new THREE.Box3(
+    new THREE.Vector3(
+      zoneCenter.x - zone.radius * 1.15,
+      zoneCenter.y - zone.radius * 1.15,
+      zoneCenter.z - zone.radius * 1.15
+    ),
+    new THREE.Vector3(
+      zoneCenter.x + zone.radius * 1.15,
+      zoneCenter.y + zone.radius * 1.15,
+      Math.max(zone.maxZ, zoneCenter.z + zone.radius)
+    )
+  );
 
   const candidateMeshes: THREE.Mesh[] = [];
+  const wholeWheelMeshes: THREE.Mesh[] = [];
   const meshBox = new THREE.Box3();
+  const boxSize = new THREE.Vector3();
+  const boxCenter = new THREE.Vector3();
+
   modelScene.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
     meshBox.setFromObject(obj);
     meshBox.applyMatrix4(invChassis);
-    if (meshBox.intersectsSphere(zoneSphere)) {
+    if (!meshBox.intersectsBox(zoneBox)) return;
+
+    meshBox.getSize(boxSize);
+    meshBox.getCenter(boxCenter);
+    const maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z);
+    // Whole sub-mesh strictly inside the steering wheel box (e.g. Golf R, X5, badges)
+    if (
+      maxDim <= 0.44 &&
+      meshBox.max.z <= zone.maxZ &&
+      Math.abs(meshBox.min.x - zoneCenter.x) <= zone.radius &&
+      Math.abs(meshBox.max.x - zoneCenter.x) <= zone.radius &&
+      Math.abs(meshBox.min.y - zoneCenter.y) <= zone.radius &&
+      Math.abs(meshBox.max.y - zoneCenter.y) <= zone.radius &&
+      Math.abs(boxCenter.z - zoneCenter.z) <= zone.radius * 0.85
+    ) {
+      wholeWheelMeshes.push(obj);
+    } else {
       candidateMeshes.push(obj);
     }
   });
 
-  const extractedMeshes: THREE.Mesh[] = [];
+  const extractedMeshes: THREE.Mesh[] = [...wholeWheelMeshes];
   const tempPt = new THREE.Vector3();
   const meshToChassis = new THREE.Matrix4();
 
@@ -332,7 +461,6 @@ function extractSteeringWheelFromMergedMeshes(
     const vCount = posAttr.count;
     const idxArray = indexAttr.array;
 
-    // Transform all vertices once into chassis local space for fast island checks
     const vx = new Float32Array(vCount);
     const vy = new Float32Array(vCount);
     const vz = new Float32Array(vCount);
@@ -343,100 +471,109 @@ function extractSteeringWheelFromMergedMeshes(
       vz[i] = tempPt.z;
     }
 
-    // Union-Find connected triangle components
-    const parent = new Int32Array(vCount);
-    for (let i = 0; i < vCount; i++) parent[i] = i;
-    const find = (x: number): number => {
-      while (parent[x] !== x) {
-        parent[x] = parent[parent[x]];
-        x = parent[x];
-      }
-      return x;
-    };
-    const union = (a: number, b: number) => {
-      const ra = find(a);
-      const rb = find(b);
-      if (ra !== rb) parent[ra] = rb;
-    };
-
-    for (let i = 0; i < idxArray.length; i += 3) {
-      union(idxArray[i], idxArray[i + 1]);
-      union(idxArray[i + 1], idxArray[i + 2]);
-    }
-
-    // Compute per-island bounding boxes in chassis space
-    const compStats = new Map<
-      number,
-      { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }
-    >();
-    for (let i = 0; i < vCount; i++) {
-      const r = find(i);
-      let s = compStats.get(r);
-      if (!s) {
-        s = {
-          minX: vx[i],
-          minY: vy[i],
-          minZ: vz[i],
-          maxX: vx[i],
-          maxY: vy[i],
-          maxZ: vz[i],
-        };
-        compStats.set(r, s);
-      } else {
-        if (vx[i] < s.minX) s.minX = vx[i];
-        if (vy[i] < s.minY) s.minY = vy[i];
-        if (vz[i] < s.minZ) s.minZ = vz[i];
-        if (vx[i] > s.maxX) s.maxX = vx[i];
-        if (vy[i] > s.maxY) s.maxY = vy[i];
-        if (vz[i] > s.maxZ) s.maxZ = vz[i];
-      }
-    }
-
-    // Select islands that sit cleanly inside the steering wheel volume
-    const selectedRoots = new Set<number>();
-    const maxRadiusSq = (zone.radius * 1.15) * (zone.radius * 1.15);
-    for (const [rootId, s] of compStats) {
-      const sx = s.maxX - s.minX;
-      const sy = s.maxY - s.minY;
-      const sz = s.maxZ - s.minZ;
-      const maxDim = Math.max(sx, sy, sz);
-      if (maxDim > 0.44) continue;
-      if (s.maxZ > zone.maxZ) continue;
-
-      const cx = (s.minX + s.maxX) * 0.5;
-      const cy = (s.minY + s.maxY) * 0.5;
-      const cz = (s.minZ + s.maxZ) * 0.5;
-      const centerDist = Math.hypot(cx - zoneCenter.x, cy - zoneCenter.y, cz - zoneCenter.z);
-      if (centerDist > zone.radius * 0.85) continue;
-
-      // Ensure furthest corner of this island stays inside the steering wheel sphere
-      const dx = Math.max(Math.abs(s.minX - zoneCenter.x), Math.abs(s.maxX - zoneCenter.x));
-      const dy = Math.max(Math.abs(s.minY - zoneCenter.y), Math.abs(s.maxY - zoneCenter.y));
-      const dz = Math.max(Math.abs(s.minZ - zoneCenter.z), Math.abs(s.maxZ - zoneCenter.z));
-      if (dx * dx + dy * dy + dz * dz <= maxRadiusSq) {
-        selectedRoots.add(rootId);
-      }
-    }
-
-    if (selectedRoots.size === 0) continue;
-
-    // Partition triangle indices cleanly: dashboard stays put, steering wheel moves out
     const keepIndices: number[] = [];
     const wheelIndices: number[] = [];
-    for (let i = 0; i < idxArray.length; i += 3) {
-      const i0 = idxArray[i];
-      const i1 = idxArray[i + 1];
-      const i2 = idxArray[i + 2];
-      if (selectedRoots.has(find(i0))) {
-        wheelIndices.push(i0, i1, i2);
-      } else {
-        keepIndices.push(i0, i1, i2);
+
+    if (zone.splitByVolume) {
+      // Precision per-triangle cylindrical disc split (cleanly detaches wheels even if welded to the column!)
+      const minZ = zoneCenter.z - 0.16;
+      const rLimit = zone.radius;
+      for (let i = 0; i < idxArray.length; i += 3) {
+        const i0 = idxArray[i];
+        const i1 = idxArray[i + 1];
+        const i2 = idxArray[i + 2];
+        const cx = (vx[i0] + vx[i1] + vx[i2]) / 3;
+        const cy = (vy[i0] + vy[i1] + vy[i2]) / 3;
+        const cz = (vz[i0] + vz[i1] + vz[i2]) / 3;
+        const rad = Math.hypot(cx - zoneCenter.x, cy - zoneCenter.y);
+        if (rad <= rLimit && cz >= minZ && cz <= zone.maxZ) {
+          wheelIndices.push(i0, i1, i2);
+        } else {
+          keepIndices.push(i0, i1, i2);
+        }
+      }
+    } else {
+      // Union-Find connected triangle components
+      const parent = new Int32Array(vCount);
+      for (let i = 0; i < vCount; i++) parent[i] = i;
+      const find = (x: number): number => {
+        while (parent[x] !== x) {
+          parent[x] = parent[parent[x]];
+          x = parent[x];
+        }
+        return x;
+      };
+      const union = (a: number, b: number) => {
+        const ra = find(a);
+        const rb = find(b);
+        if (ra !== rb) parent[ra] = rb;
+      };
+
+      for (let i = 0; i < idxArray.length; i += 3) {
+        union(idxArray[i], idxArray[i + 1]);
+        union(idxArray[i + 1], idxArray[i + 2]);
+      }
+
+      // Per-island bounding boxes in chassis local space
+      const compStats = new Map<
+        number,
+        { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }
+      >();
+      for (let i = 0; i < vCount; i++) {
+        const r = find(i);
+        let s = compStats.get(r);
+        if (!s) {
+          s = {
+            minX: vx[i],
+            minY: vy[i],
+            minZ: vz[i],
+            maxX: vx[i],
+            maxY: vy[i],
+            maxZ: vz[i],
+          };
+          compStats.set(r, s);
+        } else {
+          if (vx[i] < s.minX) s.minX = vx[i];
+          if (vy[i] < s.minY) s.minY = vy[i];
+          if (vz[i] < s.minZ) s.minZ = vz[i];
+          if (vx[i] > s.maxX) s.maxX = vx[i];
+          if (vy[i] > s.maxY) s.maxY = vy[i];
+          if (vz[i] > s.maxZ) s.maxZ = vz[i];
+        }
+      }
+
+      const selectedRoots = new Set<number>();
+      const padXY = zone.radius * 1.05;
+      const padZ = zone.radius * 0.95;
+      for (const [rootId, s] of compStats) {
+        const sx = s.maxX - s.minX;
+        const sy = s.maxY - s.minY;
+        const sz = s.maxZ - s.minZ;
+        if (Math.max(sx, sy, sz) > 0.44) continue;
+        if (s.maxZ > zone.maxZ) continue;
+        if (s.minX < zoneCenter.x - padXY || s.maxX > zoneCenter.x + padXY) continue;
+        if (s.minY < zoneCenter.y - padXY || s.maxY > zoneCenter.y + padXY) continue;
+        if (s.minZ < zoneCenter.z - padZ) continue;
+
+        selectedRoots.add(rootId);
+      }
+
+      if (selectedRoots.size === 0) continue;
+
+      for (let i = 0; i < idxArray.length; i += 3) {
+        const i0 = idxArray[i];
+        const i1 = idxArray[i + 1];
+        const i2 = idxArray[i + 2];
+        if (selectedRoots.has(find(i0))) {
+          wheelIndices.push(i0, i1, i2);
+        } else {
+          keepIndices.push(i0, i1, i2);
+        }
       }
     }
 
     if (wheelIndices.length === 0) continue;
 
-    // Update original mesh index buffer (removes static steering wheel triangles cleanly)
     const IndexCtor = vCount > 65535 ? Uint32Array : Uint16Array;
     if (keepIndices.length > 0) {
       geo.setIndex(new THREE.BufferAttribute(new IndexCtor(keepIndices), 1));
@@ -444,17 +581,13 @@ function extractSteeringWheelFromMergedMeshes(
       mesh.visible = false;
     }
 
-    // Create extracted steering wheel mesh sharing the original vertex buffers & material
-    const wheelGeo = geo.clone();
-    wheelGeo.setIndex(new THREE.BufferAttribute(new IndexCtor(wheelIndices), 1));
-    wheelGeo.computeBoundingSphere();
-
+    // Compact wheel geometry so Box3 measures ONLY the extracted wheel (not the whole interior!)
+    const wheelGeo = buildCompactedSubGeometry(geo, wheelIndices);
     const wheelMesh = new THREE.Mesh(wheelGeo, mesh.material);
     wheelMesh.name = `${mesh.name}_ExtractedSteeringWheel`;
     wheelMesh.castShadow = mesh.castShadow;
     wheelMesh.receiveShadow = mesh.receiveShadow;
 
-    // Place wheelMesh in exact same world transform as original mesh before attaching to pivot
     mesh.parent?.add(wheelMesh);
     wheelMesh.position.copy(mesh.position);
     wheelMesh.quaternion.copy(mesh.quaternion);
@@ -465,7 +598,7 @@ function extractSteeringWheelFromMergedMeshes(
 
   if (extractedMeshes.length === 0) return undefined;
 
-  // Compute exact combined hub center of all extracted steering wheel parts
+  // Compute true hub center of ONLY the compacted steering wheel meshes!
   const combinedBox = new THREE.Box3();
   for (const m of extractedMeshes) {
     combinedBox.expandByObject(m);
