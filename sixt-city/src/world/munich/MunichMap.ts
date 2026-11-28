@@ -143,6 +143,7 @@ export class MunichMap implements GameMap {
   private alps: THREE.Mesh | null = null;
   private sixtArea: { x: number; z: number; r: number } | null = null;
   private sixtPopup: THREE.Group | null = null;
+  private driveOffRoute: Array<{ x: number; z: number }> = [];
   private updateLandmarks: ((elapsedTime: number) => void) | null = null;
   private landmarkKeepClear: Array<{ x: number; z: number; r: number }> = [];
 
@@ -745,6 +746,40 @@ export class MunichMap implements GameMap {
       yaw: Math.atan2(c.dx * 0.8 - rx * 0.6, c.dz * 0.8 - rz * 0.6),
     };
     this.sixtArea = { x: c.x + rx * (road.road.w / 4), z: c.z + rz * (road.road.w / 4), r: 26 };
+
+    // Build a guaranteed unobstructed 380m drive-off route straight north up Ludwigstraße
+    // from right beside the SIXT pop-up stand toward LMU & Siegestor, centered cleanly in
+    // the inner northbound right-hand lane (~3.1m right of the double centerline).
+    const laneOff = 3.1;
+    const routePts: Array<{ x: number; z: number }> = [];
+    for (const r of this.map.roads) {
+      if (r.n !== SIXT_STREET || r.c > 2 || r.w < 16) continue;
+      for (let i = 0; i < r.p.length; i += 2) {
+        const px = r.p[i];
+        const pz = r.p[i + 1];
+        if (pz <= c.z + 6 && pz >= -980) {
+          routePts.push({ x: px, z: pz });
+        }
+      }
+    }
+    // Order northwards (decreasing z) and deduplicate nearby vertices
+    routePts.sort((a, b) => b.z - a.z);
+    const deduped: Array<{ x: number; z: number }> = [{ x: c.x + rx * laneOff, z: c.z + rz * laneOff }];
+    for (const p of routePts) {
+      const shiftedX = p.x + rx * laneOff;
+      const shiftedZ = p.z + rz * laneOff;
+      const prev = deduped[deduped.length - 1];
+      if (Math.hypot(shiftedX - prev.x, shiftedZ - prev.z) >= 8) {
+        deduped.push({ x: shiftedX, z: shiftedZ });
+      }
+    }
+    this.driveOffRoute =
+      deduped.length >= 2
+        ? deduped
+        : [
+            { x: c.x + rx * laneOff, z: c.z + rz * laneOff },
+            { x: c.x + rx * laneOff + c.dx * 360, z: c.z + rz * laneOff + c.dz * 360 },
+          ];
   }
 
   private findRoadNear(name: string, nx: number, nz: number): { road: MunichRoad; pts: Ring; s0: number } | null {
@@ -935,7 +970,19 @@ export class MunichMap implements GameMap {
     const cz = (PLAY.minZ + PLAY.maxZ) / 2;
     const hx = (PLAY.maxX - PLAY.minX) / 2;
     const hz = (PLAY.maxZ - PLAY.minZ) / 2;
-    this.physics.addStaticBox(cx, -0.5, cz, hx + 200, 0.5, hz + 200, 0.95, 0.02);
+    // The slab is laid as 100 m tiles instead of one 2 x 2.3 km box: Rapier's shape casts lose
+    // precision on very large shapes, which let the player's capsule sink ~20 cm into the ground
+    // (tiles of 200 m and less hold it exactly; smaller ones only cost broad-phase time).
+    const tile = 100;
+    const nx = Math.ceil((2 * (hx + 200)) / tile);
+    const nz = Math.ceil((2 * (hz + 200)) / tile);
+    const x0 = cx - (nx * tile) / 2;
+    const z0 = cz - (nz * tile) / 2;
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iz = 0; iz < nz; iz++) {
+        this.physics.addStaticBox(x0 + (ix + 0.5) * tile, -0.5, z0 + (iz + 0.5) * tile, tile / 2, 0.5, tile / 2, 0.95, 0.02);
+      }
+    }
     const h = 12;
     const t = 1;
     this.physics.addStaticBox(PLAY.maxX + t, h / 2 - 1, cz, t, h, hz + 4, 0.2, 0.1);
@@ -1239,6 +1286,10 @@ export class MunichMap implements GameMap {
       }
     }
     return best;
+  }
+
+  public getDriveOffRoute(): Array<{ x: number; z: number }> {
+    return this.driveOffRoute;
   }
 
   public update(elapsedTime: number, camera: THREE.Camera): void {

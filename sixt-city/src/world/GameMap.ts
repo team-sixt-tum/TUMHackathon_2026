@@ -70,6 +70,8 @@ export interface GameMap {
   isInWater(x: number, y: number, z: number): boolean;
   /** Named sight within reach, for HUD notifications */
   landmarkNear(x: number, z: number): string | null;
+  /** Optional clear scenic road polyline for the post-booking drive-off cutscene */
+  getDriveOffRoute?(): Array<{ x: number; z: number }>;
 
   update(elapsedTime: number, camera: THREE.Camera): void;
   dispose(): void;

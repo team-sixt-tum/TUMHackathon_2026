@@ -57,6 +57,14 @@ export class MiamiMap implements GameMap {
     return null;
   }
 
+  public getDriveOffRoute(): Array<{ x: number; z: number }> {
+    // Ocean Drive southbound/northbound clear palm-lined cruise lane
+    return [
+      { x: 40, z: 38 },
+      { x: 40, z: -135 },
+    ];
+  }
+
   public update(elapsedTime: number): void {
     this.world.update(elapsedTime);
   }

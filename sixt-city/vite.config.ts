@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { drivingTelemetryPlugin } from './server/drivingTelemetryPlugin';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SHARED_MODELS_DIR = path.resolve(__dirname, '../models');
@@ -134,8 +135,8 @@ function createMunichSnapshotResponder() {
     }
     for (const addon of d.addons) {
       if (!addon.is_selected) continue;
-      const p = parsePriceNumber(addon.price_label);
       const qty = Math.max(1, addon.quantity ?? 1);
+      const p = parsePriceNumber(addon.price_label);
       total += (p.perDay ? p.amount * d.days : p.amount) * qty;
     }
     return `${total.toFixed(2)} ${d.currency}`;
@@ -333,7 +334,7 @@ function createMunichSnapshotResponder() {
           const item = draft.addons.find((a) => a.charge_code === opt.charge_code);
           if (item) {
             item.is_selected = opt.quantity > 0;
-            item.quantity = opt.quantity > 0 ? opt.quantity : undefined;
+            item.quantity = opt.quantity > 0 ? opt.quantity : 0;
           }
         }
       }
@@ -384,15 +385,95 @@ function createMunichSnapshotResponder() {
       if (!draft) {
         return { status: 404, text: JSON.stringify({ error: { code: -32004, message: 'Draft not found' } }) };
       }
+      const totalStr = computeDraftTotal(draft);
+      const totalNum = Number(totalStr.split(' ')[0]) || draft.baseTotal;
+      const dayRate = Number((draft.baseTotal / Math.max(1, draft.days)).toFixed(2));
+      const rentalLines: Array<{ description: string; amount: number; currency: string }> = [
+        {
+          description: `${draft.days} Rental day${draft.days === 1 ? '' : 's'} × €${dayRate.toFixed(2)}`,
+          amount: draft.baseTotal,
+          currency: draft.currency,
+        },
+      ];
+      const selMileage = draft.mileagePlans.find((m) => m.is_selected);
+      if (selMileage?.price_label) {
+        const mp = parsePriceNumber(selMileage.price_label);
+        const amt = Number((mp.perDay ? mp.amount * draft.days : mp.amount).toFixed(2));
+        if (amt > 0) {
+          rentalLines.push({
+            description: `Mileage · ${selMileage.title}`,
+            amount: amt,
+            currency: draft.currency,
+          });
+        }
+      }
+      const selPkg = draft.packages.find((p) => p.is_selected);
+      if (selPkg && selPkg.price > 0) {
+        rentalLines.push({
+          description: selPkg.name,
+          amount: Number((selPkg.price * draft.days).toFixed(2)),
+          currency: draft.currency,
+        });
+      }
+      const selectedAddOns: Array<{ charge_code: string; name: string; price_label: string; quantity: number }> = [];
+      for (const addon of draft.addons) {
+        if (!addon.is_selected) continue;
+        const qty = Math.max(1, addon.quantity ?? 1);
+        const ap = parsePriceNumber(addon.price_label);
+        const amt = Number(((ap.perDay ? ap.amount * draft.days : ap.amount) * qty).toFixed(2));
+        const label = addon.name || addon.title || addon.charge_code;
+        selectedAddOns.push({
+          charge_code: addon.charge_code,
+          name: label,
+          price_label: addon.price_label,
+          quantity: qty,
+        });
+        rentalLines.push({
+          description: qty > 1 ? `${label} × ${qty}` : label,
+          amount: amt,
+          currency: draft.currency,
+        });
+      }
       return {
         status: 200,
         text: JSON.stringify(
           wrapResult(rpc.id, {
-            total_price: computeDraftTotal(draft),
-            payment_plan: 'Pay on pickup (Munich MCP Snapshot)',
+            total_price: totalStr,
+            currency: draft.currency,
+            pickup_location: 'Munich Airport',
+            return_location: 'Munich Airport',
+            mileage_plan: selMileage
+              ? {
+                  plan_number: selMileage.plan_number,
+                  label: selMileage.title,
+                  price_label: selMileage.price_label || 'Included',
+                }
+              : undefined,
+            protection: selPkg
+              ? { id: selPkg.id, name: selPkg.name, price_label: selPkg.price_label }
+              : undefined,
+            add_ons: selectedAddOns,
+            payment_plan: 'Pay on pickup',
             missing_driver_fields: [],
             terms: [],
-            price_breakdown: [],
+            price_breakdown: [
+              {
+                type: 'RENTAL_CHARGES',
+                title: 'Rental & Gear Charges',
+                lines: rentalLines,
+              },
+              {
+                type: 'TOTAL',
+                title: 'Total (incl. tax)',
+                lines: [
+                  {
+                    description: 'Total (incl. VAT)',
+                    amount: totalNum,
+                    currency: draft.currency,
+                  },
+                ],
+              },
+            ],
             next_step: 'ConfirmBooking',
           })
         ),
@@ -741,7 +822,13 @@ function introRealtimePlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), sharedParentModelsPlugin(), sixtMcpProxyPlugin(), introRealtimePlugin()],
+  plugins: [
+    react(),
+    sharedParentModelsPlugin(),
+    sixtMcpProxyPlugin(),
+    introRealtimePlugin(),
+    drivingTelemetryPlugin(),
+  ],
   server: {
     port: 5173,
     host: true,

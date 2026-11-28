@@ -1,13 +1,19 @@
 import * as THREE from 'three';
+import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
 import { IntroCutsceneScene } from '../intro/IntroCutsceneScene';
+import { DriveOffCutsceneScene } from '../outro/DriveOffCutsceneScene';
 import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
+import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
+import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
+import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
+import { DamageEffects } from '../vehicles/DamageEffects';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -49,6 +55,11 @@ export class GameEngine {
   private tireEffects!: TireEffects;
   /** SIXT upgrade run (collectable booking options), maps with a suitable boulevard only */
   private upsell: UpsellController | null = null;
+  private damageEffects!: DamageEffects;
+  private readonly drivingStyle = new DrivingStyleTracker();
+  private readonly telemetryService = new DrivingTelemetryService(this.drivingStyle.sessionId);
+  private telemetrySyncTimer = 0;
+  private impactFlash = 0;
 
   // Notifications & roadside rescue
   private toast: (HudToast & { expiresAt: number }) | null = null;
@@ -71,6 +82,8 @@ export class GameEngine {
   /** Debug/tests: fixed camera [px, py, pz, tx, ty, tz] overriding the game camera */
   private debugView: number[] | null = null;
   private introCutscene: IntroCutsceneScene | null = null;
+  private bookingShowroom: BookingShowroomScene | null = null;
+  private driveOffCutscene: DriveOffCutsceneScene | null = null;
 
   private mode: ControlMode = 'character';
   private radioWheelOpen = false;
@@ -94,6 +107,9 @@ export class GameEngine {
   private readonly tempPlayerPos = new THREE.Vector3();
   private readonly tempFocusPos = new THREE.Vector3();
   private readonly tempViewDir = new THREE.Vector3();
+  private readonly tempImpactDelta = new THREE.Vector3();
+  private readonly tempVehPos = new THREE.Vector3();
+  private readonly tempVehQuat = new THREE.Quaternion();
   private readonly onResizeBound: () => void;
 
   constructor(container: HTMLElement, onHudUpdate: HudListener) {
@@ -155,6 +171,9 @@ export class GameEngine {
     }, this.gameMap.vehicleSpawns);
     // every car is in place on the first frame (the loading slides cover the wait)
     await this.vehicleManager.whenFleetLoaded();
+    this.damageEffects = new DamageEffects();
+    this.rendererManager.scene.add(this.damageEffects.group);
+    void this.telemetryService.initSession(this.mapId, this.vehicleManager.getFleetConditionSnapshots());
     this.setLoadProgress(0.995, 'Preparing car details');
     // upload every car in every level of detail now, so switching later never stalls a frame
     const carRoots = this.vehicleManager.vehicles.map((v) => v.visuals.root);
@@ -169,6 +188,10 @@ export class GameEngine {
       );
       this.rendererManager.prewarm([this.upsell.beginPrewarm()]);
       this.upsell.endPrewarm();
+      // trunk inventory + booking deal flow show what is really collected on this run
+      enableRoadPickups(this.gameMap.upsellRun.name);
+    } else {
+      disableRoadPickups();
     }
 
     if (this.disposed) return;
@@ -286,6 +309,14 @@ export class GameEngine {
       getUpsellRun: () => (this.gameMap.upsellRun ? { ...this.gameMap.upsellRun, startS: this.upsell?.run.startS, endS: this.upsell?.run.endS } : null),
       teleportVehicle: (x: number, y: number, z: number, yaw = 0) =>
         this.vehicleManager.getActiveVehicle()?.teleportTo(x, y, z, yaw),
+      getDrivingStyle: () => this.drivingStyle.getSnapshot(),
+      getFleetCondition: () => this.vehicleManager.getFleetConditionSnapshots(),
+      damageVehicle: (id?: string, amount = 35, dir?: [number, number, number]) =>
+        this.debugDamageVehicle(id, amount, dir),
+      explodeVehicle: (id?: string) => this.debugExplodeVehicle(id),
+      repairVehicle: (id?: string) => this.debugRepairVehicle(id),
+      getProtectionRecommendation: (vehicleId?: string) =>
+        this.telemetryService.fetchProtectionRecommendation(vehicleId),
     };
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -364,7 +395,14 @@ export class GameEngine {
       this.input.endFrame();
     }
 
-    if (this.introCutscene) this.introCutscene.update(frameDt);
+    if (this.introCutscene) {
+      this.introCutscene.update(frameDt);
+    } else if (this.driveOffCutscene) {
+      this.driveOffCutscene.update(frameDt);
+      this.audio.update(this.driveOffCutscene.getAudioState());
+    } else if (this.bookingShowroom) {
+      this.bookingShowroom.update(frameDt);
+    }
 
     // Animate ocean waves, palm breeze, SIXT glow, and render frame
     this.gameMap.update(this.elapsedTime, this.rendererManager.camera);
@@ -421,6 +459,9 @@ export class GameEngine {
         }
       }
       this.publishHudSnapshot(true);
+    }
+    if (this.input.consumePress('KeyF')) {
+      this.repairActiveOrNearestVehicle();
     }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
@@ -505,6 +546,7 @@ export class GameEngine {
     this.flipTimer = 0;
     this.mode = 'vehicle';
     this.upsell?.setVehicle(vehicle.config);
+    setInventoryVehicle(vehicle.config.id);
     this.cameraController.onModeChanged('vehicle', vehicle);
     this.publishHudSnapshot(true);
   }
@@ -542,6 +584,9 @@ export class GameEngine {
       mapSubtitle: MAP_LABELS[this.mapId].subtitle,
       mapAttribution: null,
       activeVehicle: null,
+      activeVehicleCondition: null,
+      drivingStyle: null,
+      impactFlash: 0,
       nearbyVehicle: null,
       vehicles: [],
       fleetLoadedCount: 0,
@@ -566,12 +611,97 @@ export class GameEngine {
     return true;
   }
 
-  public setPausedForMenu(paused: boolean): void {
+  public setPausedForMenu(paused: boolean, keepAudio = false): void {
     if (paused) this.setRadioWheelOpen(false);
     this.pausedForMenu = paused;
     this.input?.setUiBlocked(paused);
-    this.audio.setSuspended(paused);
+    this.audio.setSuspended(paused && !keepAudio);
     this.publishHudSnapshot(true);
+  }
+
+  /** Live 3D showroom camera orbiting the chosen car while the booking console is open */
+  public startBookingShowroom(vehicleId: string): void {
+    this.stopBookingShowroom();
+    const vehicle =
+      this.vehicleManager.vehicles.find((v) => v.config.id === vehicleId) ??
+      this.vehicleManager.getActiveVehicle() ??
+      this.vehicleManager.vehicles[0];
+    if (!vehicle) return;
+    this.bookingShowroom = new BookingShowroomScene({
+      camera: this.rendererManager.camera,
+      vehicle,
+      physics: this.physics,
+      glowLight: this.cabinLight,
+      setShadowFocus: (x, z) => {
+        if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
+      },
+    });
+    this.vehicleManager.updateLod(vehicle.getPosition(new THREE.Vector3()));
+  }
+
+  public setBookingCameraAngle(angle: BookingCameraAngle): void {
+    this.bookingShowroom?.setAngle(angle);
+  }
+
+  public stopBookingShowroom(): void {
+    if (!this.bookingShowroom) return;
+    this.bookingShowroom.dispose();
+    this.bookingShowroom = null;
+  }
+
+  /** Launch the GTA-style drive-off finale cutscene with live engine audio & celebratory chord */
+  public startDriveOffCutscene(vehicleId: string): void {
+    this.stopBookingShowroom();
+    this.stopDriveOffCutscene(false);
+    const vehicle =
+      this.vehicleManager.vehicles.find((v) => v.config.id === vehicleId) ??
+      this.vehicleManager.getActiveVehicle() ??
+      this.vehicleManager.vehicles[0];
+    if (!vehicle) return;
+
+    const route = this.gameMap.getDriveOffRoute?.() ?? [];
+    this.setPausedForMenu(true, true);
+    this.audio.start();
+    this.audio.thud(1.8);
+    this.audio.playMissionPassedStinger();
+
+    this.driveOffCutscene = new DriveOffCutsceneScene({
+      camera: this.rendererManager.camera,
+      vehicle,
+      allVehicles: this.vehicleManager.vehicles,
+      route,
+      getCharacterModel: () => this.character.getModelGroup(),
+      setShadowFocus: (x, z) => {
+        if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(x, z);
+      },
+    });
+    this.vehicleManager.updateLod(vehicle.visuals.root.position);
+  }
+
+  public replayDriveOffCutscene(): void {
+    if (!this.driveOffCutscene) return;
+    this.driveOffCutscene.replay();
+    this.audio.thud(1.6);
+    this.audio.playMissionPassedStinger();
+  }
+
+  public stopDriveOffCutscene(enterCarOnRoad: boolean): void {
+    if (!this.driveOffCutscene) return;
+    const vehicle = this.driveOffCutscene.getVehicle();
+    const pose = this.driveOffCutscene.getHandoverPose();
+    this.driveOffCutscene.dispose(!enterCarOnRoad);
+    this.driveOffCutscene = null;
+
+    if (enterCarOnRoad) {
+      vehicle.teleportTo(pose.x, pose.y, pose.z, pose.yaw);
+      if (this.mode === 'vehicle' && this.vehicleManager.getActiveVehicle() !== vehicle) {
+        this.vehicleManager.exitActiveVehicle();
+      }
+      this.enterVehicle(vehicle);
+      this.vehicleManager.updateLod(vehicle.getPosition(new THREE.Vector3()));
+      this.setPausedForMenu(false);
+      this.showToast('SIXT KEYS ACTIVE', `Driving your booked ${vehicle.config.displayName}`, 4);
+    }
   }
 
   /** Opening cutscene: the engine stays paused while a scripted camera films the seated player */
@@ -638,7 +768,85 @@ export class GameEngine {
   }
 
   public resetActiveVehicle(): void {
-    this.vehicleManager.getActiveVehicle()?.resetUpright();
+    const active = this.vehicleManager.getActiveVehicle();
+    if (!active) return;
+    if (active.damage.isWrecked()) {
+      this.repairVehicleInstance(active);
+    } else {
+      active.resetUpright();
+    }
+  }
+
+  public repairActiveOrNearestVehicle(): boolean {
+    const active = this.vehicleManager.getActiveVehicle();
+    if (this.mode === 'vehicle' && active) {
+      this.repairVehicleInstance(active);
+      return true;
+    }
+    const charPos = this.character.getPosition(this.tempPlayerPos);
+    const nearest = this.vehicleManager.findNearestInteractable(charPos, 6.0);
+    if (nearest) {
+      this.repairVehicleInstance(nearest.controller);
+      return true;
+    }
+    return false;
+  }
+
+  private repairVehicleInstance(vehicle: VehicleController): void {
+    vehicle.repair();
+    const pos = vehicle.getPosition(this.tempVehPos);
+    const street = this.gameMap.getLocationName(pos.x, pos.z);
+    this.drivingStyle.recordRepair(vehicle.config.id, street);
+    this.syncFleetTelemetryNow();
+    this.showToast('SIXT Assistance', `${vehicle.config.displayName} restored to 100% condition.`, 2.8);
+    this.publishHudSnapshot(true);
+  }
+
+  private resolveTargetVehicle(id?: string): VehicleController | null {
+    if (id) {
+      return this.vehicleManager.vehicles.find((v) => v.config.id === id) ?? null;
+    }
+    return this.vehicleManager.getActiveVehicle() ?? this.vehicleManager.vehicles[0] ?? null;
+  }
+
+  public simulateCrashOnActiveVehicle(amount = 34): void {
+    this.debugDamageVehicle(undefined, amount, [0, 0, -1]);
+  }
+
+  public simulateExplosionOnActiveVehicle(): void {
+    this.debugExplodeVehicle(undefined);
+  }
+
+  private debugDamageVehicle(id?: string, amount = 35, dir?: [number, number, number]): unknown {
+    const v = this.resolveTargetVehicle(id);
+    if (!v) return null;
+    v.getPosition(this.tempVehPos);
+    v.getQuaternion(this.tempVehQuat);
+    const localDir = dir ? new THREE.Vector3(dir[0], dir[1], dir[2]) : new THREE.Vector3(0, 0, -1);
+    const res = v.damage.applyDirectDamage(amount, this.tempVehPos, this.tempVehQuat, localDir);
+    if (res) {
+      this.onVehicleDamaged(v, res, Math.max(4, res.severity * 22));
+    }
+    return v.damage.getSnapshot();
+  }
+
+  private debugExplodeVehicle(id?: string): unknown {
+    const v = this.resolveTargetVehicle(id);
+    if (!v) return null;
+    v.getPosition(this.tempVehPos);
+    v.getQuaternion(this.tempVehQuat);
+    const res = v.damage.triggerExplosion(this.tempVehPos, this.tempVehQuat);
+    if (res) {
+      this.handleVehicleExplosion(v);
+    }
+    return v.damage.getSnapshot();
+  }
+
+  private debugRepairVehicle(id?: string): unknown {
+    const v = this.resolveTargetVehicle(id);
+    if (!v) return null;
+    this.repairVehicleInstance(v);
+    return v.damage.getSnapshot();
   }
 
   private debugTeleportOceanDrive(): void {
@@ -693,19 +901,70 @@ export class GameEngine {
     if (this.gameMap.followShadows) this.rendererManager.setShadowFocus(focus.x, focus.z);
     this.updateLandmarks(dt, focus.x, focus.z);
 
-    if (vehicle) {
-      const impact = vehicle.consumeImpact();
+    if (this.impactFlash > 0) {
+      this.impactFlash = Math.max(0, this.impactFlash - dt * 2.2);
+    }
+
+    // --- Simulate collisions, mesh deformation, smoke, fire & explosions for EVERY vehicle in the fleet
+    let totalEstimatedDamageEur = 0;
+    let needsImmediateTelemetrySync = false;
+
+    for (const v of this.vehicleManager.vehicles) {
+      const impact = v.consumeImpactVector(this.tempImpactDelta);
       if (impact > 1.2) {
-        this.lastImpact = impact;
-        this.audio.thud(impact);
-        this.cameraController.addShake(impact);
+        const isActive = v === vehicle;
+        if (isActive) {
+          this.lastImpact = impact;
+        }
+        v.getPosition(this.tempVehPos);
+        v.getQuaternion(this.tempVehQuat);
+        const dmgResult = v.damage.applyImpact(this.tempImpactDelta, this.tempVehPos, this.tempVehQuat);
+        if (dmgResult) {
+          this.onVehicleDamaged(v, dmgResult, impact);
+          needsImmediateTelemetrySync = true;
+        } else if (isActive) {
+          this.audio.thud(impact);
+          this.cameraController.addShake(impact * 0.6);
+        }
       }
+
+      // Per-frame fire burn-down & charring update (triggers explosion when engine burns out)
+      const explodedFromFire = v.damage.update(dt);
+      if (explodedFromFire) {
+        this.handleVehicleExplosion(v);
+        needsImmediateTelemetrySync = true;
+      }
+
+      totalEstimatedDamageEur += v.damage.getEstimatedRepairCostEur();
+    }
+
+    if (vehicle) {
       this.updateRoadsideRescue(dt, vehicle);
     }
 
+    // Update continuous driving style tracking & sync background condition % to API endpoints
+    const currentStreet = this.gameMap.getLocationName(focus.x, focus.z);
+    this.drivingStyle.update(dt, vehicle, {
+      isOnRoad: this.gameMap.isOnRoadSurface(focus.x, focus.z),
+      street: currentStreet,
+    });
+    this.drivingStyle.syncFleetEstimatedDamage(totalEstimatedDamageEur);
+
+    this.telemetrySyncTimer += dt;
+    if (needsImmediateTelemetrySync || this.telemetrySyncTimer >= 2.5) {
+      this.telemetrySyncTimer = 0;
+      this.syncFleetTelemetryNow(needsImmediateTelemetrySync);
+    }
+
+    const { nearestFireIntensity } = this.damageEffects.update(
+      dt,
+      this.vehicleManager.vehicles,
+      this.rendererManager.camera.position
+    );
+
     this.tireEffects.update(dt, vehicle);
     this.audio.update({
-      active: vehicle !== null,
+      active: vehicle !== null && !vehicle.damage.isWrecked(),
       inside: this.cameraController.getPerspective() !== 'chase',
       electric: vehicle?.isElectric ?? false,
       cylinders: vehicle?.cylinders ?? 8,
@@ -713,7 +972,127 @@ export class GameEngine {
       throttle: vehicle?.getThrottle() ?? 0,
       speed: vehicle?.getSpeedMs() ?? 0,
       slip: vehicle?.getTireSlip() ?? 0,
+      fireIntensity: nearestFireIntensity,
     });
+  }
+
+  private onVehicleDamaged(
+    v: VehicleController,
+    res: NonNullable<ReturnType<VehicleController['damage']['applyImpact']>>,
+    impact: number
+  ): void {
+    const isActive = v === this.vehicleManager.getActiveVehicle();
+    const camDist = res.worldHitPoint.distanceTo(this.rendererManager.camera.position);
+
+    // Sparks, debris chunks & impact puff at exact 3D crash site
+    this.damageEffects.spawnImpactBurst(res.worldHitPoint, res.severity, res.glassShattered);
+
+    // Layered metallic crunch & glass shatter audio + camera shake
+    if (isActive || camDist < 38) {
+      const distScale = isActive ? 1 : Math.max(0.2, 1 - camDist / 38);
+      this.audio.crash(impact * distScale, res.glassShattered);
+      if (isActive || camDist < 12) {
+        this.cameraController.addShake(impact * (isActive ? 1.15 : 0.45));
+        this.impactFlash = Math.min(1, Math.max(this.impactFlash, res.severity * (isActive ? 0.78 : 0.35)));
+      }
+    }
+
+    // Track driving style collision telemetry when player is driving (or rams another fleet car)
+    if (isActive || (this.mode === 'vehicle' && camDist < 14)) {
+      const pos = v.getPosition(this.tempVehPos);
+      this.drivingStyle.recordCrash({
+        vehicleId: v.config.id,
+        impactForce: impact,
+        appliedDamage: res.appliedDamage,
+        severity: res.severity,
+        speedKmh: v.getTelemetry().speedKmh,
+        zone: res.zone,
+        street: this.gameMap.getLocationName(pos.x, pos.z),
+      });
+    }
+
+    if (res.triggeredExplosion) {
+      this.handleVehicleExplosion(v);
+    } else if (res.triggeredFire && (isActive || camDist < 24)) {
+      this.showToast(
+        'ENGINE FIRE!',
+        isActive ? 'Engine burning — bail out [E] or press [F] for SIXT Service!' : `${v.config.displayName} is on fire!`,
+        3.5
+      );
+    }
+    this.publishHudSnapshot(true);
+  }
+
+  /** Dramatic GTA 6 car explosion: fireball, blast physics, chain-reaction shockwave, audio & telemetry */
+  private handleVehicleExplosion(vehicle: VehicleController): void {
+    const blastPos = vehicle.getPosition(new THREE.Vector3());
+    const camDist = blastPos.distanceTo(this.rendererManager.camera.position);
+    const isActive = vehicle === this.vehicleManager.getActiveVehicle();
+
+    this.damageEffects.spawnExplosion(blastPos);
+    vehicle.applyExplosionLaunch();
+    this.audio.explosion(camDist);
+
+    // Heavy cinematic shockwave camera shake & flash
+    const shakeStrength = Math.max(0, 26 / (1 + camDist * 0.085));
+    if (shakeStrength > 1.2) {
+      this.cameraController.addShake(shakeStrength);
+    }
+    this.impactFlash = Math.min(1, Math.max(this.impactFlash, 0.95 / (1 + camDist * 0.08)));
+
+    const street = this.gameMap.getLocationName(blastPos.x, blastPos.z);
+    this.drivingStyle.recordExplosion({
+      vehicleId: vehicle.config.id,
+      speedKmh: vehicle.getTelemetry().speedKmh,
+      street,
+    });
+
+    // Chain-reaction shockwave damages & pushes nearby fleet vehicles within 11.5m!
+    const BLAST_RADIUS = 11.5;
+    for (const other of this.vehicleManager.vehicles) {
+      if (other === vehicle) continue;
+      const otherPos = other.getPosition(new THREE.Vector3());
+      const dist = otherPos.distanceTo(blastPos);
+      if (dist >= BLAST_RADIUS) continue;
+      const falloff = Math.pow(1 - dist / BLAST_RADIUS, 1.35);
+      other.applyBlastImpulse(blastPos, falloff);
+      if (!other.damage.isWrecked() && falloff > 0.14) {
+        const otherQuat = other.getQuaternion(new THREE.Quaternion());
+        const pushWorld = otherPos.clone().sub(blastPos).normalize();
+        const pushLocal = pushWorld.applyQuaternion(otherQuat.clone().invert());
+        const blastDamage = 24 + falloff * 72;
+        const chainRes = other.damage.applyDirectDamage(blastDamage, otherPos, otherQuat, pushLocal);
+        if (chainRes) {
+          this.damageEffects.spawnImpactBurst(chainRes.worldHitPoint, chainRes.severity, chainRes.glassShattered);
+          if (chainRes.triggeredExplosion) {
+            // Slight stagger for epic GTA chain explosions!
+            window.setTimeout(() => {
+              if (!this.disposed) this.handleVehicleExplosion(other);
+            }, 260 + Math.random() * 240);
+          }
+        }
+      }
+    }
+
+    this.syncFleetTelemetryNow(true);
+    this.showToast(
+      'VEHICLE WRECKED',
+      isActive
+        ? `${vehicle.config.displayName} exploded! Press [F] or [X] for SIXT replacement, or [E] to exit.`
+        : `${vehicle.config.displayName} exploded!`,
+      4.5
+    );
+    this.publishHudSnapshot(true);
+  }
+
+  private syncFleetTelemetryNow(force = false): void {
+    const events = this.drivingStyle.drainPendingEvents();
+    void this.telemetryService.syncTelemetry(
+      this.drivingStyle.getSnapshot(),
+      events,
+      this.vehicleManager.getFleetConditionSnapshots(),
+      force
+    );
   }
 
   private updateRoadsideRescue(dt: number, vehicle: VehicleController): void {
@@ -736,6 +1115,8 @@ export class GameEngine {
     if (this.gameMap.isInWater(pos.x, pos.y, pos.z) || pos.y < -3) {
       this.rescueTimer = 0.9;
       this.fade = true;
+      this.drivingStyle.recordWaterRescue(vehicle.config.id, this.gameMap.getLocationName(pos.x, pos.z));
+      this.syncFleetTelemetryNow(true);
       this.showToast(
         'Splash!',
         this.mapId === 'munich' ? 'The Isar is not a parking spot — towing you back.' : 'The ocean is not a parking spot — towing you back.',
@@ -751,6 +1132,8 @@ export class GameEngine {
       if (this.flipTimer > 2) {
         this.flipTimer = 0;
         vehicle.resetUpright();
+        this.drivingStyle.recordFlip(vehicle.config.id, this.gameMap.getLocationName(pos.x, pos.z));
+        this.syncFleetTelemetryNow(true);
         this.showToast('SIXT Assistance', 'Back on four wheels. Drive safe!', 2.5);
       }
     } else {
@@ -845,6 +1228,9 @@ export class GameEngine {
       mapSubtitle: MAP_LABELS[this.mapId].subtitle,
       mapAttribution: this.gameMap.attribution ?? null,
       activeVehicle: activeVehicle ? activeVehicle.config : null,
+      activeVehicleCondition: activeVehicle ? activeVehicle.damage.getSnapshot() : null,
+      drivingStyle: this.drivingStyle.getSnapshot(),
+      impactFlash: this.impactFlash,
       nearbyVehicle,
       vehicles: this.vehicleManager.getMinimapMarkers(),
       fleetLoadedCount: this.vehicleManager.getLoadedFleetCount(),
@@ -876,6 +1262,10 @@ export class GameEngine {
     this.disposed = true;
     this.introCutscene?.dispose();
     this.introCutscene = null;
+    this.bookingShowroom?.dispose();
+    this.bookingShowroom = null;
+    this.driveOffCutscene?.dispose(false);
+    this.driveOffCutscene = null;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -885,6 +1275,7 @@ export class GameEngine {
     this.audio.dispose();
     this.tireEffects?.dispose();
     this.upsell?.dispose();
+    this.damageEffects?.dispose();
     this.character?.dispose();
     this.vehicleManager?.dispose();
     this.gameMap?.dispose();

@@ -63,17 +63,17 @@ export const UpsellTray: React.FC<{ state: UpsellHudState; vehicle: VehicleConfi
           ? `MCP: ${loadout.error ?? 'error'}`
           : 'Kept locally (no SIXT offer for this car)';
 
+  if (!items.length && !state.onRun) return null;
+
   return (
     <div className="ux-tray">
       <div className="ux-tray-head">
         <span className="ux-tray-label">UPGRADES</span>
-        {state.onRun ? (
+        {state.onRun && (
           <span className="ux-tray-progress">
             {state.total - state.remaining}/{state.total}
           </span>
-        ) : state.remaining > 0 ? (
-          <span className="ux-tray-progress route">● ROUTE</span>
-        ) : null}
+        )}
         <span className={`fx-dot ${syncTone}`} title={syncTitle} />
         {loadout.totalPrice && <span className="ux-tray-total">{loadout.totalPrice.replace(' EUR', ' €')}</span>}
       </div>
@@ -98,9 +98,6 @@ export const UpsellTray: React.FC<{ state: UpsellHudState; vehicle: VehicleConfi
             </button>
           ))}
           {voucher > 0 && <span className="ux-voucher">−{voucher} €</span>}
-          <span className="ux-drop-hint">
-            <kbd>Q</kbd>
-          </span>
         </div>
       ) : (
         <div className="ux-tray-empty">Drive through the glowing tokens</div>

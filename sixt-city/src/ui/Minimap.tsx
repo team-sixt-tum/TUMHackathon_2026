@@ -121,7 +121,11 @@ export const Minimap: React.FC<MinimapProps> = ({
       ctx.arc(0, 0, 4.3, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#ff5f00';
+      ctx.fillStyle = v.isWrecked
+        ? '#ef4444'
+        : v.conditionPercent < 45
+          ? '#f59e0b'
+          : '#ff5f00';
       ctx.beginPath();
       ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
       ctx.fill();

@@ -30,6 +30,8 @@ export interface VehicleAudioState {
   speed: number;
   /** 0..1 tyre slip intensity */
   slip: number;
+  /** 0..1 ambient crackling fire intensity from nearby/active burning car */
+  fireIntensity?: number;
 }
 
 const MASTER_VOLUME = 0.5;
@@ -49,6 +51,8 @@ export class GameAudio {
   private tyreFilter!: BiquadFilterNode;
   private windGain!: GainNode;
   private windFilter!: BiquadFilterNode;
+  private fireGain!: GainNode;
+  private fireFilter!: BiquadFilterNode;
   private noiseBuffer!: AudioBuffer;
   private muted = false;
   private suspended = false;
@@ -171,6 +175,17 @@ export class GameAudio {
     noise().connect(this.windFilter);
     this.windFilter.connect(this.windGain);
     this.windGain.connect(this.master);
+
+    // ambient vehicle fire crackle/roar
+    this.fireGain = ctx.createGain();
+    this.fireGain.gain.value = 0;
+    this.fireFilter = ctx.createBiquadFilter();
+    this.fireFilter.type = 'bandpass';
+    this.fireFilter.frequency.value = 320;
+    this.fireFilter.Q.value = 0.85;
+    noise().connect(this.fireFilter);
+    this.fireFilter.connect(this.fireGain);
+    this.fireGain.connect(this.master);
 
     this.setupRadio(ctx);
   }
@@ -351,6 +366,10 @@ export class GameAudio {
     this.windGain.gain.setTargetAtTime(on * Math.min(0.3, Math.pow(s.speed / 60, 1.6) * 0.3), t, 0.1);
     this.windFilter.frequency.setTargetAtTime(350 + s.speed * 22, t, 0.1);
 
+    const fire = s.fireIntensity ?? 0;
+    this.fireGain.gain.setTargetAtTime(fire * 0.24, t, 0.12);
+    this.fireFilter.frequency.setTargetAtTime(240 + fire * 280 + Math.random() * 110, t, 0.08);
+
     // radio: full in the cockpit, slightly dulled in chase view, quiet and muffled on foot
     const radioVol = s.active ? RADIO_VOLUME_IN_CAR : RADIO_VOLUME_ON_FOOT;
     const cutoff = !s.active ? RADIO_CUTOFF_ON_FOOT : s.inside ? 20000 : RADIO_CUTOFF_CHASE;
@@ -408,6 +427,185 @@ export class GameAudio {
       osc.start(t);
       osc.stop(t + 0.5);
     });
+  }
+
+  /** Layered metallic crash crunch + chassis clang + optional glass shatter */
+  public crash(strength: number, glassShattered = false): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const t = ctx.currentTime;
+    const norm = Math.min(1, Math.max(0.15, strength / 18));
+
+    // 1. Sub-bass impact punch
+    const punchOsc = ctx.createOscillator();
+    punchOsc.type = 'sine';
+    punchOsc.frequency.setValueAtTime(115 + norm * 35, t);
+    punchOsc.frequency.exponentialRampToValueAtTime(32, t + 0.22);
+    const punchGain = ctx.createGain();
+    punchGain.gain.setValueAtTime(0.35 + norm * 0.45, t);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    punchOsc.connect(punchGain);
+    punchGain.connect(this.master);
+    punchOsc.start(t);
+    punchOsc.stop(t + 0.28);
+
+    // 2. Crumpling sheet-metal bandpass crunch
+    const crunch = ctx.createBufferSource();
+    crunch.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520 + norm * 750, t);
+    bp.frequency.exponentialRampToValueAtTime(190, t + 0.34);
+    bp.Q.value = 1.4;
+    const crunchGain = ctx.createGain();
+    crunchGain.gain.setValueAtTime(0.22 + norm * 0.55, t);
+    crunchGain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+    crunch.connect(bp);
+    bp.connect(crunchGain);
+    crunchGain.connect(this.master);
+    crunch.start(t, Math.random());
+    crunch.stop(t + 0.4);
+
+    // 3. Metallic resonant scrape clang
+    if (norm > 0.25) {
+      const clang = ctx.createOscillator();
+      clang.type = 'sawtooth';
+      clang.frequency.setValueAtTime(280 + Math.random() * 140, t);
+      clang.frequency.exponentialRampToValueAtTime(95, t + 0.2);
+      const clangBp = ctx.createBiquadFilter();
+      clangBp.type = 'bandpass';
+      clangBp.frequency.value = 1100;
+      clangBp.Q.value = 4.2;
+      const clangGain = ctx.createGain();
+      clangGain.gain.setValueAtTime(norm * 0.22, t);
+      clangGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      clang.connect(clangBp);
+      clangBp.connect(clangGain);
+      clangGain.connect(this.master);
+      clang.start(t);
+      clang.stop(t + 0.26);
+    }
+
+    // 4. High-frequency glass shatter burst
+    if (glassShattered || norm > 0.55) {
+      const glass = ctx.createBufferSource();
+      glass.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 3400;
+      const glassGain = ctx.createGain();
+      glassGain.gain.setValueAtTime(0.001, t);
+      glassGain.gain.linearRampToValueAtTime(0.18 + norm * 0.16, t + 0.025);
+      glassGain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      glass.connect(hp);
+      hp.connect(glassGain);
+      glassGain.connect(this.master);
+      glass.start(t + 0.02, Math.random());
+      glass.stop(t + 0.46);
+    }
+  }
+
+  /** Cinematic GTA 6 car explosion boom, blast shockwave, and fiery rumble tail */
+  public explosion(distanceMeters = 0): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const atten = Math.max(0.08, Math.min(1, 1 / (1 + distanceMeters * 0.035)));
+    const t = ctx.currentTime;
+
+    // 1. Massive sub-bass concussion boom
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(98, t);
+    sub.frequency.exponentialRampToValueAtTime(21, t + 0.95);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(1.15 * atten, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+    sub.connect(subGain);
+    subGain.connect(this.master);
+    sub.start(t);
+    sub.stop(t + 1.2);
+
+    // 2. Broadband blast shockwave roar
+    const roar = ctx.createBufferSource();
+    roar.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2400, t);
+    lp.frequency.exponentialRampToValueAtTime(140, t + 1.65);
+    const roarGain = ctx.createGain();
+    roarGain.gain.setValueAtTime(1.0 * atten, t);
+    roarGain.gain.exponentialRampToValueAtTime(0.001, t + 1.85);
+    roar.connect(lp);
+    lp.connect(roarGain);
+    roarGain.connect(this.master);
+    roar.start(t, Math.random());
+    roar.stop(t + 1.9);
+
+    // 3. Mid-high fiery crackle & debris hiss
+    const crackle = ctx.createBufferSource();
+    crackle.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450, t);
+    bp.frequency.exponentialRampToValueAtTime(420, t + 0.9);
+    bp.Q.value = 0.9;
+    const crackleGain = ctx.createGain();
+    crackleGain.gain.setValueAtTime(0.55 * atten, t);
+    crackleGain.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
+    crackle.connect(bp);
+    bp.connect(crackleGain);
+    crackleGain.connect(this.master);
+    crackle.start(t + 0.015, Math.random());
+    crackle.stop(t + 1.05);
+  }
+
+  /** Warm GTA-inspired celebratory synth/brass chord when a reservation is locked in */
+  public playMissionPassedStinger(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const now = ctx.currentTime + 0.04;
+    // Warm rising major-9th cinematic triad (D3, A3, F#4, C#5, E5)
+    const notes: Array<{ freq: number; delay: number; dur: number; vol: number }> = [
+      { freq: 146.83, delay: 0.0, dur: 2.1, vol: 0.14 },
+      { freq: 220.0, delay: 0.05, dur: 2.0, vol: 0.11 },
+      { freq: 369.99, delay: 0.12, dur: 1.9, vol: 0.09 },
+      { freq: 554.37, delay: 0.2, dur: 1.85, vol: 0.075 },
+      { freq: 659.25, delay: 0.28, dur: 1.95, vol: 0.065 },
+    ];
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1400, now);
+    lp.frequency.exponentialRampToValueAtTime(3400, now + 0.45);
+    lp.frequency.exponentialRampToValueAtTime(900, now + 2.2);
+    lp.connect(this.master);
+
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc2.type = 'sawtooth';
+      osc.frequency.setValueAtTime(n.freq, now + n.delay);
+      osc2.frequency.setValueAtTime(n.freq * 1.004, now + n.delay);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + n.delay);
+      g.gain.linearRampToValueAtTime(n.vol, now + n.delay + 0.07);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + n.delay + n.dur);
+
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.22;
+
+      osc.connect(g);
+      osc2.connect(g2);
+      g2.connect(g);
+      g.connect(lp);
+
+      osc.start(now + n.delay);
+      osc2.start(now + n.delay);
+      osc.stop(now + n.delay + n.dur + 0.05);
+      osc2.stop(now + n.delay + n.dur + 0.05);
+    }
   }
 
   public dispose(): void {

@@ -43,6 +43,21 @@ export class CharacterController {
   private currentAnimState: 'idle' | 'walk' | 'run' | 'jump' = 'idle';
   private disposed = false;
 
+  // Foot grounding: the skinned model node, sole sample points (in the local space of the
+  // foot / toe bone that drives them) and the smoothed ground height the feet stand on.
+  private modelNode: THREE.Object3D | null = null;
+  private soleSamples: { bone: THREE.Bone; local: THREE.Vector3 }[] = [];
+  private visualFeetY = 0;
+  private plantWeight = 0;
+  private airTime = 0;
+  private jumping = false;
+  private readonly groundRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  private readonly groundProbeGroups = makeCollisionGroups(
+    COLLISION_GROUP_PLAYER,
+    COLLISION_GROUP_WORLD | COLLISION_GROUP_VEHICLE
+  );
+  private readonly tmpSole = new THREE.Vector3();
+
   private active = true;
   private verticalVelocity = 0;
   private grounded = false;
@@ -62,6 +77,10 @@ export class CharacterController {
 
   // Capsule half-height = 0.52, radius = 0.32 -> total height = 1.68m, feet at center.y - 0.84
   private readonly feetOffset = 0.84;
+  /** Gap Rapier's character controller keeps between the capsule and whatever it stands on */
+  private static readonly CONTROLLER_SKIN = 0.05;
+  /** Soles rest this far above the walkable surface (the flat road layers are drawn up to 1.2 cm above it) */
+  private static readonly SOLE_CLEARANCE = 0.015;
 
   constructor(scene: THREE.Scene, physics: PhysicsWorld) {
     this.physics = physics;
@@ -93,7 +112,7 @@ export class CharacterController {
       );
     this.collider = physics.world.createCollider(colDesc, this.body);
 
-    this.controller = physics.world.createCharacterController(0.05);
+    this.controller = physics.world.createCharacterController(CharacterController.CONTROLLER_SKIN);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
     this.controller.setSlideEnabled(true);
     this.controller.setMaxSlopeClimbAngle((52 * Math.PI) / 180);
@@ -360,6 +379,10 @@ export class CharacterController {
       wrapper.name = 'GavinReedCharacter';
       wrapper.add(model);
 
+      // Still in the rest pose here (no action has played yet): remember where the soles are
+      this.soleSamples = this.collectSoleSamples(model);
+      this.modelNode = model;
+
       this.modelGroup = wrapper;
       this.mixer = mixer;
       this.animActions = actions;
@@ -375,6 +398,101 @@ export class CharacterController {
     } catch (err) {
       console.warn('[CharacterController] Failed to load Gavin Reed GLB, keeping procedural fallback:', err);
     }
+  }
+
+  /**
+   * Picks points on the underside of the shoes (rest pose) and stores each one in the local space
+   * of the bone that moves it. Transforming them by the animated bones later gives the exact height
+   * of the lowest sole point in any pose, without skinning the whole mesh on the CPU.
+   */
+  private collectSoleSamples(model: THREE.Object3D): { bone: THREE.Bone; local: THREE.Vector3 }[] {
+    model.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    const skinIndex = new THREE.Vector4();
+    const skinWeight = new THREE.Vector4();
+    const candidates: { bone: THREE.Bone; world: THREE.Vector3 }[] = [];
+    let minY = Infinity;
+
+    model.traverse((obj) => {
+      if (!(obj instanceof THREE.SkinnedMesh)) return;
+      const pos = obj.geometry.getAttribute('position');
+      const idx = obj.geometry.getAttribute('skinIndex');
+      const wgt = obj.geometry.getAttribute('skinWeight');
+      if (!pos || !idx || !wgt) return;
+      obj.skeleton.update();
+      for (let i = 0; i < pos.count; i++) {
+        obj.getVertexPosition(i, v).applyMatrix4(obj.matrixWorld);
+        if (v.y > 0.09) continue; // only the bottom of the shoes matters
+        skinIndex.fromBufferAttribute(idx, i);
+        skinWeight.fromBufferAttribute(wgt, i);
+        let best = 0;
+        for (let k = 1; k < 4; k++) {
+          if (skinWeight.getComponent(k) > skinWeight.getComponent(best)) best = k;
+        }
+        const bone = obj.skeleton.bones[skinIndex.getComponent(best)];
+        if (!bone) continue;
+        minY = Math.min(minY, v.y);
+        candidates.push({ bone, world: v.clone() });
+      }
+    });
+    if (!candidates.length) return [];
+
+    // Two height bands above the lowest point: the flat sole (0 - 1.5 cm) and the rounded edge above
+    // it (1.5 - 4.5 cm: back of the heel, toe tip), which touches down first when the foot is tilted.
+    // Per bone and band keep the outline (extremes in 8 horizontal directions).
+    const groups = new Map<string, { bone: THREE.Bone; points: THREE.Vector3[] }>();
+    for (const c of candidates) {
+      const h = c.world.y - minY;
+      if (h > 0.045) continue;
+      const key = `${c.bone.uuid}:${h <= 0.015 ? 0 : 1}`;
+      let group = groups.get(key);
+      if (!group) groups.set(key, (group = { bone: c.bone, points: [] }));
+      group.points.push(c.world);
+    }
+    const samples: { bone: THREE.Bone; local: THREE.Vector3 }[] = [];
+    for (const { bone, points } of groups.values()) {
+      const picked = new Set<THREE.Vector3>();
+      for (let d = 0; d < 8; d++) {
+        const ax = Math.cos((d * Math.PI) / 4);
+        const az = Math.sin((d * Math.PI) / 4);
+        let bestPoint = points[0];
+        let bestDot = -Infinity;
+        for (const pt of points) {
+          const dot = pt.x * ax + pt.z * az;
+          if (dot > bestDot) {
+            bestDot = dot;
+            bestPoint = pt;
+          }
+        }
+        picked.add(bestPoint);
+      }
+      for (const pt of picked) samples.push({ bone, local: bone.worldToLocal(pt.clone()) });
+    }
+    return samples;
+  }
+
+  /** Height of the surface under the feet (highest hit of a small ray fan), or null if none is close */
+  private probeGroundY(x: number, y: number, z: number): number | null {
+    const reach = this.feetOffset + 0.3;
+    const spread = 0.16;
+    let best: number | null = null;
+    for (let i = 0; i < 5; i++) {
+      this.groundRay.origin.x = x + (i === 1 ? spread : i === 2 ? -spread : 0);
+      this.groundRay.origin.y = y;
+      this.groundRay.origin.z = z + (i === 3 ? spread : i === 4 ? -spread : 0);
+      const hit = this.physics.world.castRay(
+        this.groundRay,
+        reach,
+        true,
+        undefined,
+        this.groundProbeGroups,
+        this.collider
+      );
+      if (!hit) continue;
+      const hitY = y - hit.timeOfImpact;
+      if (best === null || hitY > best) best = hitY;
+    }
+    return best;
   }
 
   public setActive(active: boolean, teleportPos?: THREE.Vector3): void {
@@ -458,6 +576,7 @@ export class CharacterController {
     if (this.grounded && input.consumePress('Space')) {
       this.verticalVelocity = 6.4;
       this.grounded = false;
+      this.jumping = true;
     }
     this.verticalVelocity = Math.max(-24, this.verticalVelocity - 18.5 * dt);
 
@@ -510,6 +629,14 @@ export class CharacterController {
     if (this.grounded && this.verticalVelocity < 0) {
       this.verticalVelocity = -0.6;
     }
+    // The controller reports single ungrounded steps while hovering over flat ground; only a real
+    // jump or a fall that lasts counts as airborne for the visuals.
+    if (this.grounded) {
+      this.airTime = 0;
+      if (this.verticalVelocity <= 0) this.jumping = false;
+    } else {
+      this.airTime += dt;
+    }
 
     this.horizontalSpeed = Math.hypot(moved.x, moved.z) / Math.max(dt, 0.001);
   }
@@ -524,11 +651,27 @@ export class CharacterController {
     if (!this.active) return;
 
     this.interpPos.lerpVectors(this.prevPos, this.currPos, alpha);
-    this.root.position.set(this.interpPos.x, this.interpPos.y - this.feetOffset, this.interpPos.z);
+
+    // The capsule hovers a few (varying) centimetres above the ground, so the visual feet are put
+    // on the surface found by a ray probe instead of at the capsule bottom.
+    const airborne = this.jumping || this.airTime > 0.12;
+    const capsuleFeetY = this.interpPos.y - this.feetOffset;
+    const groundY = airborne ? null : this.probeGroundY(this.interpPos.x, this.interpPos.y, this.interpPos.z);
+    const maxDrop = CharacterController.CONTROLLER_SKIN + 0.07;
+    if (groundY !== null && groundY <= capsuleFeetY + 0.02 && groundY >= capsuleFeetY - maxDrop) {
+      this.visualFeetY += (groundY - this.visualFeetY) * (1 - Math.exp(-28 * dt));
+    } else {
+      // in the air (or no surface in reach): ease back onto the capsule
+      this.visualFeetY = capsuleFeetY - (capsuleFeetY - this.visualFeetY) * Math.exp(-12 * dt);
+    }
+    this.visualFeetY = THREE.MathUtils.clamp(this.visualFeetY, capsuleFeetY - maxDrop, capsuleFeetY + 0.02);
+    this.plantWeight = THREE.MathUtils.clamp(this.plantWeight + (airborne ? -dt : dt) / 0.12, 0, 1);
+
+    this.root.position.set(this.interpPos.x, this.visualFeetY, this.interpPos.z);
     this.root.rotation.y = this.facingYaw;
 
     if (this.mixer && this.modelGroup) {
-      const nextState: 'idle' | 'walk' | 'run' | 'jump' = !this.grounded
+      const nextState: 'idle' | 'walk' | 'run' | 'jump' = airborne
         ? 'jump'
         : this.horizontalSpeed > 0.35
           ? this.isSprinting
@@ -563,6 +706,7 @@ export class CharacterController {
       }
 
       this.mixer.update(dt);
+      this.plantSoles();
       return;
     }
 
@@ -597,8 +741,29 @@ export class CharacterController {
     }
   }
 
+  /**
+   * The clips are retargeted without hip translation, so the pelvis keeps a fixed height and the
+   * feet would hover in a wide stride or dip below the surface on a straight leg. Shift the model
+   * vertically so the lowest sole point of the current pose rests exactly on the ground.
+   */
+  private plantSoles(): void {
+    const model = this.modelNode;
+    if (!model || !this.soleSamples.length) return;
+    this.root.updateMatrixWorld(true);
+    let lowest = Infinity;
+    for (const s of this.soleSamples) {
+      const y = this.tmpSole.copy(s.local).applyMatrix4(s.bone.matrixWorld).y;
+      if (y < lowest) lowest = y;
+    }
+    // sole height above the visual ground if the model sat unshifted on the root
+    const unshifted = lowest - this.visualFeetY - model.position.y;
+    const shift = THREE.MathUtils.clamp(CharacterController.SOLE_CLEARANCE - unshifted, -0.14, 0.14);
+    model.position.y = shift * this.plantWeight;
+  }
+
   private syncVisualImmediate(): void {
-    this.root.position.set(this.currPos.x, this.currPos.y - this.feetOffset, this.currPos.z);
+    this.visualFeetY = this.currPos.y - this.feetOffset;
+    this.root.position.set(this.currPos.x, this.visualFeetY, this.currPos.z);
     this.root.rotation.y = this.facingYaw;
   }
 

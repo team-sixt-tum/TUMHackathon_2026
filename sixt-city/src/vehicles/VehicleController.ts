@@ -11,6 +11,7 @@ import {
 } from '../engine/PhysicsWorld';
 import { VehicleConfig } from '../types/game';
 import { BuiltVehicleVisuals } from './ProceduralVehicleBuilder';
+import { VehicleDamage } from './VehicleDamage';
 
 export interface VehicleTelemetry {
   speedKmh: number;
@@ -36,6 +37,7 @@ const REDLINE_RPM = 6800;
 export class VehicleController {
   public readonly config: VehicleConfig;
   public readonly visuals: BuiltVehicleVisuals;
+  public readonly damage: VehicleDamage;
   public readonly chassisBody: RAPIER.RigidBody;
   public readonly chassisCollider: RAPIER.Collider;
   public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
@@ -63,7 +65,10 @@ export class VehicleController {
   private wheelSpin = 0;
   private tireSlip = 0;
   private impact = 0;
+  private readonly impactDeltaWorld = new THREE.Vector3();
   private suppressImpact = false;
+  private spawnImmunitySteps = 70;
+  private sputterTimer = 0;
   private readonly preStepVel = new THREE.Vector3();
   private readonly smoothedAccel = { long: 0, lat: 0 };
 
@@ -90,6 +95,7 @@ export class VehicleController {
   constructor(config: VehicleConfig, visuals: BuiltVehicleVisuals, physics: PhysicsWorld) {
     this.config = config;
     this.visuals = visuals;
+    this.damage = new VehicleDamage(config, visuals);
     this.physics = physics;
 
     this.isElectric = /electric/i.test(config.specs.fuel);
@@ -168,7 +174,7 @@ export class VehicleController {
     this.impact = 0;
     if (driven) {
       this.chassisBody.wakeUp();
-      this.rpm = this.isElectric ? 0 : IDLE_RPM;
+      this.rpm = this.isElectric || this.damage.isWrecked() ? 0 : IDLE_RPM;
       this.gear = 0;
     } else {
       this.rpm = 0;
@@ -238,15 +244,17 @@ export class VehicleController {
     let handbrake = false;
 
     if (this.isDriven && input) {
-      const accelInput = input.isAnyDown(['KeyW', 'ArrowUp']) ? 1 : 0;
-      const brakeInput = input.isAnyDown(['KeyS', 'ArrowDown']) ? 1 : 0;
-      const steerLeft = input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0;
-      const steerRight = input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
-      handbrake = input.isDown('Space');
+      const wrecked = this.damage.isWrecked();
+      const accelInput = !wrecked && input.isAnyDown(['KeyW', 'ArrowUp']) ? 1 : 0;
+      const brakeInput = !wrecked && input.isAnyDown(['KeyS', 'ArrowDown']) ? 1 : 0;
+      const steerLeft = !wrecked && input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0;
+      const steerRight = !wrecked && input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
+      handbrake = wrecked || input.isDown('Space');
 
-      // X resets the car upright (R is the radio)
+      // X resets the car upright (and replaces it if wrecked)
       if (input.consumePress('KeyX')) {
-        this.resetUpright();
+        if (wrecked) this.repair();
+        else this.resetUpright();
       }
 
       // Speed-sensitive steering (nimble at low speed, rock-steady on Ocean Drive at high speed)
@@ -257,7 +265,8 @@ export class VehicleController {
         speedNorm * speedNorm
       );
       const rawSteer = steerLeft - steerRight; // +left, -right
-      const targetSteer = rawSteer * dynamicMaxSteer;
+      const pullBias = totalSpeedMs > 3 ? this.damage.getSteeringPullBias() : 0;
+      const targetSteer = rawSteer * dynamicMaxSteer + pullBias;
       const steerRate = rawSteer === 0 ? p.steerSpeed * 1.45 : p.steerSpeed;
       this.currentSteer = THREE.MathUtils.lerp(
         this.currentSteer,
@@ -272,7 +281,22 @@ export class VehicleController {
       this.isBrakingVisual = false;
       this.isReversingVisual = false;
 
-      if (accelInput > 0) {
+      // Engine health & critical misfire sputtering
+      const healthMult = this.damage.getEngineHealthMultiplier();
+      let sputterMult = 1;
+      if (!wrecked && this.damage.getConditionPercent() < 28) {
+        this.sputterTimer += dt * 11;
+        if (Math.sin(this.sputterTimer * 2.3) * Math.cos(this.sputterTimer * 0.9) > 0.45) {
+          sputterMult = 0.25;
+        }
+      }
+
+      if (wrecked) {
+        this.currentThrottle = 0;
+        engineForce = 0;
+        frontBrake = 90;
+        rearBrake = 110;
+      } else if (accelInput > 0) {
         if (this.forwardSpeedMs < -1.0) {
           // Braking out of reverse
           frontBrake = p.maxBrakeForce;
@@ -285,7 +309,7 @@ export class VehicleController {
             this.forwardSpeedMs < maxSpeedMs
               ? Math.max(0.12, 1 - Math.pow(Math.max(0, this.forwardSpeedMs) / maxSpeedMs, 2.2))
               : 0;
-          engineForce = this.currentThrottle * p.engineForce * topSpeedFactor;
+          engineForce = this.currentThrottle * p.engineForce * topSpeedFactor * healthMult * sputterMult;
         }
       } else if (brakeInput > 0) {
         this.currentThrottle = 0;
@@ -296,7 +320,7 @@ export class VehicleController {
           this.isBrakingVisual = true;
         } else if (this.forwardSpeedMs > -maxReverseMs) {
           // Smooth reverse
-          engineForce = -p.reverseForce;
+          engineForce = -p.reverseForce * healthMult;
           this.isReversingVisual = true;
         }
       } else {
@@ -454,16 +478,25 @@ export class VehicleController {
     this.currPos.set(t.x, t.y, t.z);
     this.currQuat.set(r.x, r.y, r.z, r.w);
 
-    // Collision detection from sudden horizontal velocity changes the tyres/brakes cannot produce
+    // Collision detection from sudden velocity changes the tyres/brakes cannot produce
     const v = this.chassisBody.linvel();
     const dvx = v.x - this.preStepVel.x;
+    const dvy = v.y - this.preStepVel.y;
     const dvz = v.z - this.preStepVel.z;
     const dt = this.physics.fixedTimestep;
-    if (this.suppressImpact) {
+    if (this.spawnImmunitySteps > 0) {
+      this.spawnImmunitySteps--;
+      this.suppressImpact = false;
+    } else if (this.suppressImpact) {
       this.suppressImpact = false;
     } else {
-      const dv = Math.hypot(dvx, dvz);
-      if (dv > 0.55) this.impact = Math.max(this.impact, dv);
+      // Weight vertical delta gently so hard roof/bottom slams register while normal suspension bumps do not
+      const effDvy = Math.abs(dvy) > 4.2 ? dvy * 0.6 : 0;
+      const dv = Math.hypot(dvx, effDvy, dvz);
+      if (dv > 0.55 && dv > this.impact) {
+        this.impact = dv;
+        this.impactDeltaWorld.set(dvx, effDvy, dvz);
+      }
     }
 
     // Smoothed acceleration in the car frame (for the cockpit head lean)
@@ -480,7 +513,69 @@ export class VehicleController {
   public consumeImpact(): number {
     const i = this.impact;
     this.impact = 0;
+    this.impactDeltaWorld.set(0, 0, 0);
     return i;
+  }
+
+  /** Strongest collision magnitude + 3D world velocity delta (`v_post - v_pre`) since last call */
+  public consumeImpactVector(out: THREE.Vector3): number {
+    const i = this.impact;
+    out.copy(this.impactDeltaWorld);
+    this.impact = 0;
+    this.impactDeltaWorld.set(0, 0, 0);
+    return i;
+  }
+
+  /** Launches the vehicle dramatically into the air when exploding (classic GTA blast physics!) */
+  public applyExplosionLaunch(): void {
+    this.chassisBody.wakeUp();
+    const mass = this.config.physics.mass;
+    this.chassisBody.applyImpulse(
+      {
+        x: (Math.random() - 0.5) * mass * 2.2,
+        y: mass * (5.6 + Math.random() * 2.2),
+        z: (Math.random() - 0.5) * mass * 2.2,
+      },
+      true
+    );
+    this.chassisBody.applyTorqueImpulse(
+      {
+        x: (Math.random() - 0.5) * mass * 1.9,
+        y: (Math.random() - 0.5) * mass * 1.4,
+        z: (Math.random() - 0.5) * mass * 2.1,
+      },
+      true
+    );
+    this.suppressImpact = true;
+    this.rpm = 0;
+  }
+
+  /** Apply an external shockwave impulse from a nearby exploding vehicle */
+  public applyBlastImpulse(blastOrigin: THREE.Vector3, strength: number): void {
+    this.chassisBody.wakeUp();
+    const pos = this.getPosition(this.tempVel);
+    const dir = pos.sub(blastOrigin);
+    if (dir.lengthSq() < 0.01) dir.set(0, 1, 0);
+    else dir.normalize();
+    const mass = this.config.physics.mass;
+    this.chassisBody.applyImpulse(
+      {
+        x: dir.x * mass * strength * 4.2,
+        y: mass * strength * 3.1,
+        z: dir.z * mass * strength * 4.2,
+      },
+      true
+    );
+    this.settleStepsRemaining = 60;
+  }
+
+  /** Full SIXT Roadside Assistance repair — restores mesh, materials, wheels, and upright pose */
+  public repair(): void {
+    this.damage.repair();
+    this.resetUpright();
+    if (this.isDriven) {
+      this.rpm = this.isElectric ? 0 : IDLE_RPM;
+    }
   }
 
   public getSmoothedAcceleration(): { long: number; lat: number } {
@@ -558,7 +653,7 @@ export class VehicleController {
         const spinAngle = this.vehicleController.wheelRotation(i) ?? 0;
 
         wheelPivot.position.set(wp[0], wp[1] - suspLen, wp[2]);
-        wheelPivot.rotation.set(0, steerAngle, 0);
+        wheelPivot.rotation.set(0, steerAngle, this.damage.getWheelBend(i));
 
         const spinChild = wheelPivot.getObjectByName(`WheelSpin_${i}`);
         if (spinChild) {
@@ -566,9 +661,10 @@ export class VehicleController {
         }
       }
 
-      // Dynamic brake & reverse light illumination
-      this.visuals.brakeLightMat.emissiveIntensity = this.isBrakingVisual ? 2.8 : this.isDriven ? 0.7 : 0.25;
-      this.visuals.reverseLightMat.emissiveIntensity = this.isReversingVisual ? 2.2 : 0.05;
+      // Dynamic brake & reverse light illumination (off when wrecked)
+      const wrecked = this.damage.isWrecked();
+      this.visuals.brakeLightMat.emissiveIntensity = wrecked ? 0 : this.isBrakingVisual ? 2.8 : this.isDriven ? 0.7 : 0.25;
+      this.visuals.reverseLightMat.emissiveIntensity = wrecked ? 0 : this.isReversingVisual ? 2.2 : 0.05;
     } else {
       // External GLB wheel animations when wheelMeshNames were bound
       for (let i = 0; i < 4; i++) {
@@ -579,6 +675,7 @@ export class VehicleController {
         node.rotation.order = 'YXZ';
         node.rotation.y = i < 2 ? steerAngle : 0;
         node.rotation.x = spinAngle;
+        node.rotation.z = this.damage.getWheelBend(i);
       }
     }
 
@@ -641,7 +738,9 @@ export class VehicleController {
 
   public getTelemetry(): VehicleTelemetry {
     let gearLabel: string;
-    if (!this.isDriven) {
+    if (this.damage.isWrecked()) {
+      gearLabel = 'X';
+    } else if (!this.isDriven) {
       gearLabel = 'P';
     } else if (this.isReversingVisual || this.forwardSpeedMs < -0.8) {
       gearLabel = 'R';

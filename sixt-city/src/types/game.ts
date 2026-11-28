@@ -1,3 +1,5 @@
+import { DamageStage, DrivingStyleSnapshot, VehicleConditionSnapshot } from './damage';
+
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type ControlMode = 'character' | 'vehicle';
@@ -114,6 +116,9 @@ export interface NearbyVehicleInfo {
   category: VehicleCategory;
   dailyPrice: number;
   distance: number;
+  conditionPercent: number;
+  damageStage: DamageStage;
+  estimatedRepairCostEur: number;
 }
 
 export interface MinimapVehicleMarker {
@@ -123,6 +128,8 @@ export interface MinimapVehicleMarker {
   yaw: number;
   isActive: boolean;
   color: string;
+  conditionPercent: number;
+  isWrecked: boolean;
 }
 
 /** Pickup / drop notification of the upgrade run */
@@ -192,6 +199,10 @@ export interface HudSnapshot {
   /** Map data attribution that must be shown (OpenStreetMap), if any */
   mapAttribution: string | null;
   activeVehicle: VehicleConfig | null;
+  activeVehicleCondition: VehicleConditionSnapshot | null;
+  drivingStyle: DrivingStyleSnapshot | null;
+  /** 0..1 brief red/orange vignette intensity on crash or explosion */
+  impactFlash: number;
   nearbyVehicle: NearbyVehicleInfo | null;
   vehicles: MinimapVehicleMarker[];
   fleetLoadedCount: number;

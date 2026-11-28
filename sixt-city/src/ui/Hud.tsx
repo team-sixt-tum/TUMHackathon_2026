@@ -10,6 +10,7 @@ import {
   KeyRound,
   Loader2,
   MapPin,
+  Package,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -21,6 +22,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
+import {
+  collectedItemsStore,
+  CollectedWorldItem,
+  getWorldItemDefinition,
+} from '../inventory/collectedItems';
 import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
@@ -36,6 +42,9 @@ interface HudProps {
   onToggleDebug: () => void;
   onToggleCamera: () => void;
   onResetVehicle: () => void;
+  onDebugCrash?: () => void;
+  onDebugExplode?: () => void;
+  onDebugRepair?: () => void;
 }
 
 function formatShortDateRange(pickupDate: string, returnDate: string): string {
@@ -56,11 +65,21 @@ export const Hud: React.FC<HudProps> = ({
   onToggleDebug,
   onToggleCamera,
   onResetVehicle,
+  onDebugCrash,
+  onDebugExplode,
+  onDebugRepair,
 }) => {
   const [controlsOpen, setControlsOpen] = useState(true);
   const [showCarInfo, setShowCarInfo] = useState(false);
+  const [trunkOpen, setTrunkOpen] = useState(false);
+  const [collectedItems, setCollectedItems] = useState<CollectedWorldItem[]>(() =>
+    collectedItemsStore.getItems()
+  );
   const [nearbyDraft, setNearbyDraft] = useState<McpBookingDraft | null>(null);
   const [nearbyDraftLoading, setNearbyDraftLoading] = useState(false);
+
+  useEffect(() => collectedItemsStore.subscribe(setCollectedItems), []);
+  const equippedTrunkCount = collectedItems.filter((i) => i.equipped).length;
 
   const nearbyVehicleId = hud.mode === 'character' ? hud.nearbyVehicle?.id ?? null : null;
   const nearbyMcpOffer = nearbyVehicleId ? mcpFleet.offersByVehicleId[nearbyVehicleId] ?? null : null;
@@ -144,9 +163,33 @@ export const Hud: React.FC<HudProps> = ({
     nearbyDraft?.packages.find((p) => p.stars === 2) ??
     nearbyDraft?.packages.find((p) => p.price > 0);
 
+  const activeCond = hud.activeVehicleCondition;
+  const activeCondPct = activeCond ? Math.round(activeCond.conditionPercent) : 100;
+  const activeCondTone =
+    activeCondPct <= 0
+      ? 'wrecked'
+      : activeCondPct <= 22
+        ? 'critical'
+        : activeCondPct <= 55
+          ? 'warn'
+          : 'ok';
+  const drivingStyle = hud.drivingStyle;
+  const styleTone =
+    !drivingStyle || drivingStyle.score >= 72
+      ? 'ok'
+      : drivingStyle.score >= 42
+        ? 'warn'
+        : 'critical';
+
   return (
     <div className="hud-root">
       <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
+      {hud.impactFlash > 0.02 && (
+        <div
+          className="impact-vignette"
+          style={{ opacity: Math.min(0.88, hud.impactFlash) }}
+        />
+      )}
 
       {hud.mapAttribution && <div className="map-attribution">{hud.mapAttribution}</div>}
 
@@ -233,6 +276,7 @@ export const Hud: React.FC<HudProps> = ({
                   ['SPACE', 'Handbremse / Drift'],
                   ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
                   ['E', 'Aussteigen'],
+                  ['F', 'SIXT Reparatur'],
                   ['X', 'Auto zurücksetzen'],
                   ['Q', 'Upgrade abwerfen'],
                   ['B', 'Buchen'],
@@ -275,6 +319,54 @@ export const Hud: React.FC<HudProps> = ({
             <div>
               MCP: <strong>{mcpFleet.totalOffers} offers</strong>
             </div>
+            {activeCond && (
+              <div>
+                COND: <strong>{activeCondPct}% ({activeCond.stage})</strong>
+              </div>
+            )}
+            {drivingStyle && (
+              <div>
+                STYLE: <strong>{drivingStyle.score}/100 · {drivingStyle.recommendedProtectionTier.toUpperCase()}</strong>
+              </div>
+            )}
+            <div className="debug-actions">
+              {onDebugCrash && (
+                <button
+                  type="button"
+                  className="debug-action-btn warn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDebugCrash();
+                  }}
+                >
+                  CRASH
+                </button>
+              )}
+              {onDebugExplode && (
+                <button
+                  type="button"
+                  className="debug-action-btn danger"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDebugExplode();
+                  }}
+                >
+                  EXPLODE
+                </button>
+              )}
+              {onDebugRepair && (
+                <button
+                  type="button"
+                  className="debug-action-btn ok"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDebugRepair();
+                  }}
+                >
+                  REPAIR
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -300,6 +392,21 @@ export const Hud: React.FC<HudProps> = ({
             <div className="fx-car-name">
               <span className={`fx-dot ${nearbyMcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : 'dim'}`} />
               {hud.nearbyVehicle.displayName}
+              {hud.nearbyVehicle.conditionPercent < 100 && (
+                <span
+                  className={`fx-cond-chip ${
+                    hud.nearbyVehicle.conditionPercent <= 0
+                      ? 'wrecked'
+                      : hud.nearbyVehicle.conditionPercent <= 35
+                        ? 'critical'
+                        : 'warn'
+                  }`}
+                >
+                  {hud.nearbyVehicle.conditionPercent <= 0
+                    ? 'WRECKED'
+                    : `${hud.nearbyVehicle.conditionPercent}%`}
+                </span>
+              )}
             </div>
           </div>
           <div className="fx-car-price">
@@ -315,6 +422,15 @@ export const Hud: React.FC<HudProps> = ({
               <div className="fx-info-row">
                 <span>Typ</span>
                 <b>{nearbyMcpOffer ? nearbyMcpOffer.bodyStyle : hud.nearbyVehicle.category}</b>
+              </div>
+              <div className="fx-info-row">
+                <span>Zustand</span>
+                <b>
+                  {hud.nearbyVehicle.conditionPercent}%
+                  {hud.nearbyVehicle.estimatedRepairCostEur > 0
+                    ? ` · Schaden ca. €${hud.nearbyVehicle.estimatedRepairCostEur.toLocaleString('de-DE')}`
+                    : ' · Neuwertig'}
+                </b>
               </div>
               {nearbyMcpOffer && (
                 <>
@@ -411,20 +527,32 @@ export const Hud: React.FC<HudProps> = ({
       {/* BOTTOM RIGHT: DRIVING TELEMETRY, SPEEDOMETER & BOOKING CTA */}
       {hud.mode === 'vehicle' && hud.activeVehicle && (
         <div className="hud-bottom-right">
-          {/* Slim active car strip */}
-          <div className="fx-drive-strip">
-            {hud.upsell && <UpsellTray state={hud.upsell} vehicle={hud.activeVehicle} />}
-            <div className="fx-drive-name">{hud.activeVehicle.displayName}</div>
-            <button
-              type="button"
-              className="fx-action primary"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenBooking(hud.activeVehicle!);
-              }}
-            >
-              <kbd>B</kbd>BOOK
-            </button>
+          {/* Active car: danger banner (fire / wreck only) + upgrades + booking strip */}
+          <div className="fx-drive-stack">
+            {activeCond && (activeCond.stage === 'critical_fire' || activeCond.isWrecked) && (
+              <div className={`fx-danger-banner ${activeCond.isWrecked ? 'wrecked' : 'fire'}`}>
+                <span className="fx-danger-dot" />
+                {activeCond.isWrecked
+                  ? 'TOTALSCHADEN · [F] SIXT ERSATZ · [E] AUSSTEIGEN'
+                  : 'MOTORBRAND! · [E] RAUS · [F] SIXT SERVICE'}
+              </div>
+            )}
+
+            {/* Slim active car strip */}
+            <div className="fx-drive-strip">
+              {hud.upsell && <UpsellTray state={hud.upsell} vehicle={hud.activeVehicle} />}
+              <div className="fx-drive-name">{hud.activeVehicle.displayName}</div>
+              <button
+                type="button"
+                className="fx-action primary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBooking(hud.activeVehicle!);
+                }}
+              >
+                <kbd>B</kbd>BOOK
+              </button>
+            </div>
           </div>
 
           {/* Radial Sport Speedometer */}

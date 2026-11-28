@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { InputManager } from '../engine/InputManager';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
+import { VehicleConditionSnapshot } from '../types/damage';
 import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types/game';
 import { SpawnPose } from '../world/GameMap';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
@@ -236,6 +237,9 @@ export class VehicleManager {
         category: best.config.category,
         dailyPrice: best.config.dailyPrice,
         distance: bestDist,
+        conditionPercent: Math.round(best.damage.getConditionPercent()),
+        damageStage: best.damage.getStage(),
+        estimatedRepairCostEur: best.damage.getEstimatedRepairCostEur(),
       },
     };
   }
@@ -303,8 +307,14 @@ export class VehicleManager {
         yaw: v.getYaw(),
         isActive: v === this.activeVehicle,
         color: v.config.primaryColor,
+        conditionPercent: Math.round(v.damage.getConditionPercent()),
+        isWrecked: v.damage.isWrecked(),
       };
     });
+  }
+
+  public getFleetConditionSnapshots(): VehicleConditionSnapshot[] {
+    return this.vehicles.map((v) => v.damage.getSnapshot());
   }
 
   public dispose(): void {

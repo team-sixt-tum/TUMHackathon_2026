@@ -1,22 +1,45 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Baby,
   Briefcase,
   Calendar,
-  CheckCircle2,
+  Camera,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Fuel,
   Gauge,
+  Globe,
+  IdCard,
+  KeyRound,
   Loader2,
   MapPin,
+  Minus,
+  Navigation,
+  Package,
+  PawPrint,
+  Plus,
   ShieldCheck,
+  Snowflake,
   Sparkles,
+  Star,
   Users,
   X,
 } from 'lucide-react';
+import { BookingCameraAngle } from '../booking/BookingShowroomScene';
 import {
-  BOOKING_EXTRAS,
   calculateBookingEstimate,
   submitMockBooking,
 } from '../booking/bookingService';
+import {
+  collectedItemsStore,
+  CollectedWorldItem,
+  getWorldItemDefinition,
+  WorldItemIconKey,
+} from '../inventory/collectedItems';
+import { setInventoryVehicle } from '../inventory/roadPickupBridge';
 import {
   configureMcpAddOns,
   configureMcpDriver,
@@ -26,6 +49,7 @@ import {
   getMcpBookingSummary,
   sixtMcpStore,
 } from '../mcp/sixtMcpService';
+import { BookedItemSummary, BookingSuccessPayload } from '../types/booking';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { KIND_COLORS, shortPrice } from '../upsell/upsellCatalog';
@@ -35,35 +59,99 @@ import { useUpsellVersion } from './UpsellHud';
 interface BookingModalProps {
   vehicle: VehicleConfig;
   mcpFleet: McpFleetState;
+  onCameraAngleChange: (angle: BookingCameraAngle) => void;
+  onConfirmed: (payload: BookingSuccessPayload) => void;
   onClose: () => void;
 }
 
-interface ConfirmedResult {
-  reservationCode: string;
-  isLiveMcp: boolean;
-  vehicleTitle: string;
-  pickupLocation: string;
-  pickupDate: string;
-  returnDate: string;
-  days: number;
-  driverName: string;
-  totalPriceLabel: string;
-  paymentPlan: string;
+type BookingStep = 0 | 1 | 2 | 3;
+
+const STEP_TABS: Array<{ id: BookingStep; num: string; label: string; angle: BookingCameraAngle }> = [
+  { id: 0, num: '01', label: 'EXTRAS', angle: 'hero' },
+  { id: 1, num: '02', label: 'PROTECTION', angle: 'profile' },
+  { id: 2, num: '03', label: 'DRIVER', angle: 'cabin' },
+  { id: 3, num: '04', label: 'CONTRACT', angle: 'wide' },
+];
+
+const CAMERA_PILLS: Array<{ id: BookingCameraAngle; label: string }> = [
+  { id: 'hero', label: 'HERO' },
+  { id: 'profile', label: 'PROFILE' },
+  { id: 'cabin', label: 'CABIN' },
+  { id: 'wide', label: 'WIDE' },
+];
+
+function renderItemIcon(key: WorldItemIconKey, size = 15): React.ReactNode {
+  switch (key) {
+    case 'baby':
+      return <Baby size={size} />;
+    case 'users':
+      return <Users size={size} />;
+    case 'navigation':
+      return <Navigation size={size} />;
+    case 'globe':
+      return <Globe size={size} />;
+    case 'snowflake':
+      return <Snowflake size={size} />;
+    case 'fuel':
+      return <Fuel size={size} />;
+    case 'crown':
+      return <Crown size={size} />;
+    case 'paw':
+      return <PawPrint size={size} />;
+    default:
+      return <Sparkles size={size} />;
+  }
 }
 
-export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, onClose }) => {
+function formatShortDate(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+export const BookingModal: React.FC<BookingModalProps> = ({
+  vehicle,
+  mcpFleet,
+  onCameraAngleChange,
+  onConfirmed,
+  onClose,
+}) => {
   const mcpOffer = mcpFleet.offersByVehicleId[vehicle.id] ?? null;
+
+  const [step, setStep] = useState<BookingStep>(0);
+  const [cameraAngle, setCameraAngle] = useState<BookingCameraAngle>('hero');
+  const [showMoreCatalog, setShowMoreCatalog] = useState(false);
 
   const [pickupDate, setPickupDate] = useState(mcpFleet.pickupDate);
   const [returnDate, setReturnDate] = useState(mcpFleet.returnDate);
   const [stationId, setStationId] = useState(mcpFleet.station?.locationId ?? 'BRANCH:11');
 
+  const [collectedItems, setCollectedItems] = useState<CollectedWorldItem[]>(() => {
+    // the trunk shows what was collected on the road with the car being booked
+    setInventoryVehicle(vehicle.id);
+    return collectedItemsStore.getItems();
+  });
+
   const [draft, setDraft] = useState<McpBookingDraft | null>(() =>
     mcpOffer ? sixtMcpStore.getCachedDraft(mcpOffer.offerMatrixId, mcpOffer.offerId) : null
   );
   const [draftLoading, setDraftLoading] = useState(false);
+  const [syncingLoot, setSyncingLoot] = useState(false);
   const [updatingConfig, setUpdatingConfig] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // StrictMode-safe mounted & active-draft tracking for async MCP calls
+  const mountedRef = useRef(true);
+  const activeBookingIdRef = useRef<string | null>(null);
+  activeBookingIdRef.current = draft?.bookingId ?? null;
+  const syncedDraftIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Driver details required by Sixt MCP ConfigureDriver
   const [firstName, setFirstName] = useState('Max');
@@ -73,10 +161,25 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
   const [dateOfBirth, setDateOfBirth] = useState('1995-06-15');
 
   // Offline fallback extras
-  const [fallbackExtraIds, setFallbackExtraIds] = useState<string[]>(['full-protection']);
+  const [fallbackProtection, setFallbackProtection] = useState<'none' | 'smart' | 'full'>('smart');
 
   const [submitting, setSubmitting] = useState(false);
-  const [confirmation, setConfirmation] = useState<ConfirmedResult | null>(null);
+  const [confirmStage, setConfirmStage] = useState<string | null>(null);
+
+  // Subscribe to collected world items store
+  useEffect(() => collectedItemsStore.subscribe(setCollectedItems), []);
+
+  // Sync camera angle with parent engine whenever changed
+  useEffect(() => {
+    onCameraAngleChange(cameraAngle);
+  }, [cameraAngle, onCameraAngleChange]);
+
+  const goToStep = (next: BookingStep) => {
+    setStep(next);
+    setErrorMsg(null);
+    const tab = STEP_TABS.find((t) => t.id === next);
+    if (tab) setCameraAngle(tab.angle);
+  };
 
   // Sync local station selection once MCP stations arrive
   useEffect(() => {
@@ -133,6 +236,69 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
   const roadItems = upsellStore.getItems(vehicle.id);
   const roadVoucher = upsellStore.getVoucherValue(vehicle.id);
   const parsedTotal = draft ? parseFloat(draft.totalPrice) : NaN;
+  // Auto-sync the player's assumed picked-up world items to the real SIXT MCP draft once per draft!
+  // StrictMode-safe: uses mountedRef + activeBookingIdRef instead of effect-local cancellation so
+  // React 18 StrictMode's dev double-mount never leaves syncingLoot stuck true or drops the response.
+  useEffect(() => {
+    if (!draft) {
+      setSyncingLoot(false);
+      return;
+    }
+    const bookingId = draft.bookingId;
+    if (syncedDraftIdsRef.current.has(bookingId)) return;
+
+    const equippedLoot = collectedItemsStore.getEquippedItems();
+    const productOptions: Array<{ charge_code: string; quantity: number }> = [];
+
+    for (const item of equippedLoot) {
+      const mcpAddon = draft.addons.find(
+        (a) => a.charge_code === item.chargeCode && !a.is_protection
+      );
+      if (!mcpAddon) continue;
+      const desiredQty = Math.min(item.quantity, mcpAddon.max_quantity ?? 3);
+      if (!mcpAddon.is_selected || (mcpAddon.quantity ?? 1) !== desiredQty) {
+        productOptions.push({ charge_code: item.chargeCode, quantity: desiredQty });
+      }
+    }
+
+    syncedDraftIdsRef.current.add(bookingId);
+    if (productOptions.length === 0) {
+      setSyncingLoot(false);
+      return;
+    }
+
+    setSyncingLoot(true);
+    const snapshotDraft = draft;
+    configureMcpAddOns(bookingId, {
+      productOptions,
+      currency: snapshotDraft.currency,
+    })
+      .then((updated) => {
+        if (!mountedRef.current || activeBookingIdRef.current !== bookingId) return;
+        const optMap = new Map(productOptions.map((o) => [o.charge_code, o.quantity]));
+        const nextDraft: McpBookingDraft = {
+          ...snapshotDraft,
+          totalPrice: updated.totalPrice || snapshotDraft.totalPrice,
+          mileagePlans: updated.mileagePlans ?? snapshotDraft.mileagePlans,
+          packages: updated.packages ?? snapshotDraft.packages,
+          addons: (updated.addons ?? snapshotDraft.addons).map((a) => {
+            const q = optMap.get(a.charge_code);
+            return q !== undefined ? { ...a, is_selected: q > 0, quantity: q } : a;
+          }),
+        };
+        setDraft(nextDraft);
+        sixtMcpStore.updateCachedDraft(nextDraft);
+      })
+      .catch((err) => {
+        syncedDraftIdsRef.current.delete(bookingId);
+        console.warn('[BookingModal] Could not auto-sync trunk items with MCP:', err);
+      })
+      .finally(() => {
+        if (mountedRef.current && activeBookingIdRef.current === bookingId) {
+          setSyncingLoot(false);
+        }
+      });
+  }, [draft?.bookingId]);
 
   const handleRefreshSearch = (nextPickup: string, nextReturn: string, nextStationId: string) => {
     setPickupDate(nextPickup);
@@ -198,13 +364,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
     }
   };
 
-  const handleToggleAddon = async (chargeCode: string, currentlySelected: boolean) => {
+  const handleSetAddonQuantity = async (chargeCode: string, nextQty: number) => {
+    // Update the in-game collected store state immediately if it's a tracked item
+    const inLoot = collectedItems.find((i) => i.chargeCode === chargeCode);
+    if (inLoot) {
+      if (nextQty <= 0) {
+        collectedItemsStore.setEquipped(chargeCode, false);
+      } else {
+        collectedItemsStore.setQuantity(chargeCode, nextQty);
+      }
+    }
+
     if (!draft || updatingConfig) return;
     setUpdatingConfig(true);
     setErrorMsg(null);
     try {
       const updated = await configureMcpAddOns(draft.bookingId, {
-        productOptions: [{ charge_code: chargeCode, quantity: currentlySelected ? 0 : 1 }],
+        productOptions: [{ charge_code: chargeCode, quantity: Math.max(0, nextQty) }],
         currency: draft.currency,
       });
       const nextDraft: McpBookingDraft = {
@@ -212,11 +388,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
         totalPrice: updated.totalPrice || draft.totalPrice,
         mileagePlans: updated.mileagePlans ?? draft.mileagePlans,
         packages: updated.packages ?? draft.packages,
-        addons:
-          updated.addons ??
-          draft.addons.map((a) =>
-            a.charge_code === chargeCode ? { ...a, is_selected: !currentlySelected } : a
-          ),
+        addons: (updated.addons ?? draft.addons).map((a) =>
+          a.charge_code === chargeCode
+            ? { ...a, is_selected: nextQty > 0, quantity: Math.max(0, nextQty) }
+            : a
+        ),
       };
       setDraft(nextDraft);
       sixtMcpStore.updateCachedDraft(nextDraft);
@@ -228,28 +404,153 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
     }
   };
 
-  const nonProtectionAddons = useMemo(
-    () => {
-      const list = (draft?.addons ?? []).filter((a) => !a.is_protection);
-      const selected = list.filter((a) => a.is_selected);
-      return [...selected, ...list.filter((a) => !a.is_selected)].slice(0, Math.max(6, selected.length));
-    },
+  // Exactly the options the SIXT MCP offer has (GetAddOns of this draft): selected first,
+  // then the rest in MCP order. Items collected on the road are simply pre-selected + tagged.
+  const roadCodeSet = useMemo(
+    () => new Set(collectedItems.filter((i) => i.pickedUpInWorld).map((i) => i.chargeCode)),
+    [collectedItems]
+  );
+  const sortSelectedFirst = (list: McpBookingDraft['addons']) => [
+    ...list.filter((a) => a.is_selected),
+    ...list.filter((a) => !a.is_selected),
+  ];
+  const extraAddons = useMemo(
+    () => sortSelectedFirst((draft?.addons ?? []).filter((a) => !a.is_protection)),
+    [draft?.addons]
+  );
+  const protectionAddons = useMemo(
+    () => sortSelectedFirst((draft?.addons ?? []).filter((a) => a.is_protection)),
+    [draft?.addons]
+  );
+  const selectedAddons = useMemo(
+    () => (draft?.addons ?? []).filter((a) => a.is_selected),
     [draft?.addons]
   );
 
-  const fallbackEstimate = useMemo(
-    () => calculateBookingEstimate(vehicle.dailyPrice, pickupDate, returnDate, fallbackExtraIds),
-    [vehicle.dailyPrice, pickupDate, returnDate, fallbackExtraIds]
-  );
+  const renderAddonRow = (addon: McpBookingDraft['addons'][number]) => {
+    const name = addon.name || addon.title || addon.charge_code;
+    const qty = addon.is_selected ? Math.max(1, addon.quantity ?? 1) : 0;
+    const maxQty = Math.max(1, addon.max_quantity ?? 1);
+    const busy = updatingConfig || syncingLoot;
+    return (
+      <div key={addon.charge_code} className={`deal-opt-row ${addon.is_selected ? 'on' : ''}`}>
+        <div className="deal-opt-text">
+          <strong>{name}</strong>
+          <span>
+            {addon.price_label}
+            {roadCodeSet.has(addon.charge_code) && addon.is_selected && <em>COLLECTED</em>}
+          </span>
+        </div>
+        {addon.is_selected && maxQty > 1 && (
+          <div className="deal-qty-stepper">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSetAddonQuantity(addon.charge_code, qty - 1)}
+              aria-label={`Decrease ${name}`}
+            >
+              <Minus size={11} />
+            </button>
+            <span>×{qty}</span>
+            <button
+              type="button"
+              disabled={busy || qty >= maxQty}
+              onClick={() => void handleSetAddonQuantity(addon.charge_code, qty + 1)}
+              aria-label={`Increase ${name}`}
+            >
+              <Plus size={11} />
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          className={`deal-opt-toggle ${addon.is_selected ? 'on' : ''}`}
+          aria-pressed={addon.is_selected}
+          aria-label={`${addon.is_selected ? 'Remove' : 'Add'} ${name}`}
+          onClick={() => void handleSetAddonQuantity(addon.charge_code, addon.is_selected ? 0 : 1)}
+        >
+          {addon.is_selected ? <Check size={13} /> : <Plus size={13} />}
+        </button>
+      </div>
+    );
+  };
 
-  const handleConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Unified list of currently equipped items (both world loot & counter extras) for summaries
+  const equippedSummaries = useMemo<BookedItemSummary[]>(() => {
+    const out: BookedItemSummary[] = [];
+    const seen = new Set<string>();
+
+    // First, any equipped collected world items
+    for (const loot of collectedItems) {
+      if (!loot.equipped) continue;
+      const def = getWorldItemDefinition(loot.chargeCode);
+      const mcpAddon = draft?.addons.find((a) => a.charge_code === loot.chargeCode);
+      // If we have a live draft, only count items actually available & selected on this vehicle's offer
+      if (draft && (!mcpAddon || (!mcpAddon.is_selected && !syncingLoot))) continue;
+      seen.add(loot.chargeCode);
+      out.push({
+        chargeCode: loot.chargeCode,
+        gameName: def.gameName,
+        mcpName: mcpAddon?.name || mcpAddon?.title || def.mcpTitleFallback,
+        badge: def.badge,
+        foundAt: loot.foundAt,
+        pickedUpInWorld: loot.pickedUpInWorld,
+        quantity: mcpAddon?.quantity && mcpAddon.quantity > 0 ? mcpAddon.quantity : loot.quantity,
+        priceLabel: mcpAddon?.price_label || def.fallbackPriceLabel,
+        iconKey: def.iconKey,
+      });
+    }
+
+    // Second, any extra counter add-ons selected on the MCP draft
+    for (const addon of draft?.addons ?? []) {
+      if (!addon.is_selected || addon.is_protection || seen.has(addon.charge_code)) continue;
+      const def = getWorldItemDefinition(addon.charge_code, addon.name || addon.title);
+      seen.add(addon.charge_code);
+      out.push({
+        chargeCode: addon.charge_code,
+        gameName: def.gameName,
+        mcpName: addon.name || addon.title || def.mcpTitleFallback,
+        badge: def.badge,
+        pickedUpInWorld: false,
+        quantity: addon.quantity && addon.quantity > 0 ? addon.quantity : 1,
+        priceLabel: addon.price_label,
+        iconKey: def.iconKey,
+      });
+    }
+
+    return out;
+  }, [collectedItems, draft, syncingLoot]);
+
+  const fallbackEstimate = useMemo(() => {
+    const extraIds = fallbackProtection === 'full' ? ['full-protection'] : [];
+    return calculateBookingEstimate(vehicle.dailyPrice, pickupDate, returnDate, extraIds);
+  }, [vehicle.dailyPrice, pickupDate, returnDate, fallbackProtection]);
+
+  const selectedProtection = draft?.packages.find((p) => p.is_selected) ?? draft?.packages[0];
+  const selectedMileage = draft?.mileagePlans.find((m) => m.is_selected) ?? draft?.mileagePlans[0];
+
+  const driverValid =
+    firstName.trim().length > 0 &&
+    lastName.trim().length > 0 &&
+    driverEmail.includes('@') &&
+    phoneNumber.trim().startsWith('+') &&
+    /^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth);
+
+  const handleConfirm = async () => {
+    if (submitting || updatingConfig) return;
+    if (!driverValid) {
+      setErrorMsg('Check your Driver License fields (phone needs country code like +49…).');
+      goToStep(2);
+      return;
+    }
+
     setSubmitting(true);
     setErrorMsg(null);
 
     try {
       if (mcpOffer && draft) {
-        // Real Sixt Stage MCP reservation flow: ConfigureDriver -> GetBookingSummary -> ConfirmBooking
+        setConfirmStage('VERIFYING DRIVER LICENSE…');
         const driverRes = await configureMcpDriver(
           draft.bookingId,
           {
@@ -268,9 +569,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
           );
         }
 
+        setConfirmStage('PULLING LIVE CONTRACT…');
         const summary = await getMcpBookingSummary(draft.bookingId, draft.currency);
 
-        // Collect required consent IDs + NO_SMS (never pass both TEXT_MESSAGE_V2 and NO_SMS)
         const consentIds: string[] = [];
         let smsHandled = false;
         for (const term of summary.terms) {
@@ -288,6 +589,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
           }
         }
 
+        setConfirmStage('LOCKING IN KEYS…');
         const confirmed = await confirmMcpBooking(
           draft.bookingId,
           summary.totalPrice,
@@ -295,45 +597,129 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
           draft.currency
         );
 
-        setConfirmation({
+        // Merge any add-ons reported back by GetBookingSummary with our rich world-item metadata
+        const finalItems: BookedItemSummary[] =
+          summary.addOns.length > 0
+            ? summary.addOns.map((a) => {
+                const loot = collectedItems.find((i) => i.chargeCode === a.charge_code);
+                const def = getWorldItemDefinition(a.charge_code, a.name);
+                return {
+                  chargeCode: a.charge_code,
+                  gameName: def.gameName,
+                  mcpName: a.name,
+                  badge: def.badge,
+                  foundAt: loot?.foundAt,
+                  pickedUpInWorld: Boolean(loot?.pickedUpInWorld),
+                  quantity: a.quantity,
+                  priceLabel: a.price_label || def.fallbackPriceLabel,
+                  iconKey: def.iconKey,
+                };
+              })
+            : equippedSummaries;
+
+        const protPkg = draft.packages.find((p) => p.is_selected) ?? draft.packages[0];
+        const milePlan = draft.mileagePlans.find((m) => m.is_selected) ?? draft.mileagePlans[0];
+
+        onConfirmed({
           reservationCode: confirmed.reservationId,
           isLiveMcp: true,
+          source: mcpFleet.source,
+          vehicle,
           vehicleTitle: mcpOffer.title,
-          pickupLocation: mcpOffer.pickupLocation,
+          vehicleSubtitle: mcpOffer.subtitle,
+          vehicleImageUrl: mcpOffer.imageUrl,
+          acrissCode: mcpOffer.acrissCode,
+          bodyStyle: mcpOffer.bodyStyle,
+          transmission: mcpOffer.transmission,
+          seats: mcpOffer.passengers,
+          bags: mcpOffer.bags,
+          pickupLocation: summary.pickupLocation || mcpOffer.pickupLocation,
+          returnLocation: summary.returnLocation || mcpOffer.returnLocation,
           pickupDate,
           returnDate,
           days: mcpOffer.rentalDays,
           driverName: `${firstName.trim()} ${lastName.trim()}`,
+          driverEmail: driverEmail.trim(),
+          driverPhone: phoneNumber.trim(),
+          mileageTitle: summary.mileagePlan?.label || milePlan?.title || 'Standard Mileage',
+          mileagePriceLabel: summary.mileagePlan?.price_label || milePlan?.price_label || 'Included',
+          protectionName: summary.protection?.name || protPkg?.name || 'Standard Cover',
+          protectionStars: protPkg?.stars ?? 0,
+          protectionDeductible: protPkg?.deductible_text,
+          protectionPriceLabel: summary.protection?.price_label || protPkg?.price_label || 'Included',
+          equippedItems: finalItems,
+          priceBreakdown: summary.priceBreakdown,
           totalPriceLabel: confirmed.totalPrice,
           paymentPlan: summary.paymentPlan || 'Pay on pickup',
         });
       } else {
-        // Offline fallback
+        setConfirmStage('ISSUING DEMO KEYS…');
         const res = await submitMockBooking({
           vehicle,
           pickupDate,
           returnDate,
           pickupLocation: mcpFleet.station?.title || 'Munich Airport',
           returnLocation: mcpFleet.station?.title || 'Munich Airport',
-          selectedExtraIds: fallbackExtraIds,
+          selectedExtraIds: fallbackProtection === 'full' ? ['full-protection'] : [],
           driverName: `${firstName.trim()} ${lastName.trim()}`,
-          driverEmail,
+          driverEmail: driverEmail.trim(),
         });
-        setConfirmation({
+
+        onConfirmed({
           reservationCode: res.confirmationCode,
           isLiveMcp: false,
+          source: null,
+          vehicle,
           vehicleTitle: vehicle.displayName,
+          vehicleSubtitle: vehicle.tagline,
+          vehicleImageUrl: null,
+          bodyStyle: vehicle.category,
+          transmission: vehicle.specs.transmission,
+          seats: vehicle.specs.seats,
+          bags: 3,
           pickupLocation: res.pickupLocation,
+          returnLocation: res.returnLocation,
           pickupDate: res.pickupDate,
           returnDate: res.returnDate,
           days: res.days,
           driverName: res.driverName,
-          totalPriceLabel: `€${res.grandTotal.toFixed(2)}`,
+          driverEmail: driverEmail.trim(),
+          driverPhone: phoneNumber.trim(),
+          mileageTitle: 'Unlimited Kilometers',
+          mileagePriceLabel: 'Included',
+          protectionName:
+            fallbackProtection === 'full'
+              ? 'All Inclusive Protection'
+              : fallbackProtection === 'smart'
+                ? 'Smart Protection'
+                : 'No Extra Protection',
+          protectionStars: fallbackProtection === 'full' ? 3 : fallbackProtection === 'smart' ? 2 : 0,
+          protectionDeductible: fallbackProtection === 'none' ? 'Standard excess' : 'No deductible',
+          protectionPriceLabel: fallbackProtection === 'full' ? '€29/day' : 'Included',
+          equippedItems: equippedSummaries,
+          priceBreakdown: [
+            {
+              type: 'RENTAL_CHARGES',
+              title: 'Estimated Charges',
+              lines: [
+                {
+                  description: `${res.days} Rental days × €${vehicle.dailyPrice}`,
+                  amount: res.baseTotal,
+                  currency: 'EUR',
+                },
+                ...(res.extrasTotal > 0
+                  ? [{ description: 'Protection Package', amount: res.extrasTotal, currency: 'EUR' }]
+                  : []),
+              ],
+            },
+          ],
+          totalPriceLabel: `€${res.grandTotal.toFixed(2)} EUR`,
           paymentPlan: 'Simulated offline demo',
         });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Booking failed');
+      setConfirmStage(null);
     } finally {
       setSubmitting(false);
     }
@@ -344,185 +730,339 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
       ? mcpFleet.stations
       : [{ locationId: 'BRANCH:11', title: 'Munich Airport', type: 'airport' }];
 
-  const selectedProtection = draft?.packages.find((p) => p.is_selected);
-  const selectedMileage = draft?.mileagePlans.find((m) => m.is_selected);
-  const selectedAddons = (draft?.addons ?? []).filter((a) => a.is_selected);
+  const liveTotalText = mcpOffer
+    ? draft
+      ? draft.totalPrice
+      : formatMcpPrice(mcpOffer.priceTotal, mcpOffer.currency)
+    : `€${fallbackEstimate.grandTotal.toFixed(2)} EUR`;
+
+  const dailyRateText = mcpOffer
+    ? formatMcpPrice(mcpOffer.pricePerDay, mcpOffer.currency)
+    : `€${vehicle.dailyPrice}`;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="booking-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="booking-header">
-          <div className="booking-brand">
-            <span className="sixt-logo-mini">SIXT</span>
-            <div>
-              <h2>
-                {confirmation
-                  ? confirmation.isLiveMcp
-                    ? 'SIXT Munich Reservation Confirmed'
-                    : 'Offline Demo Reservation Confirmed'
-                  : mcpOffer
-                    ? mcpOffer.title
-                    : vehicle.displayName}
-              </h2>
-              <p>
-                {mcpOffer ? mcpOffer.pickupLocation : 'Offline pricing'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="modal-close-btn"
-            onClick={onClose}
-            aria-label="Close booking overlay"
-          >
-            <X size={20} />
-          </button>
-        </div>
+    <div className="deal-root" onKeyDown={(e) => e.stopPropagation()}>
+      {/* Subtle cinema letterbox frame so the 3D showroom breathes */}
+      <div className="deal-bar deal-bar-top" />
+      <div className="deal-bar deal-bar-bottom" />
 
-        {confirmation ? (
-          <div className="booking-confirmed-body">
-            <div className="confirmed-icon-wrap">
-              <CheckCircle2 size={54} color="#ff5f00" />
-            </div>
-            <div className="confirmed-code">
-              {confirmation.isLiveMcp ? `RESERVATION #${confirmation.reservationCode}` : confirmation.reservationCode}
-            </div>
-            <h3>Your {confirmation.vehicleTitle} is booked in Munich!</h3>
-            <p className="confirmed-note">
-              {confirmation.isLiveMcp
-                ? `Created live via SIXT Customer MCP (Stage). Payment plan: ${confirmation.paymentPlan}. Nothing was charged now.`
-                : 'MCP server was offline, so a simulated demonstration reservation was generated.'}
-            </p>
+      {/* TOP LEFT: In-game Deal Header */}
+      <div className="deal-top-left">
+        <span className="fx-logo">SIXT</span>
+        <span className={`deal-mcp-tag ${mcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : 'dim'}`}>
+          <i className={`fx-dot ${mcpOffer ? (mcpFleet.source === 'snapshot' ? 'warn' : 'ok') : ''}`} />
+          {mcpOffer
+            ? mcpFleet.source === 'snapshot'
+              ? 'STAGE SNAPSHOT'
+              : 'LIVE SIXT MCP'
+            : 'OFFLINE DEMO'}
+        </span>
+      </div>
 
-            <div className="confirmed-summary-grid">
-              <div>
-                <span className="label">Driver</span>
-                <strong>{confirmation.driverName}</strong>
-              </div>
-              <div>
-                <span className="label">Rental Period</span>
-                <strong>
-                  {confirmation.pickupDate} → {confirmation.returnDate} ({confirmation.days} days)
-                </strong>
-              </div>
-              <div>
-                <span className="label">Munich Station</span>
-                <strong>{confirmation.pickupLocation}</strong>
-              </div>
-              <div>
-                <span className="label">Total Price</span>
-                <strong className="total-highlight">{confirmation.totalPriceLabel}</strong>
-              </div>
-            </div>
-
-            <button type="button" className="booking-submit-btn" onClick={onClose}>
-              Return to SIXT City
+      {/* TOP RIGHT: Live 3D Showroom Camera Angle Switcher + Close */}
+      <div className="deal-top-right">
+        <div className="deal-cam-bar" role="group" aria-label="Showroom camera angle">
+          <Camera size={12} className="deal-cam-ico" />
+          {CAMERA_PILLS.map((cam) => (
+            <button
+              key={cam.id}
+              type="button"
+              className={`deal-cam-btn ${cameraAngle === cam.id ? 'on' : ''}`}
+              onClick={() => setCameraAngle(cam.id)}
+            >
+              {cam.label}
             </button>
+          ))}
+        </div>
+        <button type="button" className="deal-close-btn" onClick={onClose} aria-label="Back to city">
+          <kbd>ESC</kbd>
+          <span>BACK</span>
+          <X size={14} />
+        </button>
+      </div>
+
+      {/* BOTTOM LEFT: Live 3D Vehicle Hero Telemetry Plate (under the orbiting 3D car!) */}
+      <div className="deal-vehicle-plate">
+        <h1 className="deal-plate-name">{mcpOffer ? mcpOffer.title : vehicle.displayName}</h1>
+        <div className="deal-plate-stats">
+          <span>
+            <Users size={12} /> {mcpOffer ? mcpOffer.passengers : vehicle.specs.seats} SEATS
+          </span>
+          <span>
+            <Briefcase size={12} /> {mcpOffer ? mcpOffer.bags : 3} BAGS
+          </span>
+          <span>{mcpOffer ? mcpOffer.transmission : vehicle.specs.transmission}</span>
+          <span>
+            <Calendar size={12} /> {formatShortDate(pickupDate)} – {formatShortDate(returnDate)}
+          </span>
+        </div>
+        <div className="deal-plate-price-strip">
+          <div className="deal-plate-rate">
+            <strong>{dailyRateText}</strong>
+            <span>/ DAY</span>
           </div>
-        ) : (
-          <form className="booking-form-layout" onSubmit={handleConfirm}>
-            {/* Left Column: Live MCP Vehicle Banner, Munich Dates/Station, Mileage, Protection & Extras */}
-            <div className="booking-left">
-              <div className="vehicle-summary-banner">
-                {mcpOffer?.imageUrl ? (
-                  <div className="modal-mcp-thumb">
-                    <img src={mcpOffer.imageUrl} alt={mcpOffer.title} />
-                  </div>
-                ) : (
-                  <div
-                    className="vehicle-color-swatch"
-                    style={{ backgroundColor: vehicle.primaryColor }}
-                  />
+        </div>
+      </div>
+
+      {/* RIGHT SIDE: Sleek GTA × SIXT 4-Step Tactical Console */}
+      <aside className="deal-console">
+        {/* Stepper Tabs */}
+        <nav className="deal-tabs" aria-label="Booking stages">
+          {STEP_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`deal-tab ${step === t.id ? 'active' : ''} ${step > t.id ? 'done' : ''}`}
+              onClick={() => goToStep(t.id)}
+            >
+              <span className="deal-tab-num">{t.num}</span>
+              <span className="deal-tab-label">{t.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Scrollable Stage Body */}
+        <div className="deal-body">
+          {errorMsg && (
+            <div className="deal-error">
+              <AlertCircle size={14} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {/* ==================== STEP 01: EXTRAS (exactly the add-ons this SIXT MCP offer has) ==================== */}
+          {step === 0 && (
+            <div className="deal-stage">
+              <div className="deal-stage-head">
+                <h2>EXTRAS</h2>
+                {(draftLoading || syncingLoot || updatingConfig) && (
+                  <Loader2 size={14} className="spin-icon" color="#ff5f00" />
                 )}
-
-                <div className="vehicle-summary-info">
-                  <div className="mcp-modal-badges">
-                    <span className="vehicle-cat-pill">
-                      {mcpOffer ? mcpOffer.bodyStyle : vehicle.category}
-                    </span>
-                    {mcpOffer && <span className="mcp-acriss-pill">{mcpOffer.acrissCode}</span>}
-                    {mcpOffer && <span className="mcp-live-pill-inline">● LIVE</span>}
-                  </div>
-                  <h3>{mcpOffer ? mcpOffer.title : vehicle.displayName}</h3>
-                  <p>
-                    {mcpOffer
-                      ? mcpOffer.subtitle
-                      : vehicle.tagline}
-                  </p>
-                  <div className="vehicle-specs-row">
-                    {mcpOffer ? (
-                      <>
-                        <span>
-                          <Users size={11} /> {mcpOffer.passengers} Seats
-                        </span>
-                        <span>
-                          <Briefcase size={11} /> {mcpOffer.bags} Bags
-                        </span>
-                        <span>{mcpOffer.transmission}</span>
-                        {mcpOffer.isElectric && <span>Electric</span>}
-                        {mcpOffer.isHybrid && <span>Hybrid</span>}
-                      </>
-                    ) : (
-                      <>
-                        <span>{vehicle.specs.horsepower} HP</span>
-                        <span>{vehicle.specs.seats} Seats</span>
-                        <span>{vehicle.specs.transmission}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="vehicle-rate-tag">
-                  <strong>
-                    {mcpOffer
-                      ? formatMcpPrice(mcpOffer.pricePerDay, mcpOffer.currency)
-                      : `€${vehicle.dailyPrice}`}
-                  </strong>
-                  <span>/ day</span>
-                </div>
               </div>
 
-              {errorMsg && (
-                <div className="mcp-error-box">
-                  <AlertCircle size={15} />
-                  <span>{errorMsg}</span>
+              {extraAddons.length > 0 ? (
+                <div className="deal-opt-list">{extraAddons.map(renderAddonRow)}</div>
+              ) : (
+                <div className="deal-empty-note">
+                  {draftLoading
+                    ? 'Loading SIXT extras…'
+                    : mcpOffer
+                      ? 'No extras available for this offer'
+                      : 'No live SIXT offer for this car'}
                 </div>
               )}
+            </div>
+          )}
 
-              <div className="form-section-grid">
-                <label className="form-field">
-                  <span>
-                    <Calendar size={13} /> Pickup
-                  </span>
-                  <input
-                    type="date"
-                    value={pickupDate}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      const nextRet = next > returnDate ? next : returnDate;
-                      handleRefreshSearch(next, nextRet, stationId);
-                    }}
-                    required
-                  />
-                </label>
+          {/* ==================== STEP 02: ARMOR (PROTECTION) & RANGE (MILEAGE) ==================== */}
+          {step === 1 && (
+            <div className="deal-stage">
+              <div className="deal-stage-head">
+                <h2>PROTECTION &amp; MILEAGE</h2>
+                {updatingConfig && <Loader2 size={14} className="spin-icon" color="#ff5f00" />}
+              </div>
 
-                <label className="form-field">
-                  <span>
-                    <Calendar size={13} /> Return
-                  </span>
-                  <input
-                    type="date"
-                    value={returnDate}
-                    min={pickupDate}
-                    onChange={(e) => handleRefreshSearch(pickupDate, e.target.value, stationId)}
-                    required
-                  />
-                </label>
+              {mcpOffer ? (
+                draftLoading ? (
+                  <div className="deal-loading-box">
+                    <Loader2 size={16} className="spin-icon" />
+                    <span>Loading SIXT protection &amp; mileage tiers…</span>
+                  </div>
+                ) : draft ? (
+                  <>
+                    {/* Protection Tiers */}
+                    <div className="deal-subhead">
+                      <ShieldCheck size={13} color="#ff5f00" />
+                      <span>PROTECTION</span>
+                    </div>
+                    <div className="deal-armor-list">
+                      {draft.packages.map((pkg) => {
+                        const stars = pkg.stars ?? 0;
+                        const zeroDed = /no deductible|€0/i.test(pkg.deductible_text || '');
+                        return (
+                          <button
+                            key={pkg.id}
+                            type="button"
+                            disabled={updatingConfig}
+                            className={`deal-armor-card ${pkg.is_selected ? 'on' : ''}`}
+                            onClick={() => void handleSelectProtection(pkg.id)}
+                          >
+                            <div className="deal-armor-top">
+                              <div className="deal-armor-name-wrap">
+                                <strong>{pkg.name}</strong>
+                                <div className="deal-armor-stars">
+                                  {Array.from({ length: 3 }, (_, idx) => (
+                                    <Star
+                                      key={idx}
+                                      size={11}
+                                      fill={idx < stars ? '#ff5f00' : 'none'}
+                                      color={idx < stars ? '#ff5f00' : 'rgba(255,255,255,0.22)'}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                              <span className="deal-armor-price">{pkg.price_label}</span>
+                            </div>
 
-                <label className="form-field form-field-wide">
-                  <span>
-                    <MapPin size={13} /> Station
-                  </span>
+                            {pkg.deductible_text && (
+                              <span className={`deal-deductible ${zeroDed ? 'zero' : ''}`}>
+                                {pkg.deductible_text}
+                              </span>
+                            )}
+
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {protectionAddons.length > 0 && (
+                      <div className="deal-opt-list" style={{ marginTop: 8 }}>
+                        {protectionAddons.map(renderAddonRow)}
+                      </div>
+                    )}
+
+                    {/* Mileage Plans */}
+                    {draft.mileagePlans.length > 0 && (
+                      <>
+                        <div className="deal-subhead" style={{ marginTop: 16 }}>
+                          <Gauge size={13} color="#ff5f00" />
+                          <span>MILEAGE</span>
+                        </div>
+                        <div className="deal-mileage-grid">
+                          {draft.mileagePlans.map((plan) => (
+                            <button
+                              key={plan.plan_number}
+                              type="button"
+                              disabled={updatingConfig}
+                              className={`deal-mileage-card ${plan.is_selected ? 'on' : ''}`}
+                              onClick={() => void handleSelectMileage(plan.plan_number)}
+                            >
+                              <div className="deal-mileage-top">
+                                <strong>{plan.title}</strong>
+                                <span>{plan.price_label || 'Included'}</span>
+                              </div>
+                              {plan.description && <p>{plan.description}</p>}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
+                ) : null
+              ) : (
+                <div className="deal-armor-list">
+                  {(
+                    [
+                      {
+                        id: 'none',
+                        name: 'No Extra Protection',
+                        price: '€0 / day',
+                        stars: 0,
+                        ded: 'Standard excess',
+                      },
+                      {
+                        id: 'smart',
+                        name: 'Smart Protection',
+                        price: 'Included',
+                        stars: 2,
+                        ded: 'No deductible · Collision + Glass',
+                      },
+                      {
+                        id: 'full',
+                        name: 'All Inclusive Protection',
+                        price: '+€29 / day',
+                        stars: 3,
+                        ded: 'Zero deductible · Full 24/7 cover',
+                      },
+                    ] as const
+                  ).map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      className={`deal-armor-card ${fallbackProtection === tier.id ? 'on' : ''}`}
+                      onClick={() => setFallbackProtection(tier.id)}
+                    >
+                      <div className="deal-armor-top">
+                        <strong>{tier.name}</strong>
+                        <span className="deal-armor-price">{tier.price}</span>
+                      </div>
+                      <span className={`deal-deductible ${tier.stars >= 2 ? 'zero' : ''}`}>
+                        {tier.ded}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==================== STEP 03: DRIVER'S LICENSE & ROUTE ==================== */}
+          {step === 2 && (
+            <div className="deal-stage">
+              <div className="deal-stage-head">
+                <h2>DRIVER</h2>
+              </div>
+
+              {/* Tactile In-Game Driver's License Card */}
+              <div className="deal-license-card">
+                <div className="deal-license-grid">
+                  <label className="deal-field">
+                    <span>FIRST NAME</span>
+                    <input
+                      type="text"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="deal-field">
+                    <span>LAST NAME</span>
+                    <input
+                      type="text"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="deal-field wide">
+                    <span>EMAIL</span>
+                    <input
+                      type="email"
+                      value={driverEmail}
+                      onChange={(e) => setDriverEmail(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="deal-field">
+                    <span>PHONE (+CC)</span>
+                    <input
+                      type="tel"
+                      value={phoneNumber}
+                      onChange={(e) => setPhoneNumber(e.target.value)}
+                      placeholder="+49 151 12345678"
+                      required
+                    />
+                  </label>
+                  <label className="deal-field">
+                    <span>DATE OF BIRTH</span>
+                    <input
+                      type="date"
+                      value={dateOfBirth}
+                      onChange={(e) => setDateOfBirth(e.target.value)}
+                      required
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Trip Station & Dates */}
+              <div className="deal-subhead" style={{ marginTop: 14 }}>
+                <MapPin size={13} color="#ff5f00" />
+                <span>PICKUP STATION &amp; DATES</span>
+              </div>
+              <div className="deal-trip-grid">
+                <label className="deal-field wide">
+                  <span>SIXT BRANCH</span>
                   <select
                     value={stationId}
                     onChange={(e) => handleRefreshSearch(pickupDate, returnDate, e.target.value)}
@@ -535,319 +1075,175 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                     ))}
                   </select>
                 </label>
-
-                <label className="form-field">
-                  <span>First Name</span>
-                  <input
-                    type="text"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    required
-                  />
-                </label>
-
-                <label className="form-field">
-                  <span>Last Name</span>
-                  <input
-                    type="text"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    required
-                  />
-                </label>
-
-                <label className="form-field">
-                  <span>Email</span>
-                  <input
-                    type="email"
-                    value={driverEmail}
-                    onChange={(e) => setDriverEmail(e.target.value)}
-                    required
-                  />
-                </label>
-
-                <label className="form-field">
-                  <span>Phone (+49…)</span>
-                  <input
-                    type="tel"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder="+49 151 12345678"
-                    required
-                  />
-                </label>
-
-                <label className="form-field">
-                  <span>Date of Birth</span>
+                <label className="deal-field">
+                  <span>PICKUP</span>
                   <input
                     type="date"
-                    value={dateOfBirth}
-                    onChange={(e) => setDateOfBirth(e.target.value)}
-                    required
+                    value={pickupDate}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      const nextRet = next > returnDate ? next : returnDate;
+                      handleRefreshSearch(next, nextRet, stationId);
+                    }}
+                  />
+                </label>
+                <label className="deal-field">
+                  <span>RETURN</span>
+                  <input
+                    type="date"
+                    value={returnDate}
+                    min={pickupDate}
+                    onChange={(e) => handleRefreshSearch(pickupDate, e.target.value, stationId)}
                   />
                 </label>
               </div>
+            </div>
+          )}
 
-              {/* LIVE MCP MILEAGE, PROTECTION & ADD-ONS */}
-              {mcpOffer ? (
-                draftLoading ? (
-                  <div className="mcp-loading-box">
-                    <Loader2 size={16} className="spin-icon" />
-                    <span>Loading options…</span>
-                  </div>
-                ) : draft ? (
-                  <>
-                    {draft.mileagePlans.length > 0 && (
-                      <div className="extras-section">
-                        <div className="extras-heading">
-                          <Gauge size={15} color="#ff5f00" /> Mileage
-                        </div>
-                        <div className="extras-grid">
-                          {draft.mileagePlans.map((plan) => (
-                            <button
-                              key={plan.plan_number}
-                              type="button"
-                              disabled={updatingConfig}
-                              className={`extra-card ${plan.is_selected ? 'selected' : ''}`}
-                              onClick={() => void handleSelectMileage(plan.plan_number)}
-                            >
-                              <div className="extra-card-top">
-                                <strong>{plan.title}</strong>
-                                <span className="extra-price">
-                                  {plan.price_label || 'Included'}
-                                </span>
-                              </div>
-                              {plan.description && (
-                                <span className="extra-desc">{plan.description}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+          {/* ==================== STEP 04: FINAL CONTRACT DOSSIER ==================== */}
+          {step === 3 && (
+            <div className="deal-stage">
+              <div className="deal-stage-head">
+                <h2>CONTRACT</h2>
+              </div>
 
-                    {draft.packages.length > 0 && (
-                      <div className="extras-section" style={{ marginTop: 14 }}>
-                        <div className="extras-heading">
-                          <ShieldCheck size={15} color="#ff5f00" /> Protection
-                        </div>
-                        <div className="extras-grid">
-                          {draft.packages.map((pkg) => (
-                            <button
-                              key={pkg.id}
-                              type="button"
-                              disabled={updatingConfig}
-                              className={`extra-card ${pkg.is_selected ? 'selected' : ''}`}
-                              onClick={() => void handleSelectProtection(pkg.id)}
-                            >
-                              <div className="extra-card-top">
-                                <strong>{pkg.name}</strong>
-                                <span className="extra-price">{pkg.price_label}</span>
-                              </div>
-                              <span className="extra-desc">
-                                {pkg.deductible_text || pkg.features?.[0] || 'SIXT protection'}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+              <div className="deal-manifest">
+                <div className="deal-manifest-row">
+                  <span>VEHICLE</span>
+                  <strong>{mcpOffer ? mcpOffer.title : vehicle.displayName}</strong>
+                </div>
+                <div className="deal-manifest-row">
+                  <span>BRANCH</span>
+                  <strong>{mcpOffer ? mcpOffer.pickupLocation : 'Munich Airport'}</strong>
+                </div>
+                <div className="deal-manifest-row">
+                  <span>DATES</span>
+                  <strong>
+                    {formatShortDate(pickupDate)} → {formatShortDate(returnDate)} (
+                    {mcpOffer ? mcpOffer.rentalDays : fallbackEstimate.days}d)
+                  </strong>
+                </div>
+                <div className="deal-manifest-row">
+                  <span>PROTECTION</span>
+                  <strong>
+                    {selectedProtection?.name ||
+                      (fallbackProtection === 'full' ? 'All Inclusive' : 'Smart Protection')}
+                  </strong>
+                </div>
+                <div className="deal-manifest-row">
+                  <span>MILEAGE</span>
+                  <strong>{selectedMileage?.title || 'Unlimited Kilometers'}</strong>
+                </div>
+                <div className="deal-manifest-row">
+                  <span>DRIVER</span>
+                  <strong>
+                    {firstName.trim()} {lastName.trim()}
+                  </strong>
+                </div>
+              </div>
 
-                    {nonProtectionAddons.length > 0 && (
-                      <div className="extras-section" style={{ marginTop: 14 }}>
-                        <div className="extras-heading">
-                          <Sparkles size={15} color="#ff5f00" /> Extras
-                        </div>
-                        <div className="extras-grid">
-                          {nonProtectionAddons.map((addon) => (
-                            <button
-                              key={addon.charge_code}
-                              type="button"
-                              disabled={updatingConfig}
-                              className={`extra-card ${addon.is_selected ? 'selected' : ''}`}
-                              onClick={() =>
-                                void handleToggleAddon(addon.charge_code, addon.is_selected)
-                              }
-                            >
-                              <div className="extra-card-top">
-                                <strong>{addon.name || addon.title || addon.charge_code}</strong>
-                                <span className="extra-price">{addon.price_label}</span>
-                              </div>
-                              {addon.description && (
-                                <span className="extra-desc">{addon.description}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : null
-              ) : (
-                <div className="extras-section">
-                  <div className="extras-heading">
-                    <ShieldCheck size={15} color="#ff5f00" /> Extras
-                  </div>
-                  <div className="extras-grid">
-                    {BOOKING_EXTRAS.map((extra) => {
-                      const checked = fallbackExtraIds.includes(extra.id);
-                      return (
-                        <button
-                          key={extra.id}
-                          type="button"
-                          className={`extra-card ${checked ? 'selected' : ''}`}
-                          onClick={() =>
-                            setFallbackExtraIds((prev) =>
-                              prev.includes(extra.id)
-                                ? prev.filter((id) => id !== extra.id)
-                                : [...prev, extra.id]
-                            )
-                          }
-                        >
-                          <div className="extra-card-top">
-                            <strong>{extra.name}</strong>
-                            <span className="extra-price">+€{extra.dailyPrice}/day</span>
-                          </div>
-                          <span className="extra-desc">{extra.description}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+              {selectedAddons.length > 0 && (
+                <div className="deal-manifest" style={{ marginTop: 10 }}>
+                  {selectedAddons.map((a) => (
+                    <div key={a.charge_code} className="deal-manifest-row">
+                      <span>
+                        {(a.quantity ?? 1) > 1 ? `${a.quantity}× ` : ''}
+                        {a.name || a.title || a.charge_code}
+                      </span>
+                      <strong>{a.price_label}</strong>
+                    </div>
+                  ))}
                 </div>
               )}
+
+              {/* SIXT upgrade run: road voucher */}
+              {roadVoucher > 0 && (
+                <div className="deal-manifest" style={{ marginTop: 10 }}>
+                  <div className="deal-manifest-row ux-voucher-row">
+                    <span>ROAD VOUCHER</span>
+                    <strong>−{roadVoucher.toFixed(2)} €</strong>
+                  </div>
+                  {Number.isFinite(parsedTotal) && (
+                    <div className="deal-manifest-row">
+                      <span>YOU PAY AT PICKUP</span>
+                      <strong>{Math.max(0, parsedTotal - roadVoucher).toFixed(2)} €</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
             </div>
+          )}
+        </div>
 
-            {/* Right Column: Live Price Breakdown & Confirm */}
-            <div className="booking-right">
-              <div className="price-summary-card">
-                <h4>{mcpOffer ? 'Price' : 'Estimated price'}</h4>
+        {/* Sticky Bottom Price & Navigation Bar */}
+        <footer className="deal-footer">
+          <div className="deal-total-strip">
+            <div>
+              <span className="deal-total-label">ESTIMATED TOTAL</span>
+              <span className="deal-total-sub">
+                {mcpOffer ? `${mcpOffer.rentalDays} days · Pay on pickup · €0 now` : 'Offline demo'}
+              </span>
+            </div>
+            <strong className="deal-total-value">
+              {updatingConfig || syncingLoot ? (
+                <Loader2 size={18} className="spin-icon" />
+              ) : (
+                liveTotalText
+              )}
+            </strong>
+          </div>
 
-                {mcpOffer ? (
+          <div className="deal-nav-row">
+            {step > 0 ? (
+              <button
+                type="button"
+                className="deal-back-btn"
+                disabled={submitting}
+                onClick={() => goToStep((step - 1) as BookingStep)}
+              >
+                <ChevronLeft size={15} />
+                <span>BACK</span>
+              </button>
+            ) : (
+              <button type="button" className="deal-back-btn" onClick={onClose}>
+                <span>KEEP BROWSING</span>
+              </button>
+            )}
+
+            {step < 3 ? (
+              <button
+                type="button"
+                className="deal-next-btn"
+                disabled={updatingConfig || (Boolean(mcpOffer) && draftLoading)}
+                onClick={() => goToStep((step + 1) as BookingStep)}
+              >
+                <span>NEXT · {STEP_TABS[step + 1].label}</span>
+                <ChevronRight size={16} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="deal-confirm-btn"
+                disabled={submitting || updatingConfig || (Boolean(mcpOffer) && draftLoading)}
+                onClick={() => void handleConfirm()}
+              >
+                {submitting ? (
                   <>
-                    <div className="price-row">
-                      <span>
-                        {mcpOffer.title} × {mcpOffer.rentalDays}d
-                      </span>
-                      <span>{formatMcpPrice(mcpOffer.priceTotal, mcpOffer.currency)}</span>
-                    </div>
-
-                    {selectedMileage && (
-                      <div className="price-row muted">
-                        <span>Mileage: {selectedMileage.title}</span>
-                        <span>{selectedMileage.price_label || 'Incl.'}</span>
-                      </div>
-                    )}
-
-                    {selectedProtection && (
-                      <div className="price-row muted">
-                        <span>{selectedProtection.name}</span>
-                        <span>{selectedProtection.price_label}</span>
-                      </div>
-                    )}
-
-                    {selectedAddons.map((a) => (
-                      <div className="price-row muted" key={a.charge_code}>
-                        <span>
-                          {(a.quantity ?? 1) > 1 ? `${a.quantity}× ` : ''}
-                          {a.name || a.title || a.charge_code}
-                        </span>
-                        <span>{a.price_label}</span>
-                      </div>
-                    ))}
-
-                    <div className="price-divider" />
-                    <div className="price-total-row">
-                      <span>Total</span>
-                      <strong>
-                        {updatingConfig ? (
-                          <Loader2 size={20} className="spin-icon" />
-                        ) : draft ? (
-                          draft.totalPrice
-                        ) : (
-                          formatMcpPrice(mcpOffer.priceTotal, mcpOffer.currency)
-                        )}
-                      </strong>
-                    </div>
-
-                    {roadVoucher > 0 && (
-                      <>
-                        <div className="price-row ux-voucher-row">
-                          <span>Road voucher</span>
-                          <span>−{roadVoucher.toFixed(2)} €</span>
-                        </div>
-                        {Number.isFinite(parsedTotal) && (
-                          <div className="price-row muted">
-                            <span>You pay at pickup</span>
-                            <span>{Math.max(0, parsedTotal - roadVoucher).toFixed(2)} €</span>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {roadItems.length > 0 && (
-                      <div className="ux-booking-road">
-                        <span className="ux-booking-road-label">Collected on the road</span>
-                        <div className="ux-booking-road-list">
-                          {roadItems.map(({ entry, def }) => (
-                            <span
-                              key={entry.tokenId}
-                              className="ux-booking-road-item"
-                              style={{ ['--ux-c' as string]: KIND_COLORS[def.kind] }}
-                            >
-                              {def.title}
-                              <em>{shortPrice(def)}</em>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="mock-badge live-mcp">
-                      {mcpFleet.source === 'snapshot'
-                        ? '● MUNICH MCP SNAPSHOT (116 REAL OFFERS) • STAGE'
-                        : '● LIVE · PAY ON PICKUP'}
-                    </div>
+                    <Loader2 size={15} className="spin-icon" />
+                    <span>{confirmStage || 'LOCKING KEYS…'}</span>
                   </>
                 ) : (
                   <>
-                    <div className="price-row">
-                      <span>
-                        {vehicle.displayName} × {fallbackEstimate.days}d
-                      </span>
-                      <span>€{fallbackEstimate.baseTotal}</span>
-                    </div>
-                    <div className="price-divider" />
-                    <div className="price-total-row">
-                      <span>Total</span>
-                      <strong>€{fallbackEstimate.grandTotal} EUR</strong>
-                    </div>
-                    <div className="mock-badge">OFFLINE</div>
+                    <KeyRound size={15} />
+                    <span>LOCK IN KEYS &amp; ROLL OUT</span>
                   </>
                 )}
-
-                <button
-                  type="submit"
-                  className="booking-submit-btn"
-                  disabled={submitting || updatingConfig || (Boolean(mcpOffer) && draftLoading)}
-                >
-                  <Sparkles size={16} />
-                  <span>
-                    {submitting
-                      ? 'Confirming…'
-                      : mcpOffer
-                        ? 'Reserve'
-                        : 'Confirm Demo Booking'}
-                  </span>
-                </button>
-
-                <button type="button" className="booking-cancel-btn" onClick={onClose}>
-                  Back to driving
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
-      </div>
+              </button>
+            )}
+          </div>
+        </footer>
+      </aside>
     </div>
   );
 };
