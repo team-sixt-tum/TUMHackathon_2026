@@ -640,7 +640,8 @@ export const Hud: React.FC<HudProps> = ({
             </div>
           </div>
 
-          {/* Radial Sport Speedometer */}
+          {/* Radial Sport Speedometer (chase view only: in the cockpit the car's own cluster shows it) */}
+          {hud.cameraPerspective !== 'cockpit' && (
           <div className="speedometer-card">
             <svg viewBox="0 0 110 110" className="speedo-svg">
               <circle
@@ -704,6 +705,7 @@ export const Hud: React.FC<HudProps> = ({
               {!hud.isDrifting && hud.isHandbraking && <span className="brake-badge">BRAKE</span>}
             </div>
           </div>
+          )}
         </div>
       )}
     </div>
