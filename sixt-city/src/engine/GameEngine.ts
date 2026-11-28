@@ -6,6 +6,8 @@ import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
 import { RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
+import { UpsellController } from '../upsell/UpsellController';
+import { upsellStore } from '../upsell/upsellStore';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -45,6 +47,8 @@ export class GameEngine {
   private input!: InputManager;
   private readonly audio = new GameAudio();
   private tireEffects!: TireEffects;
+  /** SIXT upgrade run (collectable booking options), maps with a suitable boulevard only */
+  private upsell: UpsellController | null = null;
 
   // Notifications & roadside rescue
   private toast: (HudToast & { expiresAt: number }) | null = null;
@@ -155,6 +159,17 @@ export class GameEngine {
     // upload every car in every level of detail now, so switching later never stalls a frame
     const carRoots = this.vehicleManager.vehicles.map((v) => v.visuals.root);
     this.vehicleManager.forEachLodLevel(() => this.rendererManager.prewarm(carRoots));
+    if (this.gameMap.upsellRun) {
+      this.upsell = new UpsellController(
+        this.rendererManager.scene,
+        this.gameMap,
+        this.physics,
+        this.audio,
+        (title, text, seconds) => this.showToast(title, text, seconds)
+      );
+      this.rendererManager.prewarm([this.upsell.beginPrewarm()]);
+      this.upsell.endPrewarm();
+    }
 
     if (this.disposed) return;
 
@@ -256,6 +271,19 @@ export class GameEngine {
         const v = this.vehicleManager.getActiveVehicle();
         return v ? v.visuals.wheelNodes.map((n) => +n.rotation.x.toFixed(3)) : null;
       },
+      getUpsellTokens: () =>
+        this.upsell?.run.tokens.map((t) => ({ id: t.id, key: t.key, gate: t.gate, x: t.x, z: t.z, s: t.s, state: t.state, available: t.available })) ?? [],
+      getUpsellLoadout: () => {
+        const v = this.vehicleManager.getActiveVehicle();
+        if (!v) return null;
+        return {
+          vehicle: v.config.id,
+          items: upsellStore.getItems(v.config.id).map((i) => i.def.key),
+          loadout: upsellStore.getLoadout(v.config.id),
+          voucher: upsellStore.getVoucherValue(v.config.id),
+        };
+      },
+      getUpsellRun: () => (this.gameMap.upsellRun ? { ...this.gameMap.upsellRun, startS: this.upsell?.run.startS, endS: this.upsell?.run.endS } : null),
       teleportVehicle: (x: number, y: number, z: number, yaw = 0) =>
         this.vehicleManager.getActiveVehicle()?.teleportTo(x, y, z, yaw),
     };
@@ -318,6 +346,10 @@ export class GameEngine {
         this.vehicleManager.getActiveVehicle()
       );
       this.updateDrivingFeedback(frameDt);
+      if (this.upsell) {
+        const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+        this.upsell.update(frameDt, this.rendererManager.camera, car ? car.getPosition(this.tempFocusPos) : null);
+      }
       this.lodTimer += frameDt;
       if (this.lodTimer > 0.1) {
         this.lodTimer = 0;
@@ -352,6 +384,10 @@ export class GameEngine {
     }
     if (this.input.consumePress('KeyC') && this.mode === 'vehicle') {
       this.cameraController.togglePerspective();
+      this.publishHudSnapshot(true);
+    }
+    if (this.input.consumePress('KeyQ') && this.mode === 'vehicle') {
+      this.upsell?.dropLast();
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('KeyM')) {
@@ -437,6 +473,7 @@ export class GameEngine {
     } else {
       this.setRadioWheelOpen(false);
       const exitPos = this.vehicleManager.exitActiveVehicle();
+      this.upsell?.setVehicle(null);
       this.audio.thud(2.2);
       this.rescueTimer = 0;
       this.fade = false;
@@ -459,6 +496,7 @@ export class GameEngine {
     this.rememberSafeSpot(vehicle, true);
     this.flipTimer = 0;
     this.mode = 'vehicle';
+    this.upsell?.setVehicle(vehicle.config);
     this.cameraController.onModeChanged('vehicle', vehicle);
     this.publishHudSnapshot(true);
   }
@@ -508,6 +546,7 @@ export class GameEngine {
       radioTrackIndex: 0,
       radioWheelOpen: false,
       radioWheelSelected: 0,
+      upsell: null,
     };
   }
 
@@ -816,6 +855,7 @@ export class GameEngine {
       radioTrackIndex: this.audio.getTrackIndex(),
       radioWheelOpen: this.radioWheelOpen,
       radioWheelSelected: this.radioWheelSelected,
+      upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
     };
   }
 
@@ -836,6 +876,7 @@ export class GameEngine {
     this.input?.dispose();
     this.audio.dispose();
     this.tireEffects?.dispose();
+    this.upsell?.dispose();
     this.character?.dispose();
     this.vehicleManager?.dispose();
     this.gameMap?.dispose();

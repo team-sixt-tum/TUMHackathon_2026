@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
+import type { UpsellRunPath } from '../../upsell/UpsellRun';
 import { GameMap, MinimapSource, SpawnPose } from '../GameMap';
+import { RoadRouter } from '../RoadRouter';
 import { createBuildingMaterial } from './buildingMaterial';
 import {
   canvasTexture,
@@ -118,6 +120,8 @@ export class MunichMap implements GameMap {
   public playerSpawn: SpawnPose = { x: 0, z: 0, yaw: 0 };
   public vehicleSpawns: SpawnPose[] = [];
   public minimap!: MinimapSource;
+  public upsellRun: UpsellRunPath | null = null;
+  private router: RoadRouter | null = null;
 
   private readonly map: MunichData;
   private readonly buildings: RepairedBuilding[];
@@ -200,6 +204,7 @@ export class MunichMap implements GameMap {
     report(0.78, 'Setting up the SIXT station');
     await yieldToBrowser();
     this.placeSixtStation();
+    this.upsellRun = this.buildUpsellRunPath();
     const bespoke = buildMunichLandmarks({
       physics: this.physics,
       waterPolys: this.waterPolys,
@@ -1079,6 +1084,120 @@ export class MunichMap implements GameMap {
     if (x > 330 && z < 420) return z < -200 ? 'Englischer Garten · Lehel' : 'Lehel';
     if (z > 560) return x < -480 ? 'Ludwigsvorstadt' : 'Isarvorstadt';
     return 'Altstadt';
+  }
+
+  /* ================================================================ upgrade run + routing */
+
+  /**
+   * The upgrade run follows Ludwigstraße from just north of the SIXT station up to the
+   * university (before it narrows at the Siegestor): its OSM pieces are chained into one line.
+   */
+  private buildUpsellRunPath(): UpsellRunPath | null {
+    const roads = this.map.roads.filter((r) => r.n === SIXT_STREET && r.c === 2 && r.w >= 15);
+    const pieces = roads.map((r) => r.p.slice());
+    if (!pieces.length) return null;
+    const rev = (p: number[]) => {
+      const r: number[] = [];
+      for (let i = p.length - 2; i >= 0; i -= 2) r.push(p[i], p[i + 1]);
+      return r;
+    };
+    // start with the piece the station stands on; drive direction north (z decreasing)
+    let start = 0;
+    let bd = Infinity;
+    pieces.forEach((p, i) => {
+      for (let k = 0; k < p.length; k += 2) {
+        const d = Math.hypot(p[k] - SIXT_NEAR.x, p[k + 1] - SIXT_NEAR.z);
+        if (d < bd) {
+          bd = d;
+          start = i;
+        }
+      }
+    });
+    let path = pieces[start];
+    if (path[1] < path[path.length - 1]) path = rev(path);
+    // carriageway width per segment (the boulevard narrows towards the university)
+    let segW: number[] = new Array(path.length / 2 - 1).fill(roads[start].w);
+    const used = new Set([start]);
+    const near = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz) < 2;
+    for (let guard = 0; guard < 40; guard++) {
+      const ex = path[path.length - 2];
+      const ez = path[path.length - 1];
+      let found = -1;
+      let flip = false;
+      pieces.forEach((p, i) => {
+        if (used.has(i) || found >= 0) return;
+        if (near(p[0], p[1], ex, ez)) found = i;
+        else if (near(p[p.length - 2], p[p.length - 1], ex, ez)) {
+          found = i;
+          flip = true;
+        }
+      });
+      if (found < 0) break;
+      used.add(found);
+      const next = flip ? rev(pieces[found]) : pieces[found];
+      path = path.concat(next.slice(2));
+      segW = segW.concat(new Array(next.length / 2 - 1).fill(roads[found].w));
+    }
+    // cut from 55 m past the station (the fleet is parked there) to the end
+    const total = polylineLength(path);
+    let s0 = 0;
+    {
+      // arc length of the station's projection onto the line
+      let acc = 0;
+      let best = Infinity;
+      for (let i = 0; i < path.length - 2; i += 2) {
+        const dx = path[i + 2] - path[i];
+        const dz = path[i + 3] - path[i + 1];
+        const l2 = dx * dx + dz * dz;
+        const len = Math.sqrt(l2);
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((SIXT_NEAR.x - path[i]) * dx + (SIXT_NEAR.z - path[i + 1]) * dz) / l2)) : 0;
+        const d = Math.hypot(path[i] + dx * t - SIXT_NEAR.x, path[i + 1] + dz * t - SIXT_NEAR.z);
+        if (d < best) {
+          best = d;
+          s0 = acc + len * t;
+        }
+        acc += len;
+      }
+    }
+    const from = s0 + 55;
+    const to = total - 4;
+    if (to - from < 200) return null;
+    const out: number[] = [];
+    const widths: number[] = [];
+    const a = samplePolyline(path, from);
+    out.push(a.x, a.z);
+    let acc = 0;
+    for (let i = 0; i < path.length - 2; i += 2) {
+      const start = acc;
+      acc += Math.hypot(path[i + 2] - path[i], path[i + 3] - path[i + 1]);
+      if (acc > from && start < to) widths.push(segW[i / 2]);
+      if (acc > from && acc < to) out.push(path[i + 2], path[i + 3]);
+    }
+    const b = samplePolyline(path, to);
+    out.push(b.x, b.z);
+    return { pts: out, width: Math.min(...widths), widths, name: SIXT_STREET };
+  }
+
+  public findRoute(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {
+    if (!this.router) {
+      const lines: number[][] = [];
+      const inside = (x: number, z: number) => inBox(x, z, PLAY, -3);
+      for (const r of this.map.roads) {
+        if (r.c > 2) continue;
+        let cur: number[] = [];
+        for (let i = 0; i < r.p.length; i += 2) {
+          if (inside(r.p[i], r.p[i + 1])) {
+            cur.push(r.p[i], r.p[i + 1]);
+          } else {
+            if (cur.length >= 4) lines.push(cur);
+            cur = [];
+          }
+        }
+        if (cur.length >= 4) lines.push(cur);
+      }
+      this.router = new RoadRouter(lines);
+    }
+    return this.router.findRoute(fromX, fromZ, toX, toZ);
   }
 
   public getLocationName(x: number, z: number): string {

@@ -28,6 +28,9 @@ import {
 } from '../mcp/sixtMcpService';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
+import { KIND_COLORS, shortPrice } from '../upsell/upsellCatalog';
+import { upsellStore } from '../upsell/upsellStore';
+import { useUpsellVersion } from './UpsellHud';
 
 interface BookingModalProps {
   vehicle: VehicleConfig;
@@ -119,6 +122,18 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
     };
   }, [mcpOffer?.offerMatrixId, mcpOffer?.offerId]);
 
+  // Upgrades collected on the road are written into the cached draft: pick them up here
+  const upsellVersion = useUpsellVersion();
+  useEffect(() => {
+    if (!mcpOffer || updatingConfig) return;
+    const cached = sixtMcpStore.getCachedDraft(mcpOffer.offerMatrixId, mcpOffer.offerId);
+    if (cached && cached !== draft) setDraft(cached);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upsellVersion]);
+  const roadItems = upsellStore.getItems(vehicle.id);
+  const roadVoucher = upsellStore.getVoucherValue(vehicle.id);
+  const parsedTotal = draft ? parseFloat(draft.totalPrice) : NaN;
+
   const handleRefreshSearch = (nextPickup: string, nextReturn: string, nextStationId: string) => {
     setPickupDate(nextPickup);
     setReturnDate(nextReturn);
@@ -175,6 +190,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
       };
       setDraft(nextDraft);
       sixtMcpStore.updateCachedDraft(nextDraft);
+      upsellStore.reconcileWithDraft(vehicle.id, nextDraft);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update protection package');
     } finally {
@@ -204,6 +220,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
       };
       setDraft(nextDraft);
       sixtMcpStore.updateCachedDraft(nextDraft);
+      upsellStore.reconcileWithDraft(vehicle.id, nextDraft);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update add-on');
     } finally {
@@ -212,7 +229,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
   };
 
   const nonProtectionAddons = useMemo(
-    () => (draft?.addons ?? []).filter((a) => !a.is_protection).slice(0, 6),
+    () => {
+      const list = (draft?.addons ?? []).filter((a) => !a.is_protection);
+      const selected = list.filter((a) => a.is_selected);
+      return [...selected, ...list.filter((a) => !a.is_selected)].slice(0, Math.max(6, selected.length));
+    },
     [draft?.addons]
   );
 
@@ -726,7 +747,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
 
                     {selectedAddons.map((a) => (
                       <div className="price-row muted" key={a.charge_code}>
-                        <span>{a.name || a.title || a.charge_code}</span>
+                        <span>
+                          {(a.quantity ?? 1) > 1 ? `${a.quantity}× ` : ''}
+                          {a.name || a.title || a.charge_code}
+                        </span>
                         <span>{a.price_label}</span>
                       </div>
                     ))}
@@ -744,6 +768,39 @@ export const BookingModal: React.FC<BookingModalProps> = ({ vehicle, mcpFleet, o
                         )}
                       </strong>
                     </div>
+
+                    {roadVoucher > 0 && (
+                      <>
+                        <div className="price-row ux-voucher-row">
+                          <span>Road voucher</span>
+                          <span>−{roadVoucher.toFixed(2)} €</span>
+                        </div>
+                        {Number.isFinite(parsedTotal) && (
+                          <div className="price-row muted">
+                            <span>You pay at pickup</span>
+                            <span>{Math.max(0, parsedTotal - roadVoucher).toFixed(2)} €</span>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {roadItems.length > 0 && (
+                      <div className="ux-booking-road">
+                        <span className="ux-booking-road-label">Collected on the road</span>
+                        <div className="ux-booking-road-list">
+                          {roadItems.map(({ entry, def }) => (
+                            <span
+                              key={entry.tokenId}
+                              className="ux-booking-road-item"
+                              style={{ ['--ux-c' as string]: KIND_COLORS[def.kind] }}
+                            >
+                              {def.title}
+                              <em>{shortPrice(def)}</em>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="mock-badge live-mcp">
                       {mcpFleet.source === 'snapshot'

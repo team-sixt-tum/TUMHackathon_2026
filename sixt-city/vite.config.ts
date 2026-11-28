@@ -62,6 +62,7 @@ interface SnapshotDraftState {
     title?: string;
     price_label: string;
     is_selected: boolean;
+    quantity?: number;
     is_protection?: boolean;
     icon_url?: string;
   }>;
@@ -134,7 +135,8 @@ function createMunichSnapshotResponder() {
     for (const addon of d.addons) {
       if (!addon.is_selected) continue;
       const p = parsePriceNumber(addon.price_label);
-      total += p.perDay ? p.amount * d.days : p.amount;
+      const qty = Math.max(1, addon.quantity ?? 1);
+      total += (p.perDay ? p.amount * d.days : p.amount) * qty;
     }
     return `${total.toFixed(2)} ${d.currency}`;
   };
@@ -329,7 +331,10 @@ function createMunichSnapshotResponder() {
       if (Array.isArray(args.product_options)) {
         for (const opt of args.product_options as Array<{ charge_code: string; quantity: number }>) {
           const item = draft.addons.find((a) => a.charge_code === opt.charge_code);
-          if (item) item.is_selected = opt.quantity > 0;
+          if (item) {
+            item.is_selected = opt.quantity > 0;
+            item.quantity = opt.quantity > 0 ? opt.quantity : undefined;
+          }
         }
       }
       return {

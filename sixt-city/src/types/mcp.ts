@@ -102,6 +102,8 @@ export interface McpAddOn {
   price_label: string;
   max_quantity?: number;
   is_selected: boolean;
+  /** selected quantity (child seats, extra drivers) */
+  quantity?: number;
   is_protection?: boolean;
   icon_url?: string;
 }

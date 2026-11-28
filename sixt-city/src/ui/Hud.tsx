@@ -25,6 +25,7 @@ import { formatMcpPrice, sixtMcpStore } from '../mcp/sixtMcpService';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from '../types/game';
 import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { Minimap } from './Minimap';
+import { UpsellFeed, UpsellTray } from './UpsellHud';
 
 interface HudProps {
   hud: HudSnapshot;
@@ -233,6 +234,7 @@ export const Hud: React.FC<HudProps> = ({
                   ['C', 'Kamera: ' + (hud.cameraPerspective === 'cockpit' ? 'Innen' : 'Außen')],
                   ['E', 'Aussteigen'],
                   ['X', 'Auto zurücksetzen'],
+                  ['Q', 'Upgrade abwerfen'],
                   ['B', 'Buchen'],
                   ['R', 'Radio-Rad'],
                   ['N', 'Nächster Song'],
@@ -285,6 +287,8 @@ export const Hud: React.FC<HudProps> = ({
           playerYaw={hud.playerYaw}
           vehicles={hud.vehicles}
           currentStreet={hud.currentStreet}
+          route={hud.upsell?.route}
+          upsellMarkers={hud.upsell?.markers}
         />
 
       </div>
@@ -400,11 +404,16 @@ export const Hud: React.FC<HudProps> = ({
         <div className="look-hint fx-hint">CLICK TO LOOK AROUND</div>
       )}
 
+      {hud.mode === 'vehicle' && hud.activeVehicle && hud.upsell && (
+        <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+      )}
+
       {/* BOTTOM RIGHT: DRIVING TELEMETRY, SPEEDOMETER & BOOKING CTA */}
       {hud.mode === 'vehicle' && hud.activeVehicle && (
         <div className="hud-bottom-right">
           {/* Slim active car strip */}
           <div className="fx-drive-strip">
+            {hud.upsell && <UpsellTray state={hud.upsell} vehicle={hud.activeVehicle} />}
             <div className="fx-drive-name">{hud.activeVehicle.displayName}</div>
             <button
               type="button"

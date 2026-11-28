@@ -372,6 +372,38 @@ export class GameAudio {
     src.stop(t + 0.4);
   }
 
+  /**
+   * Upgrade pickup jingle: a quick bright arpeggio (vouchers get a coin-like double ping,
+   * protection a calmer major chord); refused pickups a short low buzz.
+   */
+  public pickup(kind: 'extra' | 'protection' | 'voucher' | 'reject'): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const t0 = ctx.currentTime;
+    const notes: Record<typeof kind, number[]> = {
+      extra: [659.25, 987.77, 1318.5],
+      protection: [523.25, 659.25, 783.99, 1046.5],
+      voucher: [1567.98, 2093.0],
+      reject: [196, 155.56],
+    };
+    const step = kind === 'voucher' ? 0.085 : kind === 'reject' ? 0.09 : 0.055;
+    notes[kind].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = kind === 'reject' ? 'square' : i === 0 ? 'triangle' : 'sine';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      const t = t0 + i * step;
+      const peak = kind === 'reject' ? 0.06 : 0.14;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'reject' ? 0.16 : 0.42));
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+  }
+
   public dispose(): void {
     if (this.radioEl) {
       this.radioEl.pause();

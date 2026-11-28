@@ -50,6 +50,7 @@ const INITIAL_HUD: HudSnapshot = {
   pointerLocked: false,
   quality: 'high',
   debugMode: false,
+  upsell: null,
 };
 
 export const App: React.FC = () => {

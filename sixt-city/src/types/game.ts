@@ -125,6 +125,29 @@ export interface MinimapVehicleMarker {
   color: string;
 }
 
+/** Pickup / drop notification of the upgrade run */
+export interface UpsellFeedItem {
+  id: number;
+  /** item key (catalogue) for the icon */
+  icon: string;
+  kind: 'extra' | 'protection' | 'voucher';
+  title: string;
+  detail: string;
+  tone: 'add' | 'reject' | 'drop';
+}
+
+/** Upgrade run state for the HUD (only while driving) */
+export interface UpsellHud {
+  /** minimap navigation line (flat x, z), null when nothing is left to collect */
+  route: number[] | null;
+  /** tokens still on the road: x, z, kind index (0 extra, 1 protection, 2 voucher) */
+  markers: number[];
+  onRun: boolean;
+  remaining: number;
+  total: number;
+  feed: UpsellFeedItem[];
+}
+
 export interface HudToast {
   id: number;
   title: string;
@@ -177,6 +200,7 @@ export interface HudSnapshot {
   pointerLocked: boolean;
   quality: GraphicsQuality;
   debugMode: boolean;
+  upsell: UpsellHud | null;
 }
 
 export interface BookingExtra {

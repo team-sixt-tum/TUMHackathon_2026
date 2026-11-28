@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { UpsellRunPath } from '../upsell/UpsellRun';
 
 export type MapId = 'munich' | 'miami';
 
@@ -55,6 +56,12 @@ export interface GameMap {
   readonly followShadows: boolean;
   /** Required map data attribution shown in the HUD (e.g. OpenStreetMap) */
   readonly attribution?: string;
+
+  /** Boulevard the SIXT upgrade run (collectable booking options) is laid out on */
+  readonly upsellRun?: UpsellRunPath | null;
+
+  /** Drivable route (flat [x0, z0, ...]) between two points, for the minimap navigation */
+  findRoute?(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null;
 
   getLocationName(x: number, z: number): string;
   /** A street or parking area: a good place to put a rescued car back */

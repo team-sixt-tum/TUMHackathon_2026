@@ -7,7 +7,12 @@ interface MinimapProps {
   playerYaw: number;
   vehicles: MinimapVehicleMarker[];
   currentStreet: string;
+  /** upgrade run navigation (flat x, z) and the tokens still on the road (x, z, kind) */
+  route?: number[] | null;
+  upsellMarkers?: number[];
 }
+
+const MARKER_COLORS = ['#ff6a00', '#2fd2ff', '#ffd23f'];
 
 const MAP_SIZE = 186;
 
@@ -17,6 +22,8 @@ export const Minimap: React.FC<MinimapProps> = ({
   playerYaw,
   vehicles,
   currentStreet,
+  route,
+  upsellMarkers,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -55,6 +62,51 @@ export const Minimap: React.FC<MinimapProps> = ({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
       ctx.drawImage(src.canvas, sx, sz, sw, sw, 0, 0, MAP_SIZE, MAP_SIZE);
+    }
+
+    // Upgrade run: GPS line to the next upgrades (dark casing + bright core, like a satnav)
+    if (route && route.length >= 4) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(wx(route[0]), wz(route[1]));
+      for (let i = 2; i < route.length; i += 2) ctx.lineTo(wx(route[i]), wz(route[i + 1]));
+      ctx.strokeStyle = 'rgba(10, 12, 16, 0.85)';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = '#b06bff';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (upsellMarkers) {
+      for (let i = 0; i < upsellMarkers.length; i += 3) {
+        let mx = wx(upsellMarkers[i]);
+        let mz = wz(upsellMarkers[i + 1]);
+        // keep far tokens on the rim so the direction stays readable
+        const dx = mx - MAP_SIZE / 2;
+        const dz = mz - MAP_SIZE / 2;
+        const d = Math.hypot(dx, dz);
+        const rim = MAP_SIZE / 2 - 8;
+        if (d > rim) {
+          if (i > 0) continue; // only the next one sticks to the edge
+          mx = MAP_SIZE / 2 + (dx / d) * rim;
+          mz = MAP_SIZE / 2 + (dz / d) * rim;
+        }
+        ctx.fillStyle = '#0b0d12';
+        ctx.beginPath();
+        ctx.arc(mx, mz, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = MARKER_COLORS[upsellMarkers[i + 2]] ?? MARKER_COLORS[0];
+        ctx.beginPath();
+        ctx.moveTo(mx, mz - 3.4);
+        ctx.lineTo(mx + 3.4, mz);
+        ctx.lineTo(mx, mz + 3.4);
+        ctx.lineTo(mx - 3.4, mz);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     // Fleet vehicle markers
@@ -114,7 +166,7 @@ export const Minimap: React.FC<MinimapProps> = ({
     ctx.fillText('N', MAP_SIZE * 0.5, 13.5);
 
     ctx.restore();
-  }, [playerX, playerZ, playerYaw, vehicles]);
+  }, [playerX, playerZ, playerYaw, vehicles, route, upsellMarkers]);
 
   return (
     <div className="minimap-shell">

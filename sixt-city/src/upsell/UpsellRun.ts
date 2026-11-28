@@ -1,0 +1,718 @@
+import * as THREE from 'three';
+import type { PhysicsWorld } from '../engine/PhysicsWorld';
+import { KIND_COLORS, RUN_LAYOUT, UpsellItemDef, UpsellKind, shortPrice } from './upsellCatalog';
+import { loadUpsellIcon } from './upsellIcons';
+
+/** Road the upgrade run is laid out on (flat [x0, z0, x1, z1, ...] in drive direction) */
+export interface UpsellRunPath {
+  pts: number[];
+  /** narrowest carriageway width in metres */
+  width: number;
+  /** carriageway width per path segment */
+  widths?: number[];
+  name: string;
+}
+
+export interface UpsellToken {
+  id: number;
+  key: string;
+  gate: number;
+  side: -1 | 1;
+  s: number;
+  x: number;
+  z: number;
+  root: THREE.Group;
+  float: THREE.Group;
+  chip: THREE.Mesh;
+  beam: THREE.Mesh;
+  ground: THREE.Mesh;
+  label: THREE.Sprite;
+  labelKey: string;
+  phase: number;
+  /** offered for the current car and not collected */
+  available: boolean;
+  state: 'idle' | 'collecting' | 'hidden';
+  anim: number;
+  /** red flash after a refused pickup */
+  reject: number;
+  /** the car is inside the pickup radius (one trigger per pass) */
+  inside: boolean;
+}
+
+export interface UpsellPickup {
+  token: UpsellToken;
+}
+
+interface Burst {
+  ring: THREE.Mesh;
+  sparks: THREE.Points;
+  vel: Float32Array;
+  t: number;
+  active: boolean;
+}
+
+const FLOAT_Y = 1.35;
+const PICK_RADIUS = 2.35;
+const VIEW_DIST = 340;
+const LABEL_DIST = 70;
+const COLLECT_TIME = 0.5;
+const BURST_TIME = 0.55;
+const SPARKS = 18;
+
+/* ------------------------------------------------------------------ textures */
+
+/** Oswald / Anton (the HUD fonts) may still be downloading when the first signs are drawn */
+const fontsReady: Promise<unknown> =
+  typeof document !== 'undefined' && document.fonts
+    ? Promise.all([document.fonts.load("600 46px Oswald"), document.fonts.load("84px Anton")]).catch(() => undefined)
+    : Promise.resolve();
+
+function canvasTex(
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+  usesText = false
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  draw(ctx);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (usesText) {
+    void fontsReady.then(() => {
+      ctx.clearRect(0, 0, w, h);
+      draw(ctx);
+      t.needsUpdate = true;
+    });
+  }
+  return t;
+}
+
+/** Vertical light beam: bright at the bottom, fading out upwards */
+function beamTexture(): THREE.CanvasTexture {
+  return canvasTex(8, 128, (ctx) => {
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.12)');
+    g.addColorStop(0.85, 'rgba(255,255,255,0.45)');
+    g.addColorStop(1, 'rgba(255,255,255,0.8)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, 128);
+  });
+}
+
+/** Ground halo: a soft disc with a crisp ring */
+function groundTexture(): THREE.CanvasTexture {
+  return canvasTex(128, 128, (ctx) => {
+    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+    g.addColorStop(0.8, 'rgba(255,255,255,0.05)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(64, 64, 50, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+}
+
+function sparkTexture(): THREE.CanvasTexture {
+  return canvasTex(32, 32, (ctx) => {
+    const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.6)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 32, 32);
+  });
+}
+
+/** Chip face: dark glass disc, coloured rim, white pictogram (drawn once the SVG has loaded) */
+function chipFaceTexture(def: UpsellItemDef): THREE.CanvasTexture {
+  const color = KIND_COLORS[def.kind];
+  const S = 256;
+  const tex = canvasTex(S, S, (ctx) => drawChipFace(ctx, S, color, null, def));
+  void Promise.all([loadUpsellIcon(def.icon, 2.2), fontsReady]).then(([img]) => {
+    const ctx = (tex.image as HTMLCanvasElement).getContext('2d')!;
+    drawChipFace(ctx, S, color, img, def);
+    tex.needsUpdate = true;
+  });
+  return tex;
+}
+
+function drawChipFace(
+  ctx: CanvasRenderingContext2D,
+  S: number,
+  color: string,
+  icon: HTMLImageElement | null,
+  def: UpsellItemDef
+): void {
+  ctx.clearRect(0, 0, S, S);
+  const g = ctx.createRadialGradient(S * 0.42, S * 0.36, S * 0.05, S / 2, S / 2, S / 2);
+  g.addColorStop(0, '#2b2f38');
+  g.addColorStop(1, '#0b0d12');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = S * 0.06;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S * 0.43, 0, Math.PI * 2);
+  ctx.stroke();
+  if (icon) {
+    const k = S * 0.5;
+    ctx.drawImage(icon, (S - k) / 2, (S - k) / 2 - (def.kind === 'voucher' ? S * 0.04 : 0), k, k);
+  }
+  if (def.kind === 'voucher') {
+    ctx.fillStyle = color;
+    ctx.font = `700 ${Math.round(S * 0.13)}px Oswald, 'Arial Narrow', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`-${def.value}€`, S / 2, S * 0.83);
+  }
+}
+
+/** Floating sign: name + price, GTA-style condensed type */
+function labelTexture(def: UpsellItemDef): THREE.CanvasTexture {
+  const W = 512;
+  const H = 128;
+  return canvasTex(W, H, (ctx) => {
+    const color = KIND_COLORS[def.kind];
+    ctx.fillStyle = 'rgba(8,10,14,0.72)';
+    roundRect(ctx, 6, 14, W - 12, H - 28, 18);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.fillRect(6 + 18, H - 18, W - 48, 4);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 46px Oswald, 'Arial Narrow', sans-serif`;
+    ctx.fillText(def.title.toUpperCase(), W / 2, 62);
+    ctx.fillStyle = color;
+    ctx.font = `500 30px Oswald, 'Arial Narrow', sans-serif`;
+    ctx.fillText(shortPrice(def).toUpperCase(), W / 2, 98);
+  }, true);
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function bannerTexture(title: string, sub: string): THREE.CanvasTexture {
+  return canvasTex(1024, 160, (ctx) => {
+    const g = ctx.createLinearGradient(0, 0, 1024, 0);
+    g.addColorStop(0, '#ff5f00');
+    g.addColorStop(1, '#ff8a1f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1024, 160);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    for (let x = -160; x < 1024; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 160);
+      ctx.lineTo(x + 24, 160);
+      ctx.lineTo(x + 104, 0);
+      ctx.lineTo(x + 80, 0);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = `400 84px Anton, Oswald, Impact, sans-serif`;
+    ctx.fillText(title, 512, 98);
+    ctx.font = `600 26px Oswald, 'Arial Narrow', sans-serif`;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillText(sub, 512, 140);
+  }, true);
+}
+
+/* ------------------------------------------------------------------ path */
+
+class PathSampler {
+  private readonly cum: number[] = [0];
+  public readonly length: number;
+
+  constructor(private readonly p: number[]) {
+    let acc = 0;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      acc += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+      this.cum.push(acc);
+    }
+    this.length = acc;
+  }
+
+  public at(s: number): { x: number; z: number; dx: number; dz: number; seg: number } {
+    const p = this.p;
+    const c = this.cum;
+    s = Math.max(0, Math.min(this.length, s));
+    let i = 0;
+    while (i < c.length - 2 && c[i + 1] < s) i++;
+    const len = c[i + 1] - c[i] || 1e-6;
+    const t = (s - c[i]) / len;
+    const x1 = p[i * 2];
+    const z1 = p[i * 2 + 1];
+    const dx = (p[i * 2 + 2] - x1) / len;
+    const dz = (p[i * 2 + 3] - z1) / len;
+    return { x: x1 + dx * len * t, z: z1 + dz * len * t, dx, dz, seg: i };
+  }
+
+  /** arc length and signed lateral offset (right = +) of the closest point */
+  public project(x: number, z: number): { s: number; lateral: number; dist: number } {
+    const p = this.p;
+    let best = { s: 0, lateral: 0, dist: Infinity };
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const x1 = p[i];
+      const z1 = p[i + 1];
+      const dx = p[i + 2] - x1;
+      const dz = p[i + 3] - z1;
+      const l2 = dx * dx + dz * dz;
+      let t = l2 > 0 ? ((x - x1) * dx + (z - z1) * dz) / l2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = x1 + dx * t;
+      const pz = z1 + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < best.dist) {
+        const len = Math.sqrt(l2) || 1e-6;
+        // right of heading (dx, dz) is (-dz, dx)
+        const lateral = ((x - px) * -dz + (z - pz) * dx) / len;
+        best = { s: this.cum[i / 2] + len * t, lateral, dist: d };
+      }
+    }
+    return best;
+  }
+
+  /** polyline from s0 to s1 (flat xz), sampled at the path vertices */
+  public slice(s0: number, s1: number): number[] {
+    const out: number[] = [];
+    const a = this.at(s0);
+    out.push(a.x, a.z);
+    for (let i = 1; i < this.cum.length - 1; i++) {
+      if (this.cum[i] > s0 && this.cum[i] < s1) out.push(this.p[i * 2], this.p[i * 2 + 1]);
+    }
+    const b = this.at(s1);
+    out.push(b.x, b.z);
+    return out;
+  }
+}
+
+/* ------------------------------------------------------------------ run */
+
+/**
+ * The SIXT upgrade run: a two-lane gauntlet of floating booking options on a boulevard.
+ * Drive through a token to add the option to the car's booking; steer around it to skip it.
+ * Cheap to draw: shared geometry and materials, additive glow (no lights), distance culled.
+ */
+export class UpsellRun {
+  public readonly group = new THREE.Group();
+  public readonly tokens: UpsellToken[] = [];
+  public readonly startS: number;
+  public readonly endS: number;
+  private readonly sampler: PathSampler;
+  private readonly path: UpsellRunPath;
+
+  private readonly chipGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.16, 48, 1);
+  private readonly haloGeo = new THREE.TorusGeometry(0.86, 0.035, 8, 64);
+  private readonly beamGeo = new THREE.CylinderGeometry(0.34, 0.5, 7, 24, 1, true);
+  private readonly groundGeo = new THREE.PlaneGeometry(2.8, 2.8);
+  private readonly sideMats = new Map<UpsellKind | 'reject', THREE.MeshBasicMaterial>();
+  private readonly haloMats = new Map<UpsellKind, THREE.MeshBasicMaterial>();
+  private readonly beamMats = new Map<UpsellKind, THREE.MeshBasicMaterial>();
+  private readonly groundMats = new Map<UpsellKind, THREE.MeshBasicMaterial>();
+  private readonly faceMats = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly labelMats = new Map<string, THREE.SpriteMaterial>();
+  private readonly textures: THREE.Texture[] = [];
+  private readonly beamTex = beamTexture();
+  private readonly groundTex = groundTexture();
+  private readonly sparkTex = sparkTexture();
+  private readonly bursts: Burst[] = [];
+  private catalog: Map<string, UpsellItemDef> = new Map();
+  private time = 0;
+
+  constructor(scene: THREE.Scene, path: UpsellRunPath, physics?: PhysicsWorld) {
+    this.path = path;
+    this.sampler = new PathSampler(path.pts);
+    this.group.name = 'UpsellRun';
+    this.textures.push(this.beamTex, this.groundTex, this.sparkTex);
+
+    const L = this.sampler.length;
+    const gates = RUN_LAYOUT.length;
+    this.startS = Math.min(30, L * 0.08);
+    this.endS = L - Math.min(20, L * 0.05);
+    const spacing = (this.endS - this.startS - 30) / Math.max(1, gates - 1);
+
+    for (const kind of ['extra', 'protection', 'voucher'] as UpsellKind[]) {
+      const c = new THREE.Color(KIND_COLORS[kind]);
+      this.sideMats.set(kind, new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(2.4), toneMapped: false }));
+      this.haloMats.set(
+        kind,
+        new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(2.2), toneMapped: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      this.beamMats.set(
+        kind,
+        new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(0.42), map: this.beamTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+      );
+      this.groundMats.set(
+        kind,
+        new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(1.4), map: this.groundTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 })
+      );
+    }
+    this.sideMats.set('reject', new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff2a3a').multiplyScalar(2.6), toneMapped: false }));
+
+    RUN_LAYOUT.forEach((pair, gate) => {
+      pair.forEach((key, li) => {
+        if (!key) return;
+        const side: -1 | 1 = li === 0 ? -1 : 1;
+        const s = this.startS + 30 + gate * spacing;
+        const p = this.sampler.at(s);
+        // centre of each half of the carriageway
+        const lane = Math.min(5.2, Math.max(2.2, (path.widths?.[p.seg] ?? path.width) / 4));
+        const x = p.x + -p.dz * side * lane;
+        const z = p.z + p.dx * side * lane;
+        this.tokens.push(this.createToken(gate * 2 + li, key, gate, side, s, x, z));
+      });
+    });
+
+    this.buildArch(this.startS, 'SIXT UPGRADE RUN', 'DRIVE THROUGH TO ADD  •  Q TO DROP', physics);
+    this.buildArch(this.endS, 'FINISH', 'UPGRADES SAVED TO YOUR BOOKING', physics);
+    for (let i = 0; i < 4; i++) this.bursts.push(this.createBurst());
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+
+  private createToken(id: number, key: string, gate: number, side: -1 | 1, s: number, x: number, z: number): UpsellToken {
+    const kind: UpsellKind = key.startsWith('voucher') ? 'voucher' : key.startsWith('pkg') ? 'protection' : 'extra';
+    const root = new THREE.Group();
+    root.position.set(x, 0, z);
+    const float = new THREE.Group();
+    float.position.y = FLOAT_Y;
+    root.add(float);
+
+    const chip = new THREE.Mesh(this.chipGeo, [this.sideMats.get(kind)!, this.sideMats.get(kind)!, this.sideMats.get(kind)!]);
+    chip.rotation.x = Math.PI / 2;
+    float.add(chip);
+    const halo = new THREE.Mesh(this.haloGeo, this.haloMats.get(kind)!);
+    float.add(halo);
+
+    const beam = new THREE.Mesh(this.beamGeo, this.beamMats.get(kind)!);
+    beam.position.y = 3.5;
+    beam.renderOrder = 2;
+    root.add(beam);
+    const ground = new THREE.Mesh(this.groundGeo, this.groundMats.get(kind)!);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0.04;
+    ground.renderOrder = 1;
+    root.add(ground);
+
+    const label = new THREE.Sprite();
+    label.position.y = FLOAT_Y + 1.5;
+    label.scale.set(3.4, 0.85, 1);
+    label.renderOrder = 3;
+    root.add(label);
+
+    for (const o of [chip, halo, beam, ground, label]) o.castShadow = o.receiveShadow = false;
+    this.group.add(root);
+    return {
+      id, key, gate, side, s, x, z, root, float, chip, beam, ground, label,
+      labelKey: '', phase: id * 1.7, available: false, state: 'hidden', anim: 0, reject: 0, inside: false,
+    };
+  }
+
+  private buildArch(s: number, title: string, sub: string, physics?: PhysicsWorld): void {
+    const p = this.sampler.at(s);
+    const half = (this.path.widths?.[p.seg] ?? this.path.width) / 2 + 0.6;
+    const arch = new THREE.Group();
+    arch.position.set(p.x, 0, p.z);
+    arch.rotation.y = Math.atan2(p.dx, p.dz);
+    const metal = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.7, roughness: 0.35 });
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(2.2), toneMapped: false });
+    const pylonGeo = new THREE.BoxGeometry(0.5, 6, 0.5);
+    const stripGeo = new THREE.BoxGeometry(0.08, 5.6, 0.52);
+    for (const sx of [-1, 1]) {
+      const pylon = new THREE.Mesh(pylonGeo, metal);
+      pylon.position.set(sx * half, 3, 0);
+      pylon.castShadow = true;
+      arch.add(pylon);
+      const strip = new THREE.Mesh(stripGeo, glow);
+      strip.position.set(sx * (half - 0.27), 3, 0);
+      arch.add(strip);
+      const wx = p.x + -p.dz * sx * half;
+      const wz = p.z + p.dx * sx * half;
+      physics?.addStaticCylinder(wx, 3, wz, 3, 0.35);
+    }
+    const beamGeo = new THREE.BoxGeometry(half * 2 + 0.5, 0.35, 0.5);
+    const top = new THREE.Mesh(beamGeo, metal);
+    top.position.y = 6.1;
+    arch.add(top);
+    const tex = bannerTexture(title, sub);
+    this.textures.push(tex);
+    const bannerMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(1.15, 1.15, 1.15) });
+    const bw = Math.min(half * 2 - 1.2, 14);
+    const bannerGeo = new THREE.PlaneGeometry(bw, bw * (160 / 1024));
+    for (const dir of [1, -1]) {
+      const banner = new THREE.Mesh(bannerGeo, bannerMat);
+      banner.position.set(0, 5.25, -dir * 0.27);
+      banner.rotation.y = dir === 1 ? Math.PI : 0;
+      arch.add(banner);
+    }
+    // glowing start line across the road
+    const line = new THREE.Mesh(
+      new THREE.PlaneGeometry(half * 2 - 1.2, 0.5),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a00').multiplyScalar(1.6), toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
+    );
+    line.rotation.x = -Math.PI / 2;
+    line.position.y = 0.03;
+    arch.add(line);
+    this.group.add(arch);
+  }
+
+  private createBurst(): Burst {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 0.95, 48),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+    );
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3));
+    const sparks = new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({ size: 0.32, map: this.sparkTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    );
+    ring.visible = sparks.visible = false;
+    ring.frustumCulled = sparks.frustumCulled = false;
+    this.group.add(ring, sparks);
+    return { ring, sparks, vel: new Float32Array(SPARKS * 3), t: 0, active: false };
+  }
+
+  private fireBurst(token: UpsellToken, kind: UpsellKind | 'reject'): void {
+    const b = this.bursts.find((x) => !x.active) ?? this.bursts[0];
+    b.active = true;
+    b.t = 0;
+    const color = new THREE.Color(kind === 'reject' ? '#ff2a3a' : KIND_COLORS[kind]).multiplyScalar(2.4);
+    (b.ring.material as THREE.MeshBasicMaterial).color.copy(color);
+    (b.sparks.material as THREE.PointsMaterial).color.copy(color);
+    const wx = token.x;
+    const wy = token.float.position.y;
+    const wz = token.z;
+    b.ring.position.set(wx, wy, wz);
+    const pos = b.sparks.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < SPARKS; i++) {
+      pos.setXYZ(i, wx, wy, wz);
+      const a = (i / SPARKS) * Math.PI * 2;
+      const up = 2 + Math.random() * 3;
+      const sp = 3 + Math.random() * 3;
+      b.vel[i * 3] = Math.cos(a) * sp;
+      b.vel[i * 3 + 1] = up;
+      b.vel[i * 3 + 2] = Math.sin(a) * sp;
+    }
+    pos.needsUpdate = true;
+    b.ring.visible = b.sparks.visible = true;
+  }
+
+  /** Item definitions of the car you sit in (live MCP prices and only the options its offer has) */
+  public setCatalog(catalog: Map<string, UpsellItemDef>, isCollected: (tokenId: number) => boolean): void {
+    this.catalog = catalog;
+    for (const t of this.tokens) {
+      const def = catalog.get(t.key);
+      const wasAvailable = t.available;
+      t.available = !!def && !isCollected(t.id);
+      if (!def) continue;
+      this.applyDef(t, def);
+      if (t.available && !wasAvailable && t.state !== 'collecting') {
+        t.state = 'idle';
+        t.anim = 0;
+        // a dropped upgrade only re-arms once the car has driven away from it
+        t.inside = true;
+        t.float.scale.setScalar(1);
+        t.beam.scale.set(1, 1, 1);
+        t.ground.scale.setScalar(1);
+      }
+      if (!t.available && t.state === 'idle') t.state = 'hidden';
+    }
+  }
+
+  private applyDef(t: UpsellToken, def: UpsellItemDef): void {
+    const faceKey = `${def.kind}:${def.icon}:${def.value ?? ''}`;
+    let face = this.faceMats.get(faceKey);
+    if (!face) {
+      const tex = chipFaceTexture(def);
+      this.textures.push(tex);
+      face = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(1.5, 1.5, 1.5) });
+      this.faceMats.set(faceKey, face);
+    }
+    const side = this.sideMats.get(def.kind)!;
+    t.chip.material = [side, face, face];
+
+    const labelKey = `${def.key}|${def.title}|${def.priceLabel}`;
+    if (t.labelKey !== labelKey) {
+      let mat = this.labelMats.get(labelKey);
+      if (!mat) {
+        const tex = labelTexture(def);
+        this.textures.push(tex);
+        mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
+        this.labelMats.set(labelKey, mat);
+      }
+      t.label.material = mat;
+      t.labelKey = labelKey;
+    }
+  }
+
+  public setActive(active: boolean): void {
+    this.group.visible = active;
+  }
+
+  /** Every token (for shader warm-up while the loading screen is still up) */
+  public showAllForPrewarm(catalog: Map<string, UpsellItemDef>): void {
+    this.setCatalog(catalog, () => false);
+    this.group.visible = true;
+  }
+
+  /**
+   * Animates the tokens and returns those the car drove into this frame.
+   * car = null while on foot (the run is hidden then).
+   */
+  public update(dt: number, camera: THREE.Camera, car: THREE.Vector3 | null): UpsellPickup[] {
+    this.time += dt;
+    const out: UpsellPickup[] = [];
+    if (!this.group.visible) return out;
+    const cam = camera.position;
+    const t = this.time;
+    for (const tk of this.tokens) {
+      if (tk.state === 'hidden') {
+        tk.root.visible = false;
+        continue;
+      }
+      const dist = Math.hypot(tk.x - cam.x, tk.z - cam.z);
+      tk.root.visible = dist < VIEW_DIST;
+      if (!tk.root.visible) continue;
+
+      if (tk.state === 'collecting') {
+        tk.anim += dt / COLLECT_TIME;
+        const a = Math.min(1, tk.anim);
+        const pop = a < 0.25 ? 1 + a * 2.4 : 1.6 * (1 - (a - 0.25) / 0.75);
+        tk.float.scale.setScalar(Math.max(0.001, pop));
+        tk.float.position.y = FLOAT_Y + a * 2.2;
+        tk.float.rotation.y += dt * 18;
+        tk.beam.scale.set(Math.max(0.001, 1 - a), 1, Math.max(0.001, 1 - a));
+        tk.ground.scale.setScalar(Math.max(0.001, 1 + a * 1.5));
+        (tk.ground as THREE.Mesh).visible = a < 0.85;
+        tk.label.visible = false;
+        if (a >= 1) {
+          tk.state = 'hidden';
+          tk.root.visible = false;
+          tk.ground.visible = true;
+        }
+        continue;
+      }
+
+      // idle: bob and spin
+      tk.float.position.y = FLOAT_Y + Math.sin(t * 2.2 + tk.phase) * 0.12;
+      tk.float.rotation.y = t * 1.9 + tk.phase;
+      const pulse = 1 + Math.sin(t * 4 + tk.phase) * 0.04;
+      tk.ground.scale.setScalar(pulse);
+      tk.label.visible = dist < LABEL_DIST;
+      if (tk.reject > 0) {
+        tk.reject -= dt;
+        const shake = Math.sin(tk.reject * 60) * 0.08 * Math.max(0, tk.reject);
+        tk.float.position.x = shake;
+        if (tk.reject <= 0) {
+          const def = this.catalog.get(tk.key);
+          if (def) this.applyDef(tk, def);
+          tk.float.position.x = 0;
+        }
+      }
+
+      if (car) {
+        const d = Math.hypot(car.x - tk.x, car.z - tk.z);
+        if (d < PICK_RADIUS && !tk.inside) {
+          tk.inside = true;
+          out.push({ token: tk });
+        } else if (d > PICK_RADIUS + 1.5) {
+          tk.inside = false;
+        }
+      }
+    }
+
+    for (const b of this.bursts) {
+      if (!b.active) continue;
+      b.t += dt;
+      const a = b.t / BURST_TIME;
+      if (a >= 1) {
+        b.active = false;
+        b.ring.visible = b.sparks.visible = false;
+        continue;
+      }
+      b.ring.quaternion.copy(camera.quaternion);
+      b.ring.scale.setScalar(1 + a * 3.2);
+      (b.ring.material as THREE.MeshBasicMaterial).opacity = (1 - a) * (1 - a);
+      const pos = b.sparks.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < SPARKS; i++) {
+        b.vel[i * 3 + 1] -= 9 * dt;
+        pos.setXYZ(i, pos.getX(i) + b.vel[i * 3] * dt, pos.getY(i) + b.vel[i * 3 + 1] * dt, pos.getZ(i) + b.vel[i * 3 + 2] * dt);
+      }
+      pos.needsUpdate = true;
+      (b.sparks.material as THREE.PointsMaterial).opacity = 1 - a;
+    }
+    return out;
+  }
+
+  /** Pickup accepted: the token pops and flies up */
+  public collect(token: UpsellToken): void {
+    const def = this.catalog.get(token.key);
+    token.state = 'collecting';
+    token.anim = 0;
+    token.available = false;
+    this.fireBurst(token, def?.kind ?? 'extra');
+  }
+
+  /** Pickup refused by a smart rule: red flash, the token stays */
+  public reject(token: UpsellToken): void {
+    token.reject = 0.6;
+    const red = this.sideMats.get('reject')!;
+    const mats = token.chip.material as THREE.Material[];
+    token.chip.material = [red, mats[1], mats[2]];
+    this.fireBurst(token, 'reject');
+  }
+
+  /* -------------------------------------------------------------- navigation */
+
+  /** Where the run is relative to (x, z): progress along it and whether the car is on it */
+  public locate(x: number, z: number): { s: number; onRun: boolean } {
+    const pr = this.sampler.project(x, z);
+    const onRun = pr.dist < this.path.width / 2 + 6 && pr.s > this.startS - 25 && pr.s < this.endS + 5;
+    return { s: pr.s, onRun };
+  }
+
+  /** Tokens still on the road for this car, in run order */
+  public remaining(): UpsellToken[] {
+    return this.tokens.filter((t) => t.available && t.state === 'idle').sort((a, b) => a.s - b.s);
+  }
+
+  /** Point in front of the start arch where the route to the run ends */
+  public entry(): { x: number; z: number } {
+    const p = this.sampler.at(Math.max(0, this.startS - 12));
+    return { x: p.x, z: p.z };
+  }
+
+  /** Path along the run from s0 to s1 (flat xz) */
+  public pathBetween(s0: number, s1: number): number[] {
+    return this.sampler.slice(s0, s1);
+  }
+
+  public dispose(): void {
+    this.group.removeFromParent();
+    this.group.traverse((o) => {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+        o.geometry.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+      }
+      if (o instanceof THREE.Sprite) o.material.dispose();
+    });
+    for (const t of this.textures) t.dispose();
+  }
+}
