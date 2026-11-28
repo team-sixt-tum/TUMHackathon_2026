@@ -35,6 +35,8 @@ export interface VehicleAudioState {
 }
 
 const MASTER_VOLUME = 0.5;
+/** master volume factor while a phone call is running */
+const CALL_DUCK = 0.3;
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -55,6 +57,7 @@ export class GameAudio {
   private fireFilter!: BiquadFilterNode;
   private noiseBuffer!: AudioBuffer;
   private muted = false;
+  private ducked = false;
   private suspended = false;
   // --- in-car radio (media file through the same master bus, so M mutes it too)
   private radioEl: HTMLAudioElement | null = null;
@@ -81,7 +84,7 @@ export class GameAudio {
     this.ctx = ctx;
 
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : MASTER_VOLUME;
+    this.master.gain.value = this.muted ? 0 : MASTER_VOLUME * (this.ducked ? CALL_DUCK : 1);
     this.master.connect(ctx.destination);
 
     // --- combustion engine
@@ -315,7 +318,43 @@ export class GameAudio {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.master) this.master.gain.value = muted ? 0 : MASTER_VOLUME;
+    this.applyMasterGain();
+  }
+
+  /** Phone call: everything steps back behind the caller's voice */
+  public setDucked(ducked: boolean): void {
+    this.ducked = ducked;
+    this.applyMasterGain();
+  }
+
+  private applyMasterGain(): void {
+    if (!this.ctx || !this.master) return;
+    const target = this.muted ? 0 : MASTER_VOLUME * (this.ducked ? CALL_DUCK : 1);
+    this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.master.gain.setTargetAtTime(target, this.ctx.currentTime, this.muted ? 0.01 : 0.12);
+  }
+
+  /** One ring of the in-game phone: two short trills */
+  public phoneRing(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.suspended) return;
+    const t0 = ctx.currentTime;
+    for (let burst = 0; burst < 2; burst++) {
+      for (let i = 0; i < 8; i++) {
+        const t = t0 + burst * 0.52 + i * 0.045;
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = i % 2 ? 1568 : 1244.5;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.2, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(t);
+        osc.stop(t + 0.06);
+      }
+    }
   }
 
   /** Pause all sound while menus (booking) are open */

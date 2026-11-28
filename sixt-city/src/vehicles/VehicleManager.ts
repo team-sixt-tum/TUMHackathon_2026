@@ -5,6 +5,7 @@ import { PhysicsWorld } from '../engine/PhysicsWorld';
 import { VehicleConditionSnapshot } from '../types/damage';
 import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types/game';
 import { SpawnPose } from '../world/GameMap';
+import { upsellStore } from '../upsell/upsellStore';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
 import { VehicleController } from './VehicleController';
 
@@ -33,10 +34,39 @@ export class VehicleManager {
   private readonly tempPos = new THREE.Vector3();
   private readonly tempRight = new THREE.Vector3();
   private readonly tempForward = new THREE.Vector3();
+  private readonly unsubscribeUpgrades: () => void;
 
   constructor(scene: THREE.Scene, physics: PhysicsWorld) {
     this.scene = scene;
     this.physics = physics;
+    this.unsubscribeUpgrades = upsellStore.subscribe(() => this.syncAllUpgradeVisuals());
+  }
+
+  public syncAllUpgradeVisuals(): void {
+    for (const v of this.vehicles) {
+      this.syncVehicleUpgrades(v);
+    }
+  }
+
+  private syncVehicleUpgrades(v: VehicleController): void {
+    const loadout = upsellStore.getVisualLoadout(v.config.id);
+    v.upgrades.sync({
+      addons: loadout.addons,
+      protectionTier: loadout.protectionTier,
+      hasDriver: v === this.activeVehicle,
+    });
+  }
+
+  public updateUpgradeAnimations(dt: number): void {
+    for (const v of this.vehicles) {
+      v.upgrades.update(dt);
+    }
+  }
+
+  public setCockpitDriverHidden(hidden: boolean): void {
+    if (this.activeVehicle) {
+      this.activeVehicle.upgrades.setHideDriverForCockpit(hidden);
+    }
   }
 
   /** Start downloading/parsing the showroom cars right away (e.g. while the city is being built) */
@@ -149,6 +179,7 @@ export class VehicleManager {
       : cfg;
     const controller = new VehicleController(placed, visuals, this.physics);
     this.vehicles.push(controller);
+    this.syncVehicleUpgrades(controller);
   }
 
   private readonly lodMeshes = new Map<VehicleController, THREE.Mesh[]>();
@@ -214,6 +245,7 @@ export class VehicleManager {
     }
     this.activeVehicle = vehicle;
     vehicle.setDriven(true);
+    this.syncAllUpgradeVisuals();
   }
 
   public exitActiveVehicle(): THREE.Vector3 | null {
@@ -221,6 +253,7 @@ export class VehicleManager {
     const exitPos = this.findSafeExitPosition(this.activeVehicle);
     this.activeVehicle.setDriven(false);
     this.activeVehicle = null;
+    this.syncAllUpgradeVisuals();
     return exitPos;
   }
 
@@ -334,6 +367,7 @@ export class VehicleManager {
 
   public dispose(): void {
     this.disposed = true;
+    this.unsubscribeUpgrades();
     for (const v of this.vehicles) {
       this.scene.remove(v.visuals.root);
       v.dispose();

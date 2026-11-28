@@ -9,7 +9,7 @@ import { CharacterController } from '../character/CharacterController';
 import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
-import { UpsellController } from '../upsell/UpsellController';
+import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
 import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
@@ -398,6 +398,10 @@ export class GameEngine {
       this.vehicleManager.updateVisuals(alpha);
       this.police?.updateVisuals(alpha);
       this.police?.update(frameDt);
+      this.vehicleManager.updateUpgradeAnimations(frameDt);
+      this.vehicleManager.setCockpitDriverHidden(
+        this.mode === 'vehicle' && this.cameraController.getPerspective() === 'cockpit'
+      );
       this.character.updateVisuals(alpha, frameDt);
 
       const charPos = this.character.getPosition(this.tempPlayerPos);
@@ -440,6 +444,8 @@ export class GameEngine {
       this.driveOffCutscene.update(frameDt);
       this.audio.update(this.driveOffCutscene.getAudioState());
     } else if (this.bookingShowroom) {
+      this.vehicleManager.setCockpitDriverHidden(false);
+      this.vehicleManager.updateUpgradeAnimations(frameDt);
       this.bookingShowroom.update(frameDt);
     }
 
@@ -822,6 +828,28 @@ export class GameEngine {
   public stopIntroCutscene(): void {
     this.introCutscene?.dispose();
     this.introCutscene = null;
+  }
+
+  /** Cara (voice concierge) books an option for the car you drive; see UpsellController.addByVoice */
+  public voiceUpsellAdd(key: string): VoiceUpsellResult {
+    const res = this.upsell?.addByVoice(key) ?? { ok: false, reason: 'NO UPGRADES ON THIS MAP' };
+    this.publishHudSnapshot(true);
+    return res;
+  }
+
+  public voiceUpsellRemove(key: string): VoiceUpsellResult {
+    const res = this.upsell?.removeByVoice(key) ?? { ok: false, reason: 'NO UPGRADES ON THIS MAP' };
+    this.publishHudSnapshot(true);
+    return res;
+  }
+
+  /** Phone call running: engine, radio and effects step back behind the voice */
+  public setCallAudio(active: boolean): void {
+    this.audio.setDucked(active);
+  }
+
+  public playPhoneRing(): void {
+    this.audio.phoneRing();
   }
 
   /** Call from a user gesture: browsers only allow audio after interaction */

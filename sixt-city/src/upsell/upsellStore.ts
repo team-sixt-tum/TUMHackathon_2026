@@ -40,6 +40,9 @@ interface VehicleRecord {
   pushedPackage: boolean;
   /** add-on codes the last sync put into the draft */
   roadCodes: Set<string>;
+  /** add-ons explicitly selected in the booking dialog (combined with road pickups for 3D car visuals) */
+  draftAddons: Record<string, number>;
+  draftProtectionTier: number;
   syncing: boolean;
   dirty: boolean;
   timer: number | null;
@@ -80,6 +83,8 @@ class UpsellStore {
         catalog: fallbackCatalog(),
         pushedPackage: false,
         roadCodes: new Set(),
+        draftAddons: {},
+        draftProtectionTier: 0,
         syncing: false,
         dirty: false,
         timer: null,
@@ -121,6 +126,27 @@ class UpsellStore {
     let v = 0;
     for (const { def } of this.getItems(vehicleId)) if (def.kind === 'voucher') v += def.value ?? 0;
     return v;
+  }
+
+  /** Merged add-on quantities + protection tier (road pickups + Booking Modal selections) for live 3D car visuals */
+  public getVisualLoadout(vehicleId: string): { addons: Record<string, number>; protectionTier: number } {
+    const r = this.record(vehicleId);
+    const addons: Record<string, number> = { ...r.draftAddons };
+    const roadCounts: Record<string, number> = {};
+    let protectionTier = r.draftProtectionTier;
+    for (const e of r.loadout.entries) {
+      const def = r.catalog.get(e.key);
+      if (!def || def.kind === 'voucher') continue;
+      if (def.tier) {
+        protectionTier = Math.max(protectionTier, def.tier);
+      } else {
+        roadCounts[def.code] = (roadCounts[def.code] ?? 0) + 1;
+      }
+    }
+    for (const [code, count] of Object.entries(roadCounts)) {
+      addons[code] = Math.max(addons[code] ?? 0, count);
+    }
+    return { addons, protectionTier };
   }
 
   public isCollected(vehicleId: string, tokenId: number): boolean {
@@ -284,6 +310,13 @@ class UpsellStore {
       }
     }
     if (!keep.some((e) => r.catalog.get(e.key)?.tier)) r.pushedPackage = false;
+    const nextDraftAddons: Record<string, number> = {};
+    for (const [code, q] of qty.entries()) {
+      if (q > 0) nextDraftAddons[code] = q;
+    }
+    r.draftAddons = nextDraftAddons;
+    const selPkgObj = draft.packages.find((p) => p.is_selected);
+    r.draftProtectionTier = selPkgObj?.stars ?? 0;
     r.catalog = catalogFromDraft(draft);
     this.patch(r, { entries: keep, totalPrice: draft.totalPrice, sync: 'synced', error: null });
     this.emit();

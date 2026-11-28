@@ -64,6 +64,14 @@ export interface UpsellPickup {
   token: UpsellToken;
 }
 
+/** A token booked by voice (Cara) rushing at the car */
+interface FlyThrough {
+  token: UpsellToken;
+  /** 0..1 progress, negative while it waits for the one before it */
+  t: number;
+  onHit: () => void;
+}
+
 interface Burst {
   ring: THREE.Mesh;
   sparks: THREE.Points;
@@ -89,6 +97,12 @@ const LABEL_H = 1.2;
 const LABEL_GROW = 2.7;
 const COLLECT_TIME = 0.5;
 const BURST_TIME = 0.55;
+/** voice-booked options: the token appears this far ahead and the car drives through it */
+const FLY_AHEAD = 30;
+const FLY_TIME = 0.85;
+const FLY_STAGGER = 0.4;
+/** gate number of voice-booked tokens: they are never picked up by position */
+const FLY_GATE = -2;
 const SPARKS = 18;
 
 /* ------------------------------------------------------------------ textures */
@@ -165,10 +179,10 @@ function sparkTexture(): THREE.CanvasTexture {
   });
 }
 
-/** Chip face: dark glass disc, coloured rim, white pictogram (drawn once the SVG has loaded) */
+/** Chip face: sleek dark studio glass disc, glowing rim, crisp 512px photorealistic product cutout */
 function chipFaceTexture(def: UpsellItemDef): THREE.CanvasTexture {
   const color = KIND_COLORS[def.kind];
-  const S = 256;
+  const S = 512;
   const tex = canvasTex(S, S, (ctx) => drawChipFace(ctx, S, color, null, def));
   void Promise.all([loadUpsellIcon(def.icon, 2.2), fontsReady]).then(([img]) => {
     const ctx = (tex.image as HTMLCanvasElement).getContext('2d')!;
@@ -186,25 +200,47 @@ function drawChipFace(
   def: UpsellItemDef
 ): void {
   ctx.clearRect(0, 0, S, S);
-  const g = ctx.createRadialGradient(S * 0.42, S * 0.36, S * 0.05, S / 2, S / 2, S / 2);
-  g.addColorStop(0, '#2b2f38');
-  g.addColorStop(1, '#0b0d12');
+  // Subtle automotive studio backdrop so dark leather & metallic cutouts pop cleanly
+  const g = ctx.createRadialGradient(S * 0.48, S * 0.42, S * 0.04, S / 2, S / 2, S * 0.48);
+  g.addColorStop(0, '#3e4656');
+  g.addColorStop(0.55, '#1d222c');
+  g.addColorStop(1, '#0a0d13');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = S * 0.06;
+
+  // Soft studio highlight ring
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = S * 0.01;
   ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S * 0.43, 0, Math.PI * 2);
+  ctx.arc(S / 2, S / 2, S * 0.38, 0, Math.PI * 2);
   ctx.stroke();
+
+  // Category glowing rim
+  ctx.strokeStyle = color;
+  ctx.lineWidth = S * 0.05;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
+  ctx.stroke();
+
   if (icon) {
-    const k = S * 0.5;
-    ctx.drawImage(icon, (S - k) / 2, (S - k) / 2 - (def.kind === 'voucher' ? S * 0.04 : 0), k, k);
+    const k = def.kind === 'voucher' ? S * 0.56 : S * 0.68;
+    const iw = icon.naturalWidth || icon.width || k;
+    const ih = icon.naturalHeight || icon.height || k;
+    const scale = Math.min(k / iw, k / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.72)';
+    ctx.shadowBlur = S * 0.055;
+    ctx.shadowOffsetY = S * 0.018;
+    ctx.drawImage(icon, (S - dw) / 2, (S - dh) / 2 - (def.kind === 'voucher' ? S * 0.075 : 0), dw, dh);
+    ctx.restore();
   }
   if (def.kind === 'voucher') {
     ctx.fillStyle = color;
-    ctx.font = `700 ${Math.round(S * 0.13)}px Oswald, 'Arial Narrow', sans-serif`;
+    ctx.font = `700 ${Math.round(S * 0.145)}px Oswald, 'Arial Narrow', sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`-${def.value}€`, S / 2, S * 0.83);
+    ctx.fillText(`-${def.value}€`, S / 2, S * 0.855);
   }
 }
 
@@ -347,6 +383,34 @@ class PathSampler {
   }
 }
 
+/**
+ * Builds a CylinderGeometry whose top and bottom circular caps have upright, unmirrored UVs
+ * when the mesh stands vertically via `chip.rotation.x = Math.PI / 2`.
+ */
+function createUprightChipGeometry(radius: number, thickness: number, segments: number): THREE.CylinderGeometry {
+  const geo = new THREE.CylinderGeometry(radius, radius, thickness, segments, 1);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const idx = geo.index;
+  if (idx) {
+    const invD = 1 / (2 * radius);
+    for (const g of geo.groups) {
+      if (g.materialIndex !== 1 && g.materialIndex !== 2) continue;
+      const isFront = g.materialIndex === 1;
+      for (let i = g.start; i < g.start + g.count; i++) {
+        const vi = idx.getX(i);
+        const x = pos.getX(vi);
+        const z = pos.getZ(vi);
+        const u = isFront ? 0.5 + x * invD : 0.5 - x * invD;
+        const v = 0.5 - z * invD;
+        uv.setXY(vi, u, v);
+      }
+    }
+    uv.needsUpdate = true;
+  }
+  return geo;
+}
+
 /* ------------------------------------------------------------------ run */
 
 /**
@@ -362,7 +426,7 @@ export class UpsellRun {
   private readonly sampler: PathSampler;
   private readonly path: UpsellRunPath;
 
-  private readonly chipGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.16, 48, 1);
+  private readonly chipGeo = createUprightChipGeometry(0.62, 0.16, 48);
   private readonly haloGeo = new THREE.TorusGeometry(0.86, 0.035, 8, 64);
   private readonly beamGeo = new THREE.CylinderGeometry(0.34, 0.5, 7, 24, 1, true);
   private readonly groundGeo = new THREE.PlaneGeometry(2.8, 2.8);
@@ -384,6 +448,10 @@ export class UpsellRun {
   /** 1: the cover offer is about to run out (token blinks) */
   public coverBlink = 0;
   private time = 0;
+  /** tokens for voice-booked options (not part of the run, never picked up by position) */
+  private readonly flyPool: UpsellToken[] = [];
+  private flying: FlyThrough[] = [];
+  private readonly flyDir = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, path: UpsellRunPath, physics?: PhysicsWorld) {
     this.path = path;
@@ -735,13 +803,22 @@ export class UpsellRun {
    * Animates the tokens and returns those the car drove into this frame.
    * car = null while on foot (the run is hidden then).
    */
-  public update(dt: number, camera: THREE.Camera, car: THREE.Vector3 | null): UpsellPickup[] {
+  public update(
+    dt: number,
+    camera: THREE.Camera,
+    car: THREE.Vector3 | null,
+    carForward: THREE.Vector3 | null = null
+  ): UpsellPickup[] {
     this.time += dt;
     const out: UpsellPickup[] = [];
-    if (!this.group.visible) return out;
+    if (!this.group.visible) {
+      this.finishFlying();
+      return out;
+    }
     const cam = camera.position;
     const t = this.time;
-    for (const tk of this.tokens.length ? [...this.tokens, this.cover] : [this.cover]) {
+    this.updateFlying(dt, camera, car, carForward);
+    for (const tk of [...this.tokens, this.cover, ...this.flyPool]) {
       if (tk.state === 'hidden') {
         tk.root.visible = false;
         continue;
@@ -797,7 +874,7 @@ export class UpsellRun {
         }
       }
 
-      if (car) {
+      if (car && tk.gate !== FLY_GATE) {
         const d = Math.hypot(car.x - tk.x, car.z - tk.z);
         const r = tk === this.cover ? COVER_RADIUS : PICK_RADIUS;
         if (d < r && !tk.inside) {
@@ -830,6 +907,77 @@ export class UpsellRun {
       (b.sparks.material as THREE.PointsMaterial).opacity = 1 - a;
     }
     return out;
+  }
+
+  /**
+   * Booked by voice: a token of this option appears on the road ahead and rushes at the car, so it
+   * looks like driving through it. onHit fires at the moment of the pickup (sound, HUD).
+   */
+  public flyThrough(def: UpsellItemDef, onHit: () => void): void {
+    let tk = this.flyPool.find((p) => p.state === 'hidden' && !this.flying.some((f) => f.token === p));
+    if (!tk) {
+      tk = this.createToken(9000 + this.flyPool.length, def.key, FLY_GATE, 1, 0, 0, 0);
+      tk.label.center.set(0.5, 0.5);
+      this.flyPool.push(tk);
+    }
+    tk.key = def.key;
+    this.applyDef(tk, def);
+    tk.state = 'idle';
+    tk.anim = 0;
+    tk.reject = 0;
+    tk.float.scale.setScalar(0.001);
+    tk.float.position.x = 0;
+    tk.beam.scale.set(1, 1, 1);
+    tk.ground.scale.setScalar(1);
+    tk.ground.visible = true;
+    tk.root.visible = false;
+    // far away until the first update places it
+    tk.x = tk.z = 1e6;
+    this.flying.push({ token: tk, t: -FLY_STAGGER * this.flying.length, onHit });
+  }
+
+  private updateFlying(dt: number, camera: THREE.Camera, car: THREE.Vector3 | null, carForward: THREE.Vector3 | null): void {
+    if (!this.flying.length) return;
+    if (!car) {
+      this.finishFlying();
+      return;
+    }
+    const dir = this.flyDir;
+    if (carForward) dir.copy(carForward);
+    else camera.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize();
+    for (const f of this.flying) {
+      f.t += dt / FLY_TIME;
+      if (f.t < 0) continue;
+      const tk = f.token;
+      const a = Math.min(1, f.t);
+      // eases in: it hangs ahead for a moment, then the car is through it
+      const d = FLY_AHEAD * (1 - a * a);
+      tk.x = car.x + dir.x * d;
+      tk.z = car.z + dir.z * d;
+      tk.root.position.set(tk.x, Math.max(0, car.y - 0.75), tk.z);
+      tk.float.scale.setScalar(Math.min(1, a / 0.18) * (1 + a * 0.25));
+      if (a >= 1) {
+        tk.state = 'collecting';
+        tk.anim = 0;
+        this.fireBurst(tk, this.catalog.get(tk.key)?.kind ?? 'extra');
+        f.onHit();
+      }
+    }
+    this.flying = this.flying.filter((f) => f.t < 1);
+  }
+
+  /** The car is gone (left it, menu): whatever was still on its way counts as picked up */
+  private finishFlying(): void {
+    if (!this.flying.length) return;
+    for (const f of this.flying) {
+      f.token.state = 'hidden';
+      f.token.root.visible = false;
+      f.onHit();
+    }
+    this.flying = [];
   }
 
   /** Pickup accepted: the token pops and flies up */

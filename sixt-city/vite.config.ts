@@ -740,6 +740,12 @@ function sharedParentModelsPlugin(): Plugin {
 /** Voice of the intro cutscene: OpenAI Realtime model + one of its preset voices */
 const INTRO_REALTIME_MODEL = 'gpt-realtime-2.1';
 const INTRO_REALTIME_VOICE = 'ash';
+/** Cara, the SIXT concierge who calls while you drive: a female preset voice, a touch faster */
+const CARA_REALTIME_VOICE = 'marin';
+const REALTIME_SESSIONS: Record<string, { voice: string; speed: number }> = {
+  '/api/intro/realtime-session': { voice: INTRO_REALTIME_VOICE, speed: 1.0 },
+  '/api/cara/realtime-session': { voice: CARA_REALTIME_VOICE, speed: 1.08 },
+};
 
 function readOpenAiKey(): string | null {
   if (process.env.OPENAI_KEY) return process.env.OPENAI_KEY;
@@ -752,8 +758,9 @@ function readOpenAiKey(): string | null {
 }
 
 /**
- * POST /api/intro/realtime-session mints a short-lived OpenAI Realtime client secret,
- * so the browser can open its WebRTC call without ever seeing the real API key.
+ * POST /api/intro/realtime-session (Rico, intro) and /api/cara/realtime-session (Cara, in-game
+ * calls) mint a short-lived OpenAI Realtime client secret, so the browser can open its WebRTC
+ * call without ever seeing the real API key.
  */
 function introRealtimePlugin(): Plugin {
   const handle = async (
@@ -761,7 +768,8 @@ function introRealtimePlugin(): Plugin {
     res: import('node:http').ServerResponse,
     next: () => void
   ) => {
-    if (req.url?.split('?')[0] !== '/api/intro/realtime-session') {
+    const session = REALTIME_SESSIONS[req.url?.split('?')[0] ?? ''];
+    if (!session) {
       next();
       return;
     }
@@ -787,7 +795,7 @@ function introRealtimePlugin(): Plugin {
             type: 'realtime',
             model: INTRO_REALTIME_MODEL,
             audio: {
-              output: { voice: INTRO_REALTIME_VOICE, speed: 1.0 },
+              output: { voice: session.voice, speed: session.speed },
               input: {
                 transcription: { model: 'gpt-4o-mini-transcribe' },
                 // push-to-talk: the client commits the audio buffer itself

@@ -8,6 +8,7 @@ import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
 import { BookingModal } from './ui/BookingModal';
 import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
+import { CaraCall } from './ui/CaraCall';
 import { Hud } from './ui/Hud';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
@@ -299,6 +300,15 @@ export const App: React.FC = () => {
           selected={hud.radioWheelSelected}
           playingIndex={hud.radioTrackIndex}
           radioOn={hud.radioOn}
+        />
+      )}
+
+      {hasEnteredWorld && (
+        <CaraCall
+          engine={engineRef.current}
+          hud={hud}
+          enabled={!bookingVehicle && !bookingSuccess && !finishing}
+          onOpenBooking={handleOpenBooking}
         />
       )}
 

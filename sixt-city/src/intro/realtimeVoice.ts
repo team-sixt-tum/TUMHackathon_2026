@@ -55,8 +55,14 @@ export class RealtimeVoice {
     return this.micTrack !== null;
   }
 
-  public async connect(opts: { instructions: string; tools: RealtimeTool[]; opener: string }): Promise<void> {
-    const tokenRes = await fetch('/api/intro/realtime-session', { method: 'POST' });
+  public async connect(opts: {
+    instructions: string;
+    tools: RealtimeTool[];
+    opener: string;
+    /** endpoint that mints the client secret (it decides the voice); default: the intro caller */
+    sessionUrl?: string;
+  }): Promise<void> {
+    const tokenRes = await fetch(opts.sessionUrl ?? '/api/intro/realtime-session', { method: 'POST' });
     const token = (await tokenRes.json()) as { clientSecret?: string; model?: string; error?: string };
     if (!tokenRes.ok || !token.clientSecret) {
       throw new Error(token.error ?? `Realtime session failed (HTTP ${tokenRes.status})`);
@@ -221,6 +227,13 @@ export class RealtimeVoice {
     this.micTrack.enabled = false;
     this.send({ type: 'input_audio_buffer.commit' });
     this.send({ type: 'response.create' });
+  }
+
+  /** Push-to-talk: close the mic and throw away what was recorded (a key tap, not speech) */
+  public cancelTalking(): void {
+    if (!this.micTrack || !this.micTrack.enabled) return;
+    this.micTrack.enabled = false;
+    this.send({ type: 'input_audio_buffer.clear' });
   }
 
   /** 0..1 loudness of the character's voice right now */

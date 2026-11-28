@@ -3140,13 +3140,14 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   color: #fff;
-  background: radial-gradient(circle at 40% 35%, #2b2f38, #0b0d12);
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
   border: 2px solid var(--ux-c);
-  box-shadow: 0 0 14px var(--ux-c);
+  box-shadow: 0 0 16px var(--ux-c);
+  overflow: hidden;
 }
 
 .ux-feed-item.reject .ux-feed-chip {
@@ -5592,8 +5593,9 @@ body,
 }
 
 .ux-tray-chips .ux-chip {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
+  background: radial-gradient(circle at 46% 40%, #3a4250, #12161f 75%, #0b0d12);
 }
 
 .ux-tray-chips .ux-chip svg {
@@ -5601,25 +5603,140 @@ body,
   height: 12px;
 }
 
+.ux-chip-img {
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
+}
+
+.ux-tray-chips .ux-chip .ux-chip-img {
+  width: 22px !important;
+  height: 22px !important;
+}
+
 .deal-opt-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .deal-opt-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px 9px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  gap: 12px;
+  padding: 7px 10px 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.deal-opt-row:hover {
+  border-color: rgba(255, 95, 0, 0.35);
+  background: rgba(255, 255, 255, 0.055);
 }
 
 .deal-opt-row.on {
-  border-color: rgba(255, 95, 0, 0.55);
-  background: rgba(255, 95, 0, 0.08);
+  border-color: rgba(255, 95, 0, 0.6);
+  background: linear-gradient(135deg, rgba(255, 95, 0, 0.14), rgba(255, 95, 0, 0.04));
+}
+
+/* SIXT-style photorealistic studio product showcase thumbnail */
+.deal-opt-thumb {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 72%, transparent);
+}
+
+.deal-opt-thumb img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+  transition: transform 180ms ease;
+}
+
+.deal-opt-row:hover .deal-opt-thumb img,
+.deal-opt-row.on .deal-opt-thumb img {
+  transform: scale(1.06);
+}
+
+.deal-armor-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.deal-armor-thumb-wrap {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.01) 75%, transparent);
+}
+
+.deal-armor-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.65));
+}
+
+.deal-armor-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.deal-mileage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.deal-mileage-thumb {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+}
+
+.deal-manifest-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.deal-manifest-ico {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.outro-gear-img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6));
 }
 
 .deal-opt-text {
@@ -5977,4 +6094,379 @@ body,
 .ux-cover-timer {
   min-width: 34px;
   text-align: right;
+}
+
+/* ==================== CARA: IN-GAME PHONE CALL ==================== */
+
+.cara-root {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  font-family: var(--fx-mono);
+  color: var(--fx-text);
+}
+
+/* --- the phone slides up from the bottom edge, everything of the call lives inside it */
+.cara-phone {
+  position: absolute;
+  left: 22px;
+  bottom: 268px;
+  width: 214px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 26px 13px 14px;
+  background: linear-gradient(180deg, rgba(20, 23, 30, 0.94), rgba(8, 10, 14, 0.94));
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 28px;
+  box-shadow:
+    0 0 0 4px rgba(0, 0, 0, 0.55),
+    0 22px 60px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(16px) saturate(1.2);
+  animation: cara-phone-up 520ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.cara-phone.ringing {
+  animation:
+    cara-phone-up 520ms cubic-bezier(0.2, 0.9, 0.2, 1) both,
+    cara-buzz 2s 600ms linear infinite;
+}
+
+.cara-phone.ended {
+  animation: cara-phone-down 700ms 350ms cubic-bezier(0.6, 0, 0.8, 0.3) both;
+}
+
+@keyframes cara-phone-up {
+  from { opacity: 0; transform: translateY(120%) rotate(-4deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+@keyframes cara-phone-down {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(130%) rotate(3deg); }
+}
+
+@keyframes cara-buzz {
+  0%, 22%, 100% { transform: translateX(0) rotate(0); }
+  3%, 9%, 15% { transform: translateX(-2px) rotate(-0.8deg); }
+  6%, 12%, 18% { transform: translateX(2px) rotate(0.8deg); }
+}
+
+.cara-notch {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 54px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.cara-statusbar {
+  position: absolute;
+  top: 7px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--fx-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.cara-id {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-top: 8px;
+}
+
+/* avatar: the SIXT logo, black wordmark on orange */
+.cara-avatar {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--sixt-orange);
+  box-shadow: 0 0 0 3px rgba(255, 95, 0, 0.25);
+}
+
+.cara-avatar span,
+.cara-offer-logo {
+  font: 400 22px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  color: #0b0c0f;
+  transform: skewX(-8deg);
+}
+
+.cara-phone.ringing .cara-avatar,
+.cara-phone.connecting .cara-avatar {
+  animation: cara-ring-pulse 1s ease-out infinite;
+}
+
+@keyframes cara-ring-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 95, 0, 0.65); }
+  100% { box-shadow: 0 0 0 16px rgba(255, 95, 0, 0); }
+}
+
+.cara-id b {
+  font: 400 26px/1 var(--fx-display);
+  letter-spacing: 0.06em;
+}
+
+.cara-role {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  color: var(--fx-dim);
+}
+
+.cara-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cara-wave {
+  justify-content: center;
+  gap: 3px;
+  height: 22px;
+}
+
+/* --- what she is asking about right now */
+.cara-offer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--fx-line);
+  border-left: 3px solid var(--ux-c);
+  border-radius: 9px;
+  animation: cara-offer-in 320ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+@keyframes cara-offer-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+.cara-offer-chip {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
+  border: 2px solid var(--ux-c);
+  box-shadow: 0 0 12px var(--ux-c);
+  overflow: hidden;
+}
+
+.cara-offer-chip img { width: 28px; height: 28px; object-fit: contain; }
+.cara-offer-chip .cara-offer-logo { font-size: 12px; color: #fff; }
+
+.cara-offer-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1;
+}
+
+.cara-offer-text b {
+  font: 400 17px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cara-offer-text span {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--ux-c);
+  text-transform: uppercase;
+}
+
+/* --- what is already on the booking */
+.cara-booked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cara-booked-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--fx-dim);
+}
+
+.cara-booked-label b {
+  color: var(--fx-text);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.cara-booked-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cara-booked-chip {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 46% 40%, #3d4554, #141821 70%, #0b0d12);
+  border: 1.5px solid var(--ux-c);
+  overflow: hidden;
+  animation: cara-offer-in 320ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.cara-booked-chip img { width: 19px; height: 19px; object-fit: contain; }
+
+/* --- keys */
+.cara-keys {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+}
+
+.cara-phone.ringing .cara-keys {
+  flex-direction: row;
+  justify-content: space-around;
+}
+
+.cara-answer {
+  display: flex;
+  justify-content: space-around;
+  align-self: stretch;
+}
+
+.cara-btn {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.cara-btn.accept {
+  background: #22c55e;
+  animation: cara-accept-pulse 1s ease-out infinite;
+}
+
+.cara-btn.decline { background: #ef4444; }
+
+@keyframes cara-accept-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6); }
+  100% { box-shadow: 0 0 0 12px rgba(34, 197, 94, 0); }
+}
+
+.cara-talk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: var(--fx-dim);
+}
+
+.cara-talk kbd {
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  color: var(--fx-text);
+  font: 600 10px/1.2 var(--fx-mono);
+}
+
+.cara-talk.on { color: var(--fx-accent); }
+.cara-talk.on kbd { border-color: var(--fx-accent); color: var(--fx-accent); }
+
+/* --- HUD action item: incoming call (same glass card as the car card) */
+.cara-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 300px;
+  padding: 12px 16px 10px;
+  background: var(--fx-glass);
+  border: 1px solid var(--fx-line);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+  animation: cara-prompt-in 360ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+@keyframes cara-prompt-in {
+  from { opacity: 0; transform: translate(-50%, 14px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.cara-prompt-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cara-prompt-name {
+  font: 400 24px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.cara-prompt-actions {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--fx-line);
+}
+
+/* --- subtitles as in the intro call, clear of the minimap and the speedometer */
+.intro-subtitle.cara-subtitle {
+  bottom: 34px;
+  width: min(720px, calc(100vw - 700px));
+}
+
+@media (max-height: 760px) {
+  .cara-phone { bottom: auto; top: 70px; }
+}
+
+.cara-ring-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }

@@ -40,6 +40,16 @@ interface CoverOffer {
   sub: string;
 }
 
+/** Outcome of an option booked or removed by voice */
+export interface VoiceUpsellResult {
+  ok: boolean;
+  def?: UpsellItemDef;
+  /** why it was refused (smart booking rules), HUD wording */
+  reason?: string;
+  /** weaker options this one replaced */
+  replaced?: UpsellItemDef[];
+}
+
 /**
  * Glue between the 3D upgrade run, the per-car loadout store (SIXT MCP) and the HUD:
  * the run only exists while you drive, pickups go into the car you sit in, the minimap
@@ -63,6 +73,8 @@ export class UpsellController {
   /** the car has really driven the run (not entered the finish from the far side) */
   private armed = false;
   private finishSeq = 0;
+  private voiceSeq = 0;
+  private readonly carForward = new THREE.Vector3();
   private finishInfo: { seq: number; count: number; until: number } | null = null;
   private markers: number[] = [];
   private remainingCount = 0;
@@ -168,12 +180,51 @@ export class UpsellController {
     if (this.feed.length > 3) this.feed.shift();
   }
 
+  /**
+   * Cara (voice concierge) books an option for the car you sit in: it goes straight into the
+   * loadout (and from there into the SIXT MCP draft), a token appears ahead and the car drives
+   * through it.
+   */
+  public addByVoice(key: string): VoiceUpsellResult {
+    const v = this.vehicle;
+    if (!v) return { ok: false, reason: 'NOT IN A CAR' };
+    const def = upsellStore.getDef(v.id, key);
+    if (!def) return { ok: false, reason: 'NOT OFFERED FOR THIS CAR' };
+    // takes the option's token off the road when one is still there
+    const roadToken = this.run.tokens.find((t) => t.key === key && !upsellStore.isCollected(v.id, t.id));
+    const res = upsellStore.collect(v, roadToken?.id ?? 20000 + ++this.voiceSeq, key);
+    if (!res) return { ok: false, def, reason: 'NOT OFFERED FOR THIS CAR' };
+    if (!res.ok) {
+      this.audio.pickup('reject');
+      this.pushFeed({ icon: def.key, kind: def.kind, title: def.title, detail: res.reason, tone: 'reject' });
+      return { ok: false, def, reason: res.reason };
+    }
+    const detail = `CARA · ${(res.note ?? shortPrice(def)).toUpperCase()}`;
+    this.run.flyThrough(def, () => {
+      this.audio.pickup(def.kind);
+      this.pushFeed({ icon: def.key, kind: def.kind, title: def.title, detail, tone: 'add' });
+    });
+    return { ok: true, def, replaced: res.replaced };
+  }
+
+  /** Cara takes an option off the booking again (the latest one of that kind) */
+  public removeByVoice(key: string): VoiceUpsellResult {
+    const v = this.vehicle;
+    if (!v) return { ok: false, reason: 'NOT IN A CAR' };
+    const entry = [...upsellStore.getLoadout(v.id).entries].reverse().find((e) => e.key === key);
+    const def = entry ? upsellStore.discard(v.id, entry.tokenId) : null;
+    if (!def) return { ok: false, def: upsellStore.getDef(v.id, key), reason: 'NOT ON THE BOOKING' };
+    this.audio.pickup('reject');
+    this.pushFeed({ icon: def.key, kind: def.kind, title: def.title, detail: 'CARA · REMOVED', tone: 'drop' });
+    return { ok: true, def };
+  }
+
   public update(dt: number, camera: THREE.Camera, carPos: THREE.Vector3 | null, car: UpsellCarState | null = null): void {
     this.time += dt;
     this.feed = this.feed.filter((f) => f.until > this.time);
     if (this.coverDone && this.time > this.coverDone.until) this.coverDone = null;
     const v = this.vehicle;
-    const pickups = this.run.update(dt, camera, v ? carPos : null);
+    const pickups = this.run.update(dt, camera, v ? carPos : null, car ? this.carForward.set(car.fwdX, 0, car.fwdZ) : null);
     if (!v || !carPos) return;
 
     for (const { token } of pickups) {
