@@ -5,7 +5,9 @@ import {
   Calendar,
   Check,
   ChevronRight,
+  Clock,
   Copy,
+  CornerDownLeft,
   Crown,
   Eye,
   EyeOff,
@@ -238,25 +240,55 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
             </div>
           </section>
 
-          {/* Route & Schedule */}
-          <section className="outro-section outro-schedule">
-            <div className="outro-sched-col">
-              <span className="outro-micro-label">
-                <MapPin size={10} /> PICKUP · RETURN
-              </span>
-              <strong>{payload.pickupLocation}</strong>
-              {payload.returnLocation !== payload.pickupLocation && (
-                <span className="outro-sched-sub">→ {payload.returnLocation}</span>
-              )}
+          {/* Route: both ends of the trip in full — station, address, opening hours, date & time */}
+          <section className="outro-section outro-route" aria-label="Pickup and return">
+            <div className="outro-route-stop">
+              <i className="outro-route-node" />
+              <div className="outro-route-body">
+                <span className="outro-micro-label">
+                  <MapPin size={10} /> PICKUP
+                </span>
+                <strong>{payload.pickupLocation}</strong>
+                {payload.pickupAddress && <span className="outro-route-addr">{payload.pickupAddress}</span>}
+                {payload.pickupHours && (
+                  <span className="outro-route-hours">
+                    <Clock size={9} /> OPEN {payload.pickupHours}
+                  </span>
+                )}
+              </div>
+              <div className="outro-route-when">
+                <strong>{formatDateNice(payload.pickupDate)}</strong>
+                <span>{payload.pickupTime}</span>
+              </div>
             </div>
-            <div className="outro-sched-col right">
-              <span className="outro-micro-label">
+
+            <div className="outro-route-leg">
+              <span className="outro-route-days">
                 <Calendar size={10} /> {payload.days} {payload.days === 1 ? 'DAY' : 'DAYS'}
               </span>
-              <strong>
-                {formatDateNice(payload.pickupDate)} → {formatDateNice(payload.returnDate)}
-              </strong>
-              <span className="outro-sched-sub">10:00 PICKUP</span>
+              <span className={`outro-route-kind ${payload.isOneWay ? 'oneway' : ''}`}>
+                {payload.isOneWay ? 'ONE-WAY' : 'SAME STATION'}
+              </span>
+            </div>
+
+            <div className="outro-route-stop return">
+              <i className="outro-route-node" />
+              <div className="outro-route-body">
+                <span className="outro-micro-label">
+                  <CornerDownLeft size={10} /> RETURN
+                </span>
+                <strong>{payload.returnLocation}</strong>
+                {payload.returnAddress && <span className="outro-route-addr">{payload.returnAddress}</span>}
+                {payload.returnHours && (
+                  <span className="outro-route-hours">
+                    <Clock size={9} /> OPEN {payload.returnHours}
+                  </span>
+                )}
+              </div>
+              <div className="outro-route-when">
+                <strong>{formatDateNice(payload.returnDate)}</strong>
+                <span>{payload.returnTime}</span>
+              </div>
             </div>
           </section>
 

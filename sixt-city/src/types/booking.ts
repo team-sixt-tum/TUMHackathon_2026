@@ -31,6 +31,16 @@ export interface BookingSuccessPayload {
   returnLocation: string;
   pickupDate: string;
   returnDate: string;
+  /** HH:MM handover times */
+  pickupTime: string;
+  returnTime: string;
+  pickupAddress?: string;
+  returnAddress?: string;
+  /** station opening hours, e.g. "06:00–23:00" */
+  pickupHours?: string;
+  returnHours?: string;
+  /** drop-off at a different station than the pickup */
+  isOneWay: boolean;
   days: number;
   driverName: string;
   driverEmail: string;

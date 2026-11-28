@@ -731,7 +731,14 @@ class SixtMcpFleetStore {
       this.emit({
         station: enrichedStation,
         stations: updatedStations,
-        returnStation: returnStation ? { ...returnStation, title: returnSel.title || returnStation.title } : null,
+        returnStation: returnStation
+          ? {
+              ...stationMap.get(returnStation.locationId),
+              ...returnStation,
+              title: returnSel.title || returnStation.title,
+              formattedAddress: returnSel.formatted_address || returnStation.formattedAddress,
+            }
+          : null,
       });
 
       // 3. Fetch Page 1 of GetOffers for Munich (omit page on initial call)

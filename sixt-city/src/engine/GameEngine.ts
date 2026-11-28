@@ -433,7 +433,22 @@ export class GameEngine {
         return { x: p.x, y: p.y, z: p.z, fx: f.x, fz: f.z };
       },
       startFinishFinale: (id?: string) => this.debugStartFinishFinale(id),
+      startDriveOff: (id: string) => this.startDriveOffCutscene(id),
       stepFinale: (seconds: number) => this.debugStepFinale(seconds),
+      getCameraPose: () => {
+        const c = this.rendererManager.camera;
+        const d = c.getWorldDirection(new THREE.Vector3());
+        return {
+          x: c.position.x,
+          y: c.position.y,
+          z: c.position.z,
+          dx: d.x,
+          dy: d.y,
+          dz: d.z,
+          fov: c.fov,
+          ...this.driveOffCutscene?.getShotState(),
+        };
+      },
       getRenderInfo: () => {
         const i = this.rendererManager.renderer.info;
         return {
@@ -1075,9 +1090,7 @@ export class GameEngine {
     const fg = this.gameMap.upsellRun?.finishGate;
     const vehicle = this.vehicleManager.vehicles.find((v) => v.config.id === id) ?? this.vehicleManager.vehicles[0];
     if (!fg || !vehicle) return null;
-    const d = fg.depth / 2 + 6;
-    vehicle.teleportTo(fg.x + Math.sin(fg.yaw) * d, vehicle.config.spawnPosition[1], fg.z + Math.cos(fg.yaw) * d, fg.yaw + Math.PI);
-    vehicle.updateVisuals(1);
+    this.stageAtFinishGate(vehicle);
     this.startDriveOffCutscene(vehicle.config.id);
     const plan = this.buildFinishRollRoute(vehicle);
     const plaza = plan?.donut ? this.gameMap.getDonutPlaza?.(plan.donut.cx, plan.donut.cz, 5) ?? null : null;
@@ -1180,7 +1193,13 @@ export class GameEngine {
     if (!vehicle) return;
 
     // booked at the upgrade run's finish gate: the finale carries on from where the car was left
-    const rollOn = this.buildFinishRollRoute(vehicle);
+    let rollOn = this.buildFinishRollRoute(vehicle);
+    // booked anywhere else (car park, mid-drive): the outro's opening flash covers a cut to the
+    // gate, so every booking ends with the donuts round the plaza
+    if (!rollOn?.donut && this.stageAtFinishGate(vehicle)) {
+      const staged = this.buildFinishRollRoute(vehicle);
+      if (staged?.donut) rollOn = staged;
+    }
     const route = rollOn?.route ?? this.gameMap.getDriveOffRoute?.() ?? [];
     this.setPausedForMenu(true, true);
     this.audio.start();
@@ -1200,6 +1219,21 @@ export class GameEngine {
       },
     });
     this.vehicleManager.updateLod(vehicle.visuals.root.position);
+  }
+
+  /** Puts the car on the road just before the finish gate, facing through it. False: the map has no gate */
+  private stageAtFinishGate(vehicle: VehicleController): boolean {
+    const fg = this.gameMap.upsellRun?.finishGate;
+    if (!fg) return false;
+    const d = fg.depth / 2 + 6;
+    vehicle.teleportTo(
+      fg.x + Math.sin(fg.yaw) * d,
+      vehicle.config.spawnPosition[1],
+      fg.z + Math.cos(fg.yaw) * d,
+      fg.yaw + Math.PI
+    );
+    vehicle.updateVisuals(1);
+    return true;
   }
 
   /**

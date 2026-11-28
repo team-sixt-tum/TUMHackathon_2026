@@ -110,6 +110,12 @@ function renderItemIcon(key: WorldItemIconKey, size = 15): React.ReactNode {
   }
 }
 
+/** "2026-12-10 10:00:00" / ISO → date + HH:MM, falling back to the trip's own date */
+function splitDateTime(at: string | undefined, fallbackDate: string): { date: string; time: string } {
+  const m = at?.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/);
+  return { date: m?.[1] ?? fallbackDate, time: m?.[2] ?? '10:00' };
+}
+
 function formatShortDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
@@ -546,6 +552,22 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const selectedProtection = draft?.packages.find((p) => p.is_selected) ?? draft?.packages[0];
   const selectedMileage = draft?.mileagePlans.find((m) => m.is_selected) ?? draft?.mileagePlans[0];
 
+  // Pickup / return stops: the summary and the contract page show both ends of the trip in full
+  const returnStation = mcpFleet.returnStation ?? mcpFleet.station;
+  const stopDetails = {
+    pickupAddress: mcpFleet.station?.formattedAddress,
+    returnAddress: returnStation?.formattedAddress,
+    pickupHours: mcpFleet.station?.openingHoursSummary,
+    returnHours: returnStation?.openingHoursSummary,
+    isOneWay: Boolean(
+      mcpFleet.returnStation && mcpFleet.returnStation.locationId !== mcpFleet.station?.locationId
+    ),
+  };
+  const contractPickupName = mcpOffer?.pickupLocation || mcpFleet.station?.title || 'Munich Airport';
+  const contractReturnName = mcpOffer?.returnLocation || returnStation?.title || contractPickupName;
+  const contractPickupAt = splitDateTime(mcpOffer?.pickupDateTime, pickupDate);
+  const contractReturnAt = splitDateTime(mcpOffer?.returnDateTime, returnDate);
+
   const driverValid =
     firstName.trim().length > 0 &&
     lastName.trim().length > 0 &&
@@ -636,6 +658,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         const protPkg = draft.packages.find((p) => p.is_selected) ?? draft.packages[0];
         const milePlan = draft.mileagePlans.find((m) => m.is_selected) ?? draft.mileagePlans[0];
 
+        const pickupAt = splitDateTime(summary.pickupAt || mcpOffer.pickupDateTime, pickupDate);
+        const returnAt = splitDateTime(summary.returnAt || mcpOffer.returnDateTime, returnDate);
+
         onConfirmed({
           reservationCode: confirmed.reservationId,
           isLiveMcp: true,
@@ -650,9 +675,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           seats: mcpOffer.passengers,
           bags: mcpOffer.bags,
           pickupLocation: summary.pickupLocation || mcpOffer.pickupLocation,
-          returnLocation: summary.returnLocation || mcpOffer.returnLocation,
-          pickupDate,
-          returnDate,
+          returnLocation: summary.returnLocation || mcpOffer.returnLocation || mcpOffer.pickupLocation,
+          pickupDate: pickupAt.date,
+          returnDate: returnAt.date,
+          pickupTime: pickupAt.time,
+          returnTime: returnAt.time,
+          ...stopDetails,
           days: mcpOffer.rentalDays,
           driverName: `${firstName.trim()} ${lastName.trim()}`,
           driverEmail: driverEmail.trim(),
@@ -675,7 +703,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           pickupDate,
           returnDate,
           pickupLocation: mcpFleet.station?.title || 'Munich Airport',
-          returnLocation: mcpFleet.station?.title || 'Munich Airport',
+          returnLocation: returnStation?.title || mcpFleet.station?.title || 'Munich Airport',
           selectedExtraIds: fallbackProtection === 'full' ? ['full-protection'] : [],
           driverName: `${firstName.trim()} ${lastName.trim()}`,
           driverEmail: driverEmail.trim(),
@@ -697,6 +725,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           returnLocation: res.returnLocation,
           pickupDate: res.pickupDate,
           returnDate: res.returnDate,
+          pickupTime: '10:00',
+          returnTime: '10:00',
+          ...stopDetails,
           days: res.days,
           driverName: res.driverName,
           driverEmail: driverEmail.trim(),
@@ -1163,14 +1194,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   <strong>{mcpOffer ? mcpOffer.title : vehicle.displayName}</strong>
                 </div>
                 <div className="deal-manifest-row">
-                  <span>BRANCH</span>
-                  <strong>{mcpOffer ? mcpOffer.pickupLocation : 'Munich Airport'}</strong>
+                  <span>PICKUP</span>
+                  <strong>
+                    {contractPickupName}
+                    <em className="deal-manifest-when">
+                      {formatShortDate(contractPickupAt.date)} · {contractPickupAt.time}
+                    </em>
+                  </strong>
                 </div>
                 <div className="deal-manifest-row">
-                  <span>DATES</span>
+                  <span>RETURN</span>
                   <strong>
-                    {formatShortDate(pickupDate)} → {formatShortDate(returnDate)} (
-                    {mcpOffer ? mcpOffer.rentalDays : fallbackEstimate.days}d)
+                    {contractReturnName}
+                    <em className="deal-manifest-when">
+                      {formatShortDate(contractReturnAt.date)} · {contractReturnAt.time} ·{' '}
+                      {mcpOffer ? mcpOffer.rentalDays : fallbackEstimate.days}d
+                      {stopDetails.isOneWay ? ' · one-way' : ''}
+                    </em>
                   </strong>
                 </div>
                 <div className="deal-manifest-row">
