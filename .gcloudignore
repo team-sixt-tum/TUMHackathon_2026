@@ -1,0 +1,9 @@
+**/node_modules
+**/.DS_Store
+**/.env
+**/.env.*
+.git
+sixt-city/dist
+sixt-city/tsconfig.tsbuildinfo
+sixt-city/visuals
+**/__pycache__

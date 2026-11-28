@@ -3,9 +3,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createSunFlare, GTA_LIGHTING, GTA_SKY_FRAGMENT_SHADER, GTA_SUN_DIRECTION, GtaGradeShader } from './gtaLook';
 import { GRAPHICS_PRESETS } from '../config/graphicsPresets';
+import { patchDormantPointLights } from './shaderPatches';
+
+// before the first shader is compiled
+patchDormantPointLights();
 import { GraphicsQuality } from '../types/game';
 
 /** Low dramatic golden-hour Miami sunset sun direction casting long cinematic palm shadows */
@@ -153,7 +156,8 @@ export class RendererManager {
   private readonly sunDirection = SUN_DIRECTION.clone();
   private hemiLight!: THREE.HemisphereLight;
   private sunsetAccentLights: THREE.DirectionalLight[] = [];
-  private gradePass!: ShaderPass;
+  private gradePass!: OutputPass;
+  private gradeOn = false;
   private sunFlare: THREE.Object3D | null = null;
   private readonly container: HTMLElement;
   private readonly onContextLostBound: (e: Event) => void;
@@ -302,10 +306,10 @@ export class RendererManager {
     );
     this.bloomPass.enabled = preset.bloomEnabled;
     this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
-    // cinematic colour grade (daylight / GTA look only)
-    this.gradePass = new ShaderPass(GtaGradeShader);
-    this.gradePass.enabled = isDaylight;
+    // tone mapping + sRGB + the cinematic colour grade (daylight / GTA look only) in ONE
+    // full-screen pass: same maths as OutputPass followed by the grade pass, one write less
+    this.gradePass = createGradedOutputPass();
+    this.setGrade(isDaylight);
     this.composer.addPass(this.gradePass);
     this.resize();
   }
@@ -336,7 +340,7 @@ export class RendererManager {
     for (const l of this.sunsetAccentLights) l.visible = false;
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(GTA_LIGHTING.fog);
 
-    this.gradePass.enabled = true;
+    this.setGrade(true);
     if (!this.sunFlare) {
       this.sunFlare = createSunFlare();
       this.scene.add(this.sunFlare);
@@ -447,6 +451,20 @@ export class RendererManager {
     this.applyPixelRatio();
   }
 
+  private setGrade(on: boolean): void {
+    this.gradeOn = on;
+    (this.gradePass.uniforms as Record<string, THREE.IUniform>).uGrade.value = on ? 1 : 0;
+  }
+
+  /** measurement only: switch bloom / shadow rendering */
+  public debugFeature(feature: 'bloom' | 'shadows', on: boolean): void {
+    if (feature === 'bloom') this.bloomPass.enabled = on;
+    else {
+      this.renderer.shadowMap.autoUpdate = on;
+      this.sunLight.castShadow = on;
+    }
+  }
+
   public getMaxAnisotropy(): number {
     return this.renderer.capabilities.getMaxAnisotropy();
   }
@@ -547,7 +565,7 @@ export class RendererManager {
     this.skyMesh.position.copy(this.camera.position);
     if (this.sunFlare) this.sunFlare.position.copy(this.camera.position).addScaledVector(this.sunDirection, 800);
 
-    if (this.bloomPass.enabled || this.gradePass.enabled) {
+    if (this.bloomPass.enabled || this.gradeOn) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -573,4 +591,50 @@ export class RendererManager {
       this.container.removeChild(this.renderer.domElement);
     }
   }
+}
+
+/** OutputPass (tone mapping + output colour space) with the GTA colour grade appended */
+function createGradedOutputPass(): OutputPass {
+  const pass = new OutputPass();
+  const g = GtaGradeShader.uniforms;
+  Object.assign(pass.uniforms as Record<string, THREE.IUniform>, {
+    uGrade: { value: 0 },
+    uContrast: { value: g.uContrast.value },
+    uSaturation: { value: g.uSaturation.value },
+    uLift: { value: g.uLift.value.clone() },
+    uGain: { value: g.uGain.value.clone() },
+    uVignette: { value: g.uVignette.value },
+  });
+  const mat = pass.material as THREE.ShaderMaterial;
+  const fs = mat.fragmentShader;
+  const end = fs.lastIndexOf('}');
+  // raw shader: declarations go after its precision statement
+  const head = fs.slice(0, end).replace(
+    'uniform sampler2D tDiffuse;',
+    `uniform sampler2D tDiffuse;
+uniform float uGrade;
+uniform float uContrast;
+uniform float uSaturation;
+uniform vec3 uLift;
+uniform vec3 uGain;
+uniform float uVignette;`
+  );
+  mat.fragmentShader =
+    head +
+    `
+  if (uGrade > 0.5) {
+    vec3 col = gl_FragColor.rgb;
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(l), col, uSaturation);
+    col = (col - 0.5) * uContrast + 0.5;
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col += uLift * (1.0 - smoothstep(0.0, 0.55, lum));
+    col *= mix(vec3(1.0), uGain, smoothstep(0.35, 1.0, lum));
+    vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
+    col *= 1.0 - uVignette * smoothstep(0.30, 0.85, length(d) * 1.3);
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), gl_FragColor.a);
+  }
+` +
+    fs.slice(end);
+  return pass;
 }

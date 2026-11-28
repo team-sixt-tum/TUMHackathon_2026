@@ -39,6 +39,8 @@ const DOWN = new THREE.Vector3(0, -1, 0);
  */
 export class VehicleController {
   public readonly config: VehicleConfig;
+  /** temporary top speed (km/h), e.g. while Cara is on the phone; null = no cap */
+  public speedCapKmh: number | null = null;
   public readonly visuals: BuiltVehicleVisuals;
   public readonly damage: VehicleDamage;
   public readonly upgrades: VehicleUpgradeVisuals;
@@ -286,7 +288,8 @@ export class VehicleController {
       );
 
       // Smooth throttle & intelligent brake/reverse transition
-      const maxSpeedMs = p.maxSpeedKmh / 3.6;
+      const capMs = this.speedCapKmh !== null ? this.speedCapKmh / 3.6 : Infinity;
+      const maxSpeedMs = Math.min(p.maxSpeedKmh / 3.6, capMs);
       const maxReverseMs = 11.5;
 
       this.isBrakingVisual = false;
@@ -344,6 +347,15 @@ export class VehicleController {
           frontBrake = 4.5;
           rearBrake = 4.5;
         }
+      }
+
+      // Over the temporary cap (call came in at speed): no throttle, ease down to it
+      if (this.forwardSpeedMs > capMs + 0.4) {
+        engineForce = 0;
+        this.currentThrottle = 0;
+        const over = Math.min(1, (this.forwardSpeedMs - capMs) / 8);
+        frontBrake = Math.max(frontBrake, 6 + 18 * over);
+        rearBrake = Math.max(rearBrake, 5 + 15 * over);
       }
 
       // Handbrake & controlled Miami drift

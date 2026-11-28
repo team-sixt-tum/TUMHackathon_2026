@@ -24,6 +24,7 @@ import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
+import { cullHiddenInterior, CullResult, setInteriorCullingEnabled } from '../vehicles/InteriorCulling';
 import { MunichMap } from '../world/munich/MunichMap';
 import { InputManager } from './InputManager';
 import { COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE, makeCollisionGroups, PhysicsWorld } from './PhysicsWorld';
@@ -42,6 +43,9 @@ export type HudListener = (snapshot: HudSnapshot) => void;
  * fleet vehicles, player character, camera, and input loop completely outside React
  * so UI updates never trigger 3D scene reconstruction.
  */
+/** top speed while Cara rings or is on the line */
+const CARA_CALL_SPEED_CAP_KMH = 25;
+
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: HudListener;
@@ -92,6 +96,7 @@ export class GameEngine {
   private loadProgress = 0;
   private loadStage = 'Starting engine';
   /** Debug/tests: fixed camera [px, py, pz, tx, ty, tz] overriding the game camera */
+  private readonly interiorCullStats: Array<CullResult & { id: string }> = [];
   private debugView: number[] | null = null;
   private introCutscene: IntroCutsceneScene | null = null;
   private bookingShowroom: BookingShowroomScene | null = null;
@@ -187,6 +192,13 @@ export class GameEngine {
 
     // Smart parallel loading: bounded concurrency (2) avoids peak RAM/VRAM spikes on Apple Silicon
     this.vehicleManager = new VehicleManager(this.rendererManager.scene, this.physics);
+    // cabin / engine-bay triangles no viewpoint can ever see are dropped once per model (?nocull: off)
+    if (!new URLSearchParams(window.location.search).has('nocull')) {
+      this.vehicleManager.setVisualsProcessor(async (visuals, cfg) => {
+        const res = await cullHiddenInterior(this.rendererManager.renderer, visuals, cfg);
+        if (res) this.interiorCullStats.push({ id: cfg.id, ...res });
+      });
+    }
     this.vehicleManager.prefetchFleet((loaded, total) => {
       fleetFraction = loaded / Math.max(1, total);
       updateProgress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
@@ -422,8 +434,61 @@ export class GameEngine {
       setPhysicsRestSkip: (on: boolean) => {
         this.physics.restSkip = on;
       },
+      setStaticStreaming: (on: boolean) => {
+        this.physics.streamStatics = on;
+        this.physics.updateStreaming();
+      },
+      getStreamStats: () => this.physics.getStreamStats(),
       setFixedResolution: (on: boolean) => this.rendererManager.setShowroomQuality(on),
+      /** measurement only: top-level scene parts with their triangle counts */
+      getSceneParts: () => {
+        const out: Array<{ path: string; meshes: number; tris: number }> = [];
+        const walk = (o: THREE.Object3D, path: string, depth: number) => {
+          let meshes = 0;
+          let tris = 0;
+          o.traverse((c) => {
+            if (!(c instanceof THREE.Mesh) || !c.visible) return;
+            meshes++;
+            const g = c.geometry as THREE.BufferGeometry;
+            const n = g.index ? g.index.count : g.attributes.position?.count ?? 0;
+            tris += (n / 3) * ((c as THREE.InstancedMesh).count ?? 1);
+          });
+          out.push({ path, meshes, tris: Math.round(tris) });
+          if (depth < 2) o.children.forEach((c, i) => walk(c, `${path}/${c.name || c.type + i}`, depth + 1));
+        };
+        walk(this.rendererManager.scene, 'scene', 0);
+        return out.filter((p) => p.meshes > 0);
+      },
+      /** measurement only: hide scene parts whose path matches */
+      setScenePartVisible: (pattern: string, visible: boolean) => {
+        const re = new RegExp(pattern);
+        const walk = (o: THREE.Object3D, path: string, depth: number) => {
+          if (re.test(path)) o.visible = visible;
+          if (depth < 2) o.children.forEach((c, i) => walk(c, `${path}/${c.name || c.type + i}`, depth + 1));
+        };
+        walk(this.rendererManager.scene, 'scene', 0);
+      },
+      setRenderFeature: (feature: 'bloom' | 'shadows', on: boolean) => this.rendererManager.debugFeature(feature, on),
+      /** measurement only: meshes under the first top-level object whose name matches */
+      getMeshStats: (pattern: string) => {
+        const re = new RegExp(pattern);
+        const root = this.rendererManager.scene.children.find((c) => re.test(c.name));
+        if (!root) return null;
+        const rows: Array<{ name: string; tris: number; mat: string; transparent: boolean; visible: boolean; cast: boolean }> = [];
+        root.traverse((c) => {
+          if (!(c instanceof THREE.Mesh)) return;
+          let vis = true;
+          for (let p: THREE.Object3D | null = c; p; p = p.parent) if (!p.visible) vis = false;
+          const g = c.geometry as THREE.BufferGeometry;
+          const m = Array.isArray(c.material) ? c.material[0] : c.material;
+          rows.push({ name: c.name, tris: Math.round((g.index ? g.index.count : g.attributes.position.count) / 3), mat: `${m.type}:${m.name}`, transparent: m.transparent, visible: vis, cast: c.castShadow });
+        });
+        const mats = new Set(rows.filter((r) => r.visible).map((r) => r.mat));
+        return { meshes: rows.length, visible: rows.filter((r) => r.visible).length, materials: mats.size, top: rows.sort((a, b) => b.tris - a.tris).slice(0, 25) };
+      },
       getParkedStats: () => this.vehicleManager.getParkedStats(),
+      getInteriorCullStats: () => this.interiorCullStats,
+      setInteriorCulling: (on: boolean) => setInteriorCullingEnabled(this.rendererManager.scene, on),
       getPhysicsStats: () => {
         const w = this.physics.world;
         let dyn = 0, awake = 0, fixed = 0, kin = 0;
@@ -457,6 +522,8 @@ export class GameEngine {
       },
       /** per car: largest gap (m) between visible body top and what the player stands on */
       probeCarRoofs: () => this.debugProbeCarRoofs(),
+      /** simulate Cara being on the line (speed cap, radio off) */
+      simulateCaraCall: (on: boolean) => this.setCallKeys(on ? ['KeyE', 'KeyR'] : []),
       teleportPlayer: (x: number, y: number, z: number) => {
         if (this.mode === 'character') this.character.setActive(true, new THREE.Vector3(x, y, z));
       },
@@ -555,6 +622,8 @@ export class GameEngine {
         this.physics.capturePreStepTransforms();
         this.vehicleManager.capturePreStep();
         this.character.capturePreStep();
+        // static colliders around the cars / the character before anything ray-casts this step
+        this.physics.updateStreaming();
 
         if (this.mode === 'character') {
           this.character.stepPhysics(fixedDt, this.input, this.cameraController.getYaw());
@@ -1225,6 +1294,8 @@ export class GameEngine {
       this.setRadioWheelOpen(false, true);
     }
     this.audio.setRadioCallShutoff(active);
+    // on the phone you only roll: every car is capped to walking-pace traffic speed
+    for (const v of this.vehicleManager.vehicles) v.speedCapKmh = active ? CARA_CALL_SPEED_CAP_KMH : null;
     if (changed && this.ready) {
       this.publishHudSnapshot(true);
     }

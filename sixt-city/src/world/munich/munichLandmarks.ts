@@ -1,6 +1,8 @@
+import { perfOff } from '../../perfFlags';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { canvasTexture, Ring } from './geometry';
+import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 
 export interface MunichLandmarksResult {
   group: THREE.Group;
@@ -8,6 +10,8 @@ export interface MunichLandmarksResult {
   landmarks: Array<{ n: string; x: number; z: number }>;
   /** Circular zones (x, z, r) to keep clear of generic street lamps/trees */
   keepClearZones: Array<{ x: number; z: number; r: number }>;
+  /** meshes moved by update() every frame (their matrices must stay live) */
+  animated: Set<THREE.Object3D>;
 }
 
 export interface MunichLandmarksOptions {
@@ -3457,5 +3461,19 @@ export function buildMunichLandmarks(opts: MunichLandmarksOptions): MunichLandma
     { x: -193.0, z: -213.0, r: 12 }, // keep Café Tambosi terrace clear
   ];
 
-  return { group, update, landmarks, keepClearZones };
+  // static architecture: one mesh per material and landmark instead of thousands of primitives
+  // (same geometry and look; the animated fountain water stays separate)
+  const animated = new Set<THREE.Object3D>();
+  for (const a of [...anim.plumes, ...anim.veils, ...anim.rings]) animated.add(a.mesh);
+  // (fountain particles are THREE.Points: the baker only merges meshes)
+  // ?nobake keeps the original primitives (A/B comparisons)
+  const noBake = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nobake');
+  // One mesh per material and 200 m cell across all landmarks (neighbouring monuments share the
+  // limestone, bronze, ... materials), still frustum-culled per cell.
+  if (!noBake) {
+    if (perfOff('lmcell')) for (const lm of [...group.children]) ParkedCarBatch.bakeStatic(lm, animated);
+    else ParkedCarBatch.bakeStatic(group, animated, 200);
+  }
+
+  return { group, update, landmarks, keepClearZones, animated };
 }
