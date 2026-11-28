@@ -75,6 +75,8 @@ export class CharacterController {
   private verticalVelocity = 0;
   private grounded = false;
   private facingYaw = 0;
+  /** aiming (sticker laser): face this yaw instead of the walking direction, null = off */
+  public aimYaw: number | null = null;
   private animPhase = 0;
   private horizontalSpeed = 0;
   private isSprinting = false;
@@ -612,6 +614,13 @@ export class CharacterController {
       while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
       while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
       this.facingYaw += deltaYaw * Math.min(1, 12 * dt);
+    }
+    if (this.aimYaw !== null) {
+      // aiming: the body turns to where the camera looks, walking becomes strafing
+      let d = this.aimYaw - this.facingYaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.facingYaw += d * Math.min(1, 14 * dt);
     }
 
     // Jump & gravity

@@ -17,6 +17,45 @@ export interface PlacedStickerResult {
   onVehicle: boolean;
 }
 
+/** Triangles of the aimed-at object around the aim point, copied into one small world-space mesh */
+interface SurfacePatch {
+  mesh: THREE.Mesh;
+  source: THREE.Object3D;
+  instanceId: number | undefined;
+  center: THREE.Vector3;
+  radius: number;
+  vehicle: VehicleController | null;
+  label: string;
+}
+
+/** Result of analysing the surface in view: where and how big the sticker sits */
+interface StickerPlan {
+  sticker: StickerDefinition;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  size: number;
+  forwardHint: THREE.Vector3 | undefined;
+  patch: SurfacePatch | null;
+  vehicle: VehicleController | null;
+  label: string;
+  /** false: no spot where the sticker lies flat enough (preview turns red, Enter does nothing) */
+  fits: boolean;
+}
+
+/** how far from the character a sticker can be slapped on (m) */
+const STICKER_REACH = 8;
+/** aim + surface analysis rate while the wheel is open (s) */
+const ANALYSE_INTERVAL = 1 / 10;
+/** candidate objects around the character are re-collected this often (s) */
+const CANDIDATE_INTERVAL = 0.5;
+/** sizes tried, largest first, until the sticker lies fully on the surface */
+const FIT_SCALES = [1, 0.84, 0.7, 0.58, 0.47, 0.38, 0.3];
+/** shifts tried at every size (in sticker widths / heights) */
+const FIT_SHIFTS: Array<[number, number]> = [
+  [0, 0], [0.22, 0], [-0.22, 0], [0, 0.22], [0, -0.22], [0.2, 0.2], [-0.2, 0.2], [0.2, -0.2], [-0.2, -0.2],
+  [0, 0.45], [0, -0.45], [0.45, 0], [-0.45, 0],
+];
+
 interface PopAnimation {
   mesh: THREE.Object3D;
   age: number;
@@ -50,6 +89,17 @@ export class StickerSystem {
   private previewStickerId: string | null = null;
   private lastTarget: StickerPlacementTarget | null = null;
   private previewPulse = 0;
+  private plan: StickerPlan | null = null;
+  private debugTimes: Record<string, number> = {};
+  /** last full-scene aim ray (ms timestamp); in between, aiming at the same spot only tests the patch */
+  private lastGlobalAim = 0;
+  private analyseTimer = 0;
+  private candidateTimer = 0;
+  private candidates: THREE.Object3D[] = [];
+  private patch: SurfacePatch | null = null;
+  private readonly patchMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  private readonly invalidTint = new THREE.Color(1, 0.35, 0.35);
+  private readonly validTint = new THREE.Color(1, 1, 1);
 
   // Reusable scratch math
   private readonly tmpOrigin = new THREE.Vector3();
@@ -170,13 +220,14 @@ export class StickerSystem {
     surfaceMeshes: THREE.Object3D[],
     parent: THREE.Object3D,
     surfaceOffset: number,
-    forwardHint?: THREE.Vector3
+    forwardHint?: THREE.Vector3,
+    gridSegments = 4
   ): THREE.Mesh {
     const [w, h] = stickerDimensions(sticker, longestSide);
     const { right, up } = this.computeSurfaceBasis(worldNormal, rollRad, forwardHint);
     const n = worldNormal.clone().normalize();
 
-    const segs = surfaceMeshes.length > 0 ? 4 : 1;
+    const segs = surfaceMeshes.length > 0 ? gridSegments : 1;
     const cols = segs + 1;
     const rows = segs + 1;
 
@@ -319,6 +370,25 @@ export class StickerSystem {
 
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       if (mats.some((m) => m && m.transparent)) return;
+      out.push(obj);
+    });
+    return out;
+  }
+
+  /** Paint AND glass of a car (windows take stickers too); no wheels, interior, plates or stickers */
+  private getVehicleSurfaceMeshes(v: VehicleController): THREE.Mesh[] {
+    const out: THREE.Mesh[] = [];
+    const interiorSet = new Set<THREE.Object3D>(v.visuals.interiorParts ?? []);
+    const wheelSet = new Set<THREE.Object3D>(v.visuals.wheelNodes);
+    const stickerGrp = v.visuals.root.userData.stickerGroup as THREE.Object3D | undefined;
+    v.visuals.root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible || obj === v.visuals.shadowProxy || obj.userData.isSticker) return;
+      for (let p: THREE.Object3D | null = obj; p && p !== v.visuals.root; p = p.parent) {
+        if (!p.visible || p === v.upgrades.object || p === stickerGrp) return;
+        if (interiorSet.has(p) || wheelSet.has(p) || p.userData.interior) return;
+      }
+      const name = obj.name.toLowerCase();
+      if (/wheel|tire|tyre|rim|plate/.test(name)) return;
       out.push(obj);
     });
     return out;
@@ -692,50 +762,396 @@ export class StickerSystem {
 
     if (!wheelOpen) {
       if (this.previewMesh) this.previewMesh.visible = false;
-      this.lastTarget = null;
+      this.plan = null;
+      this.analyseTimer = 0;
       return null;
     }
 
     const sticker = STICKER_CATALOG[selectedIndex] ?? STICKER_CATALOG[0];
     if (!sticker) return null;
 
-    const target = this.findPlacementTarget(camera, characterPos, characterYaw, vehicles);
-    this.lastTarget = target;
-
-    const size = target.vehicle ? sticker.carSize * 1.15 : sticker.playerSize;
-    const [w, h] = stickerDimensions(sticker, size);
-
-    if (!this.previewMesh) {
-      this.previewMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(1, 1),
-        this.getPreviewMaterial(sticker)
-      );
-      this.previewMesh.name = 'StickerPreviewGhost';
-      this.previewMesh.renderOrder = 12;
-      this.previewMesh.userData.isSticker = true;
-      this.group.add(this.previewMesh);
-      this.previewStickerId = sticker.id;
-    } else if (this.previewStickerId !== sticker.id) {
-      this.previewMesh.material = this.getPreviewMaterial(sticker);
-      this.previewStickerId = sticker.id;
+    this.candidateTimer -= dt;
+    if (this.candidateTimer <= 0 || this.candidates.length === 0) {
+      this.candidateTimer = CANDIDATE_INTERVAL;
+      this.collectCandidates(characterPos, vehicles);
     }
 
-    this.previewPulse += dt * 4.5;
-    const pulse = 1 + Math.sin(this.previewPulse) * 0.035;
-    const previewMat = this.previewMesh.material as THREE.MeshBasicMaterial;
-    previewMat.opacity = 0.68 + Math.sin(this.previewPulse) * 0.14;
+    this.analyseTimer -= dt;
+    const stickerChanged = this.plan?.sticker.id !== sticker.id;
+    if (this.analyseTimer <= 0 || stickerChanged) {
+      this.analyseTimer = ANALYSE_INTERVAL;
+      const plan = this.analyse(sticker, camera, characterPos, characterYaw, vehicles);
+      const moved =
+        !this.plan ||
+        stickerChanged ||
+        plan.fits !== this.plan.fits ||
+        Math.abs(plan.size - this.plan.size) > 1e-3 ||
+        plan.point.distanceToSquared(this.plan.point) > 0.012 * 0.012 ||
+        plan.normal.dot(this.plan.normal) < 0.999;
+      this.plan = plan;
+      if (moved) this.rebuildPreview(plan);
+    }
 
-    const fwdHint = target.isGround
-      ? new THREE.Vector3(Math.sin(characterYaw), 0, Math.cos(characterYaw))
-      : undefined;
-    const { quat } = this.computeSurfaceBasis(target.normal, 0, fwdHint);
+    if (this.previewMesh && this.plan) {
+      this.previewPulse += dt * 4.5;
+      const mat = this.previewMesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = (this.plan.fits ? 0.72 : 0.45) + Math.sin(this.previewPulse) * 0.12;
+      // no surface under the (invisible) aim ray: no ghost floating in the air, the crosshair turns red
+      this.previewMesh.visible = this.plan.patch !== null;
+    }
+    return this.plan ? this.plan.label : null;
+  }
 
-    this.previewMesh.visible = true;
-    this.previewMesh.position.copy(target.point).addScaledVector(target.normal, target.vehicle ? 0.035 : 0.055);
-    this.previewMesh.quaternion.copy(quat);
-    this.previewMesh.scale.set(w * pulse, h * pulse, 1);
+  /** null while the wheel is closed; false: the sticker does not fit where the laser points */
+  public planFits(): boolean | null {
+    return this.plan ? this.plan.fits : null;
+  }
 
-    return target.targetLabel;
+  // ---- dynamic surface analysis ------------------------------------------------------------
+
+  /** Everything near the character a sticker could go on (cars get their paint meshes only) */
+  private collectCandidates(characterPos: THREE.Vector3, vehicles: VehicleController[]): void {
+    const out: THREE.Object3D[] = [];
+    const vehicleRoots = new Set<THREE.Object3D>();
+    const vPos = new THREE.Vector3();
+    for (const v of vehicles) {
+      vehicleRoots.add(v.visuals.root);
+      v.getPosition(vPos);
+      if (vPos.distanceTo(characterPos) < STICKER_REACH + 6) out.push(...this.getVehicleSurfaceMeshes(v));
+    }
+    const sphere = new THREE.Sphere();
+    const visit = (obj: THREE.Object3D) => {
+      if (!obj.visible || obj === this.group || vehicleRoots.has(obj)) return;
+      if (obj.name === 'PlayerCharacter' || obj.userData.isSticker) return;
+      if (obj instanceof THREE.SkinnedMesh) return; // NPCs, officers: they walk away
+      if (obj instanceof THREE.Mesh && !(obj instanceof THREE.SkinnedMesh)) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const seeThrough = mats.some((m) => !m || (m.transparent && m.opacity < 0.95) || !m.visible);
+        const geo = obj.geometry as THREE.BufferGeometry;
+        if (!seeThrough && geo?.getAttribute('position')) {
+          if (!geo.boundingSphere) geo.computeBoundingSphere();
+          if (geo.boundingSphere) {
+            sphere.copy(geo.boundingSphere).applyMatrix4(obj.matrixWorld);
+            // the ground counts (huge plane), the sky dome does not
+            const isSky = /sky/i.test(obj.name) || mats.some((m) => m && m.side === THREE.BackSide);
+            if (!isSky && sphere.distanceToPoint(characterPos) < STICKER_REACH + 2) out.push(obj);
+          }
+        }
+      }
+      for (const c of obj.children) visit(c);
+    };
+    visit(this.scene);
+    this.candidates = out;
+  }
+
+  private vehicleOf(obj: THREE.Object3D, vehicles: VehicleController[]): VehicleController | null {
+    for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
+      for (const v of vehicles) if (v.visuals.root === p) return v;
+    }
+    return null;
+  }
+
+  private labelOf(obj: THREE.Object3D, vehicle: VehicleController | null, normal: THREE.Vector3): string {
+    if (vehicle) return vehicle.config.displayName;
+    for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
+      if (p.userData.isSixtPopup) return 'SIXT Station';
+      if (p.userData.isLandmark) return 'München Wahrzeichen';
+      if (p.userData.isBuilding) return 'Hauswand';
+    }
+    return normal.y > 0.8 ? 'Boden' : 'Objekt';
+  }
+
+  /** world-space normal of a hit, flipped to face the ray */
+  private hitNormal(hit: THREE.Intersection, rayDir: THREE.Vector3): THREE.Vector3 {
+    const n = new THREE.Vector3(0, 1, 0);
+    if (hit.face) {
+      n.copy(hit.face.normal);
+      const m = new THREE.Matrix4().copy(hit.object.matrixWorld);
+      if (hit.instanceId !== undefined && hit.object instanceof THREE.InstancedMesh) {
+        const im = new THREE.Matrix4();
+        hit.object.getMatrixAt(hit.instanceId, im);
+        m.multiply(im);
+      }
+      n.applyMatrix3(this.tmpMat3.getNormalMatrix(m)).normalize();
+    }
+    if (n.dot(rayDir) > 0) n.negate();
+    return n;
+  }
+
+  /** Copies the triangles of the hit object(s) within `radius` of the hit into a small world-space mesh */
+  private buildPatch(hit: THREE.Intersection, radius: number, vehicle: VehicleController | null, label: string): SurfacePatch {
+    const sources: Array<{ obj: THREE.Mesh; matrix: THREE.Matrix4 }> = [];
+    if (vehicle) {
+      // stickers on cars may run across panels: take every paint mesh of the car
+      for (const m of this.getVehicleSurfaceMeshes(vehicle)) sources.push({ obj: m, matrix: m.matrixWorld });
+    } else if (hit.object instanceof THREE.Mesh) {
+      const matrix = new THREE.Matrix4().copy(hit.object.matrixWorld);
+      if (hit.instanceId !== undefined && hit.object instanceof THREE.InstancedMesh) {
+        const im = new THREE.Matrix4();
+        hit.object.getMatrixAt(hit.instanceId, im);
+        matrix.multiply(im);
+      }
+      sources.push({ obj: hit.object, matrix });
+    }
+    const tri = new THREE.Triangle();
+    const closest = new THREE.Vector3();
+    const out: number[] = [];
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const inv = new THREE.Matrix4();
+    const localHit = new THREE.Vector3();
+    const scaleV = new THREE.Vector3();
+    for (const { obj, matrix } of sources) {
+      const geo = obj.geometry as THREE.BufferGeometry;
+      const pos = geo.getAttribute('position');
+      if (!pos) continue;
+      // work in the object's own space: cheap box test first, exact test only for what is close
+      inv.copy(matrix).invert();
+      localHit.copy(hit.point).applyMatrix4(inv);
+      scaleV.setFromMatrixScale(matrix);
+      const lr = radius / Math.max(1e-6, Math.min(scaleV.x, scaleV.y, scaleV.z));
+      const hx = localHit.x, hy = localHit.y, hz = localHit.z;
+      const index = geo.getIndex();
+      const count = index ? index.count : pos.count;
+      const arr = pos.array as ArrayLike<number>;
+      const stride = (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? 0 : pos.itemSize;
+      const getV = (i: number, v: THREE.Vector3) => (stride ? v.set(arr[i * stride], arr[i * stride + 1], arr[i * stride + 2]) : v.fromBufferAttribute(pos, i));
+      for (let i = 0; i + 2 < count; i += 3) {
+        const ia = index ? index.getX(i) : i;
+        const ib = index ? index.getX(i + 1) : i + 1;
+        const ic = index ? index.getX(i + 2) : i + 2;
+        getV(ia, a);
+        getV(ib, b);
+        getV(ic, c);
+        if (Math.min(a.x, b.x, c.x) > hx + lr || Math.max(a.x, b.x, c.x) < hx - lr) continue;
+        if (Math.min(a.y, b.y, c.y) > hy + lr || Math.max(a.y, b.y, c.y) < hy - lr) continue;
+        if (Math.min(a.z, b.z, c.z) > hz + lr || Math.max(a.z, b.z, c.z) < hz - lr) continue;
+        tri.set(a, b, c);
+        tri.closestPointToPoint(localHit, closest);
+        if (closest.distanceToSquared(localHit) > lr * lr) continue;
+        a.applyMatrix4(matrix);
+        b.applyMatrix4(matrix);
+        c.applyMatrix4(matrix);
+        out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, this.patchMaterial);
+    mesh.updateMatrixWorld(true);
+    return { mesh, source: hit.object, instanceId: hit.instanceId, center: hit.point.clone(), radius, vehicle, label };
+  }
+
+  /** share of probe points (grid over the sticker) that land on the surface close to its plane */
+  private coverage(
+    patch: THREE.Mesh,
+    center: THREE.Vector3,
+    n: THREE.Vector3,
+    right: THREE.Vector3,
+    up: THREE.Vector3,
+    w: number,
+    h: number,
+    grid: number,
+    needAll = false
+  ): number {
+    const tol = Math.max(0.035, Math.min(w, h) * 0.2);
+    const start = 0.3;
+    const dir = n.clone().negate();
+    const o = new THREE.Vector3();
+    let ok = 0;
+    for (let r = 0; r < grid; r++) {
+      for (let c = 0; c < grid; c++) {
+        const u = (c / (grid - 1) - 0.5) * w * 0.94;
+        const v = (r / (grid - 1) - 0.5) * h * 0.94;
+        o.copy(center).addScaledVector(right, u).addScaledVector(up, v).addScaledVector(n, start);
+        this.raycaster.set(o, dir);
+        this.raycaster.near = 0;
+        this.raycaster.far = start + tol;
+        const hit = this.raycaster.intersectObject(patch, false)[0];
+        if (!hit || Math.abs(hit.distance - start) > tol || this.hitNormal(hit, dir).dot(n) < 0.55) {
+          if (needAll) return 0;
+          continue;
+        }
+        ok++;
+      }
+    }
+    return ok / (grid * grid);
+  }
+
+  /** Finds what the player looks at and works out the best spot, size and angle for the sticker */
+  private analyse(
+    sticker: StickerDefinition,
+    camera: THREE.Camera,
+    characterPos: THREE.Vector3,
+    characterYaw: number,
+    vehicles: VehicleController[]
+  ): StickerPlan {
+    const camDir = camera.getWorldDirection(new THREE.Vector3()).normalize();
+    void characterYaw; // aiming follows the camera (the body turns with it)
+    const chest = new THREE.Vector3(characterPos.x, characterPos.y + 0.42, characterPos.z);
+
+    const cast = (origin: THREE.Vector3, dir: THREE.Vector3, far: number, near = 0.05): THREE.Intersection | null => {
+      this.raycaster.set(origin, dir);
+      this.raycaster.near = near;
+      this.raycaster.far = far;
+      // first surface the laser meets, near or far (too far is reported, not skipped)
+      return this.raycaster.intersectObjects(this.candidates, false)[0] ?? null;
+    };
+    // cheap path: still looking at the current patch -> no full-scene ray (big merged city meshes are slow)
+    const now = performance.now();
+    const rayDir = camDir;
+    let hit: THREE.Intersection | null = null;
+    let fromPatch = false;
+    // third person: only what lies beyond the character counts (not the car the camera is pressed against)
+    const toChar = chest.clone().sub(camera.position).dot(camDir);
+    const near = Math.max(0.05, toChar - 0.6);
+    const far = STICKER_REACH + camera.position.distanceTo(characterPos);
+    if (this.patch && now - this.lastGlobalAim < 300) {
+      this.raycaster.set(camera.position, camDir);
+      this.raycaster.near = near;
+      this.raycaster.far = far;
+      const h = this.raycaster.intersectObject(this.patch.mesh, false)[0];
+      if (h && h.point.distanceTo(this.patch.center) < this.patch.radius * 0.6 && h.point.distanceTo(characterPos) <= STICKER_REACH) {
+        hit = { ...h, object: this.patch.source, instanceId: this.patch.instanceId };
+        fromPatch = true;
+      }
+    }
+    if (!hit) {
+      this.lastGlobalAim = now;
+      hit = cast(camera.position, camDir, far + 25, near);
+      if (hit && hit.point.distanceTo(characterPos) > STICKER_REACH) {
+        const vehicleFar = this.vehicleOf(hit.object, vehicles);
+        const nFar = this.hitNormal(hit, camDir);
+        return {
+          sticker,
+          point: hit.point.clone(),
+          normal: nFar,
+          size: sticker.playerSize * 0.5,
+          forwardHint: undefined,
+          patch: null,
+          vehicle: null,
+          label: `${this.labelOf(hit.object, vehicleFar, nFar)}: zu weit weg, näher ran`,
+          fits: false,
+        };
+      }
+    }
+
+    const baseSize = (vehicle: VehicleController | null) => (vehicle ? sticker.carSize * 1.15 : sticker.playerSize);
+
+    if (!hit) {
+      // the aim ray hits nothing: crosshair red, Enter does nothing
+      const toEyes = Math.max(0, chest.clone().sub(camera.position).dot(camDir));
+      const point = camera.position.clone().addScaledVector(camDir, toEyes + STICKER_REACH * 0.8);
+      return {
+        sticker,
+        point,
+        normal: camDir.clone().negate(),
+        size: baseSize(null) * 0.5,
+        forwardHint: undefined,
+        patch: null,
+        vehicle: null,
+        label: 'Kein Ziel',
+        fits: false,
+      };
+    }
+
+    const vehicle = fromPatch ? this.patch!.vehicle : this.vehicleOf(hit.object, vehicles);
+    const n0 = fromPatch ? this.hitNormal({ ...hit, object: this.patch!.mesh, instanceId: undefined }, rayDir) : this.hitNormal(hit, rayDir);
+    const size0 = baseSize(vehicle);
+    const label = fromPatch ? this.patch!.label : this.labelOf(hit.object, vehicle, n0);
+
+    // surface patch around the aim point (rebuilt when the aim leaves the old one)
+    // just enough for the largest sticker plus the largest shift
+    const radius = size0 * 0.95 + 0.08;
+    const p = this.patch;
+    if (!p || p.source !== hit.object || p.instanceId !== hit.instanceId || p.center.distanceTo(hit.point) > radius * 0.35) {
+      p?.mesh.geometry.dispose();
+      this.patch = this.buildPatch(hit, radius, vehicle, label);
+    }
+    const patch = this.patch!;
+
+    // averaged normal over the sticker footprint: smooths out bevels, bolts and noisy facades
+    const avg = n0.clone();
+    {
+      const { right, up } = this.computeSurfaceBasis(n0, 0, camDir);
+      const dir = n0.clone().negate();
+      const o = new THREE.Vector3();
+      for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        o.copy(hit.point).addScaledVector(right, u * size0 * 0.25).addScaledVector(up, v * size0 * 0.25).addScaledVector(n0, 0.25);
+        this.raycaster.set(o, dir);
+        this.raycaster.near = 0;
+        this.raycaster.far = 0.25 + size0 * 0.3;
+        const h = this.raycaster.intersectObject(patch.mesh, false)[0];
+        if (h) {
+          const hn = this.hitNormal(h, dir);
+          if (hn.dot(n0) > 0.6) avg.add(hn);
+        }
+      }
+      avg.normalize();
+    }
+
+    // readable orientation: upright on walls and car sides, facing the player on flat tops / ground
+    const flat = Math.abs(avg.y) > 0.72;
+    const forwardHint = flat ? new THREE.Vector3(camDir.x, 0, camDir.z).normalize() : undefined;
+    const { right, up } = this.computeSurfaceBasis(avg, 0, forwardHint);
+
+    // largest size (and smallest shift) at which the sticker lies fully on the surface;
+    // a time budget keeps dense car meshes from stalling the frame
+    const deadline = performance.now() + 6;
+    const tries: Array<[number, number, number]> = [];
+    for (const scale of FIT_SCALES) tries.push([scale, 0, 0]);
+    for (const scale of FIT_SCALES) for (const [su, sv] of FIT_SHIFTS.slice(1)) tries.push([scale, su, sv]);
+    // centred first at every size, then shifted: the aim point matters more than the last few cm
+    let best: { scale: number; center: THREE.Vector3 } | null = null;
+    for (const [scale, su, sv] of tries) {
+      if (performance.now() > deadline) break;
+      if (best && scale <= best.scale) continue;
+      const [w, h] = stickerDimensions(sticker, size0 * scale);
+      const center = hit.point.clone().addScaledVector(right, su * w).addScaledVector(up, sv * h);
+      if (this.coverage(patch.mesh, center, avg, right, up, w, h, 4, true) >= 0.999) best = { scale, center };
+    }
+    if (best) {
+      return { sticker, point: best.center, normal: avg, size: size0 * best.scale, forwardHint, patch, vehicle, label, fits: true };
+    }
+    const minSize = size0 * FIT_SCALES[FIT_SCALES.length - 1];
+    const [w, h] = stickerDimensions(sticker, minSize);
+    const fits = this.coverage(patch.mesh, hit.point, avg, right, up, w, h, 4) >= 0.8;
+    return { sticker, point: hit.point.clone(), normal: avg, size: minSize, forwardHint, patch, vehicle, label, fits };
+  }
+
+  /** The preview is the real conforming sticker mesh (ghost material): what you see is what Enter sticks */
+  private rebuildPreview(plan: StickerPlan): void {
+    const mesh = this.buildStickerMesh(plan, this.group, true);
+    if (this.previewMesh) {
+      this.group.remove(this.previewMesh);
+      this.previewMesh.geometry.dispose();
+    }
+    const mat = this.getPreviewMaterial(plan.sticker);
+    mat.color.copy(plan.fits ? this.validTint : this.invalidTint);
+    mesh.material = mat;
+    mesh.name = 'StickerPreviewGhost';
+    mesh.renderOrder = 12;
+    this.previewMesh = mesh;
+    this.previewStickerId = plan.sticker.id;
+    this.group.add(mesh);
+  }
+
+  private buildStickerMesh(plan: StickerPlan, parent: THREE.Object3D, preview: boolean): THREE.Mesh {
+    const offset = plan.vehicle ? 0.012 : plan.normal.y > 0.8 ? 0.02 : 0.03;
+    return this.createConformingStickerMesh(
+      plan.sticker,
+      plan.point,
+      plan.normal,
+      plan.size,
+      0,
+      plan.patch ? [plan.patch.mesh] : [],
+      parent,
+      preview ? offset + 0.006 : offset,
+      plan.forwardHint,
+      plan.patch ? 6 : 1
+    );
   }
 
   /**
@@ -750,45 +1166,16 @@ export class StickerSystem {
   ): PlacedStickerResult | null {
     const sticker = STICKER_CATALOG[selectedIndex] ?? STICKER_CATALOG[0];
     if (!sticker) return null;
+    if (this.candidates.length === 0) this.collectCandidates(characterPos, vehicles);
+    const plan =
+      this.plan && this.plan.sticker.id === sticker.id
+        ? this.plan
+        : this.analyse(sticker, camera, characterPos, characterYaw, vehicles);
+    if (!plan.fits) return null;
 
-    const target =
-      this.lastTarget ?? this.findPlacementTarget(camera, characterPos, characterYaw, vehicles);
-
-    const charFwd = new THREE.Vector3(Math.sin(characterYaw), 0, Math.cos(characterYaw)).normalize();
-    const smallTilt = (Math.random() - 0.5) * 0.14;
-
-    let mesh: THREE.Mesh;
-    if (target.vehicle) {
-      const bodyMeshes = this.getVehicleBodyMeshes(target.vehicle);
-      const stickerGroup = this.getOrCreateVehicleStickerGroup(target.vehicle);
-      const hint = target.normal.y > 0.7 ? charFwd : undefined;
-      mesh = this.createConformingStickerMesh(
-        sticker,
-        target.point,
-        target.normal,
-        sticker.carSize * 1.15,
-        smallTilt,
-        bodyMeshes,
-        stickerGroup,
-        0.012,
-        hint
-      );
-      stickerGroup.add(mesh);
-    } else {
-      const hint = target.isGround ? charFwd : undefined;
-      mesh = this.createConformingStickerMesh(
-        sticker,
-        target.point,
-        target.normal,
-        sticker.playerSize,
-        smallTilt,
-        [],
-        this.group,
-        target.isGround ? 0.022 : 0.035,
-        hint
-      );
-      this.group.add(mesh);
-    }
+    const parent = plan.vehicle ? this.getOrCreateVehicleStickerGroup(plan.vehicle) : this.group;
+    const mesh = this.buildStickerMesh(plan, parent, false);
+    parent.add(mesh);
 
     // Center the geometry around its local pivot so the pop-in spring scales cleanly in place!
     mesh.geometry.computeBoundingBox();
@@ -800,17 +1187,87 @@ export class StickerSystem {
     }
 
     this.placedMeshes.push(mesh);
-    this.popAnimations.push({
-      mesh,
-      age: 0,
-      duration: 0.24,
-      baseScale: mesh.scale.clone(),
-    });
+    this.popAnimations.push({ mesh, age: 0, duration: 0.24, baseScale: mesh.scale.clone() });
 
+    return { sticker, targetLabel: plan.label, onVehicle: plan.vehicle !== null };
+  }
+
+  /** debug: run the live analysis for a virtual camera at `from` looking at `to`, show the preview */
+  public debugAimAt(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    selectedIndex: number,
+    characterPos: THREE.Vector3,
+    vehicles: VehicleController[]
+  ): Record<string, unknown> | null {
+    const sticker = STICKER_CATALOG[selectedIndex] ?? STICKER_CATALOG[0];
+    const cam = new THREE.PerspectiveCamera();
+    cam.position.copy(from);
+    cam.lookAt(to);
+    cam.updateMatrixWorld(true);
+    const t0 = performance.now();
+    this.collectCandidates(characterPos, vehicles);
+    const t1 = performance.now();
+    const plan = this.analyse(sticker, cam, characterPos, 0, vehicles);
+    const t2 = performance.now();
+    const again = this.analyse(sticker, cam, characterPos, 0, vehicles);
+    const t3 = performance.now();
+    void again;
+    this.debugTimes = { collectMs: +(t1 - t0).toFixed(1), analyseMs: +(t2 - t1).toFixed(1), analyseCachedMs: +(t3 - t2).toFixed(1) };
+    this.plan = plan;
+    this.analyseTimer = 30; // keep this preview until the next debug aim
+    this.rebuildPreview(plan);
+    if (this.previewMesh) this.previewMesh.visible = plan.patch !== null;
+    return this.getDebugPlan();
+  }
+
+  /** debug: first objects along a camera ray over the WHOLE scene, and why each one is or is not a candidate */
+  public debugWhyNot(camera: THREE.Camera): unknown[] {
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    this.raycaster.set(camera.position, dir);
+    this.raycaster.near = 0.05;
+    this.raycaster.far = 40;
+    const cand = new Set(this.candidates);
+    this.raycaster.camera = camera; // sprites need it
+    return this.raycaster.intersectObject(this.scene, true).slice(0, 6).map((h) => {
+      const o = h.object as THREE.Mesh;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const geo = o.geometry as THREE.BufferGeometry | undefined;
+      const chain: string[] = [];
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) chain.push(p.name || p.type);
+      return {
+        dist: +h.distance.toFixed(2),
+        type: o.type,
+        chain: chain.slice(0, 5).join(' < '),
+        candidate: cand.has(o),
+        visible: o.visible,
+        transparent: mats.map((m) => m && `${m.transparent}/${m.opacity}/${m.side}/${m.visible}`).join(','),
+        radius: geo?.boundingSphere ? +geo.boundingSphere.radius.toFixed(1) : null,
+        sticker: !!o.userData.isSticker,
+      };
+    });
+  }
+
+  /** debug: what the live analysis currently sees */
+  public getDebugPlan(): Record<string, unknown> | null {
+    const p = this.plan;
+    if (!p) return null;
+    const probe = (scale: number) => {
+      if (!p.patch) return null;
+      const { right, up } = this.computeSurfaceBasis(p.normal, 0, p.forwardHint);
+      const [w, h] = stickerDimensions(p.sticker, p.size * scale);
+      return this.coverage(p.patch.mesh, p.point, p.normal, right, up, w, h, 4);
+    };
     return {
-      sticker,
-      targetLabel: target.targetLabel,
-      onVehicle: target.vehicle !== null,
+      label: p.label,
+      fits: p.fits,
+      size: p.size,
+      point: p.point.toArray().map((v) => +v.toFixed(2)),
+      normal: p.normal.toArray().map((v) => +v.toFixed(2)),
+      patchTris: p.patch ? p.patch.mesh.geometry.getAttribute('position').count / 3 : 0,
+      coverageNow: probe(1),
+      candidates: this.candidates.length,
+      ...this.debugTimes,
     };
   }
 

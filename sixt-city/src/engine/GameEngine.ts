@@ -111,6 +111,7 @@ export class GameEngine {
   private stickerWheelOpen = false;
   private stickerWheelSelected = 0;
   private stickerTargetLabel: string | null = null;
+  private stickerFits: boolean | null = null;
   private debugMode = false;
   private pausedForMenu = false;
   private ready = false;
@@ -396,6 +397,16 @@ export class GameEngine {
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
+      getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
+      stickerWhyNot: () => this.stickerSystem?.debugWhyNot(this.rendererManager.camera) ?? [],
+      stickerAimAt: (from: [number, number, number], to: [number, number, number]) =>
+        this.stickerSystem?.debugAimAt(
+          new THREE.Vector3(...from),
+          new THREE.Vector3(...to),
+          this.stickerWheelSelected,
+          this.character.getPosition(this.tempPlayerPos),
+          this.vehicleManager.vehicles
+        ) ?? null,
       setStickerWheelOpen: (open: boolean) => this.setStickerWheelOpen(open),
       placeSelectedSticker: () => this.placeSelectedSticker(),
       getPoliceInfo: () => this.police?.getInfo() ?? null,
@@ -646,6 +657,10 @@ export class GameEngine {
         this.physics.updateStreaming();
 
         if (this.mode === 'character') {
+          if (this.stickerWheelOpen) {
+            const cy = this.cameraController.getYaw();
+            this.character.aimYaw = Math.atan2(-Math.sin(cy), -Math.cos(cy));
+          }
           this.character.stepPhysics(fixedDt, this.input, this.cameraController.getYaw());
         }
         this.vehicleManager.stepPhysics(fixedDt, this.input);
@@ -689,6 +704,7 @@ export class GameEngine {
           this.character.getYaw(),
           this.vehicleManager.vehicles
         );
+        this.stickerFits = this.stickerSystem.planFits();
       }
       this.updateDrivingFeedback(frameDt);
       if (this.upsell) {
@@ -871,8 +887,12 @@ export class GameEngine {
     if (open && this.mode !== 'character') return;
     this.stickerWheelOpen = open;
     this.input.setSuppressedKeys(this.radioWheelOpen || this.stickerWheelOpen ? RADIO_WHEEL_KEYS : []);
+    // aim like in GTA: camera over the shoulder, body turns with the view, laser from the eyes
+    this.cameraController.setAimMode(open);
+    if (!open) this.character.aimYaw = null;
     if (!open) {
       this.stickerTargetLabel = null;
+      this.stickerFits = null;
     }
     this.publishHudSnapshot(true);
   }
@@ -1026,6 +1046,7 @@ export class GameEngine {
       stickerWheelOpen: false,
       stickerWheelSelected: 0,
       stickerTargetLabel: null,
+      stickerFits: null,
       upsell: null,
     };
   }
@@ -1877,6 +1898,7 @@ export class GameEngine {
       stickerWheelOpen: this.stickerWheelOpen,
       stickerWheelSelected: this.stickerWheelSelected,
       stickerTargetLabel: this.stickerTargetLabel,
+      stickerFits: this.stickerFits,
       upsell: this.mode === 'vehicle' ? this.upsell?.snapshot() ?? null : null,
     };
   }

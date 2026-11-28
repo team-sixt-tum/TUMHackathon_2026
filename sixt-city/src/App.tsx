@@ -36,6 +36,7 @@ const INITIAL_HUD: HudSnapshot = {
   stickerWheelOpen: false,
   stickerWheelSelected: 0,
   stickerTargetLabel: null,
+  stickerFits: null,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -310,6 +311,7 @@ export const App: React.FC = () => {
         <StickerWheel
           selected={hud.stickerWheelSelected}
           targetLabel={hud.stickerTargetLabel}
+          fits={hud.stickerFits}
         />
       )}
 

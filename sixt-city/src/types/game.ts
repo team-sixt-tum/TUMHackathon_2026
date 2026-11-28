@@ -233,6 +233,8 @@ export interface HudSnapshot {
   stickerWheelSelected: number;
   /** Surface currently targeted for sticker placement (e.g. "Hauswand", "BMW M4 Competition") */
   stickerTargetLabel: string | null;
+  /** false: the sticker does not fit where the laser points (null: wheel closed) */
+  stickerFits: boolean | null;
   playerX: number;
   playerZ: number;
   playerYaw: number;
