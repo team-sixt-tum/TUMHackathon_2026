@@ -77,6 +77,8 @@ function createMunichSnapshotResponder() {
   let cachedSuggest: Record<string, unknown> | null = null;
   let cachedSelect: Record<string, unknown> | null = null;
   let cachedCreateTemplate: Record<string, unknown> | null = null;
+  let cachedAddOnsTemplate: Record<string, unknown> | null = null;
+  let cachedPackagesTemplate: Record<string, unknown> | null = null;
   const drafts = new Map<string, SnapshotDraftState>();
   const matrixDays = new Map<string, { pickupDate: string; returnDate: string; days: number }>();
 
@@ -317,6 +319,73 @@ function createMunichSnapshotResponder() {
             total_price: computeDraftTotal(draft),
             currency: draft.currency,
             next_step: 'GetProtectionPackages',
+          })
+        ),
+      };
+    }
+
+    if (tool === 'GetProtectionPackages') {
+      const draft = drafts.get(String(args.booking_id ?? ''));
+      if (!draft) {
+        return { status: 404, text: JSON.stringify({ error: { code: -32004, message: 'Draft not found' } }) };
+      }
+      cachedPackagesTemplate ??= loadJson('07_GetProtectionPackages.json') ?? {};
+      const tplPkgs = (cachedPackagesTemplate.packages as SnapshotDraftState['packages']) ?? [];
+      const tplById = new Map(tplPkgs.map((p) => [p.id, p]));
+      const packages = draft.packages.map((p) => {
+        const rich = tplById.get(p.id);
+        return rich
+          ? {
+              ...p,
+              features: p.features?.length ? p.features : rich.features,
+              deductible_text: p.deductible_text || rich.deductible_text,
+              stars: p.stars ?? rich.stars,
+            }
+          : p;
+      });
+      return {
+        status: 200,
+        text: JSON.stringify(
+          wrapResult(rpc.id, {
+            booking_id: draft.bookingId,
+            total_price: computeDraftTotal(draft),
+            currency: draft.currency,
+            packages,
+            next_step: 'ConfigureAddOns',
+          })
+        ),
+      };
+    }
+
+    if (tool === 'GetAddOns') {
+      const draft = drafts.get(String(args.booking_id ?? ''));
+      if (!draft) {
+        return { status: 404, text: JSON.stringify({ error: { code: -32004, message: 'Draft not found' } }) };
+      }
+      cachedAddOnsTemplate ??= loadJson('09_GetAddOns.json') ?? {};
+      const tplAddons =
+        (cachedAddOnsTemplate.addons as Array<
+          SnapshotDraftState['addons'][number] & { description?: string; max_quantity?: number }
+        >) ?? [];
+      const draftByCode = new Map(draft.addons.map((a) => [a.charge_code, a]));
+      const addons = tplAddons.map((rich) => {
+        const cur = draftByCode.get(rich.charge_code);
+        return {
+          ...rich,
+          price_label: cur?.price_label || rich.price_label,
+          is_selected: cur?.is_selected ?? false,
+          quantity: cur?.quantity,
+        };
+      });
+      return {
+        status: 200,
+        text: JSON.stringify(
+          wrapResult(rpc.id, {
+            booking_id: draft.bookingId,
+            total_price: computeDraftTotal(draft),
+            currency: draft.currency,
+            addons,
+            next_step: 'ConfigureAddOns',
           })
         ),
       };

@@ -22,6 +22,15 @@ export interface UpsellLoadout {
   error: string | null;
   /** catalogue source: offer-specific MCP options or the saved Munich set */
   catalog: 'live' | 'fallback';
+  /** true once GetAddOns / GetProtectionPackages enriched descriptions & features for this car */
+  detailsLoaded: boolean;
+  /** true while fetching live MCP item descriptions for this car */
+  detailsLoading: boolean;
+}
+
+export interface ItemCarCompatibility {
+  status: 'ok' | 'upgrade' | 'blocked';
+  message: string;
 }
 
 export type CollectOutcome =
@@ -47,6 +56,7 @@ interface VehicleRecord {
   dirty: boolean;
   timer: number | null;
   preparing: Promise<void> | null;
+  enriching: Promise<void> | null;
 }
 
 /**
@@ -79,7 +89,16 @@ class UpsellStore {
     let r = this.records.get(vehicleId);
     if (!r) {
       r = {
-        loadout: { vehicleId, entries: [], sync: 'local', totalPrice: null, error: null, catalog: 'fallback' },
+        loadout: {
+          vehicleId,
+          entries: [],
+          sync: 'local',
+          totalPrice: null,
+          error: null,
+          catalog: 'fallback',
+          detailsLoaded: false,
+          detailsLoading: false,
+        },
         catalog: fallbackCatalog(),
         pushedPackage: false,
         roadCodes: new Set(),
@@ -89,6 +108,7 @@ class UpsellStore {
         dirty: false,
         timer: null,
         preparing: null,
+        enriching: null,
       };
       this.records.set(vehicleId, r);
     }
@@ -184,9 +204,17 @@ class UpsellStore {
         r.catalog = live;
         // options this offer does not have are dropped
         const entries = r.loadout.entries.filter((e) => live.has(e.key));
-        this.patch(r, { catalog: 'live', entries, totalPrice: draft.totalPrice, error: null });
+        this.patch(r, {
+          catalog: 'live',
+          entries,
+          totalPrice: draft.totalPrice,
+          error: null,
+          detailsLoaded: Boolean(draft.detailsLoaded),
+        });
         this.emit();
         if (entries.length) this.scheduleSync(vehicleId, 0);
+        // Fetch rich GetAddOns / GetProtectionPackages descriptions in background so [I] Info is instant
+        if (!draft.detailsLoaded) void this.ensureDetails(vehicleId);
       })
       .catch((err) => {
         this.patch(r, { error: err instanceof Error ? err.message : String(err) });
@@ -196,6 +224,122 @@ class UpsellStore {
         r.preparing = null;
       });
     return r.preparing;
+  }
+
+  /**
+   * Ensures live SIXT MCP descriptions, max quantities, and protection features are fetched
+   * (via GetAddOns & GetProtectionPackages) for this specific car's offer.
+   */
+  public ensureDetails(vehicleId: string): Promise<void> {
+    const r = this.record(vehicleId);
+    if (r.loadout.detailsLoaded) return Promise.resolve();
+    if (r.enriching) return r.enriching;
+    const offer = sixtMcpStore.getState().offersByVehicleId[vehicleId];
+    if (!offer) return Promise.resolve();
+
+    this.patch(r, { detailsLoading: true });
+    this.emit();
+    r.enriching = sixtMcpStore
+      .enrichDraftDetails(offer)
+      .then((draft) => {
+        const live = catalogFromDraft(draft);
+        r.catalog = live;
+        const entries = r.loadout.entries.filter((e) => live.has(e.key));
+        this.patch(r, {
+          catalog: 'live',
+          entries,
+          totalPrice: draft.totalPrice,
+          detailsLoaded: true,
+          detailsLoading: false,
+          error: null,
+        });
+        this.emit();
+      })
+      .catch(() => {
+        this.patch(r, { detailsLoading: false });
+        this.emit();
+      })
+      .finally(() => {
+        r.enriching = null;
+      });
+    return r.enriching;
+  }
+
+  /** Evaluates the smart booking rules for this specific car without mutating the loadout (for [I] Info) */
+  public checkCompatibility(vehicle: VehicleConfig, key: string): ItemCarCompatibility | null {
+    const r = this.record(vehicle.id);
+    const def = r.catalog.get(key);
+    if (!def) return null;
+    const items = this.getItems(vehicle.id);
+    const heldPkg = items.find((i) => i.def.kind === 'protection' && i.def.tier);
+    const heldTier = heldPkg?.def.tier ?? 0;
+
+    if (def.tier) {
+      if (heldTier >= def.tier) {
+        return {
+          status: 'blocked',
+          message:
+            heldTier === 3
+              ? 'Your car already has All Inclusive Protection'
+              : `Already covered by your ${heldPkg?.def.title ?? 'protection package'}`,
+        };
+      }
+      if (heldPkg) {
+        return {
+          status: 'upgrade',
+          message:
+            def.tier === 3 && items.some((i) => i.def.isProtectionAddon)
+              ? `Upgrades ${heldPkg.def.title} and includes all single protection items`
+              : `Upgrades your current ${heldPkg.def.title}`,
+        };
+      }
+      return { status: 'ok', message: `Available for your ${vehicle.displayName} — drive through to add` };
+    }
+    if (def.isProtectionAddon) {
+      if (heldTier === 3) {
+        return { status: 'blocked', message: 'Already included in your All Inclusive package' };
+      }
+      return { status: 'ok', message: `Adds standalone protection to your ${vehicle.displayName}` };
+    }
+    if (def.kind === 'voucher') {
+      const held = items.find((i) => i.def.kind === 'voucher');
+      if (held) {
+        if ((held.def.value ?? 0) >= (def.value ?? 0)) {
+          return { status: 'blocked', message: `You already hold a €${held.def.value} voucher` };
+        }
+        return { status: 'upgrade', message: `Upgrades your €${held.def.value} voucher to €${def.value}` };
+      }
+      return { status: 'ok', message: `Applies −€${def.value} to this ${vehicle.displayName} booking` };
+    }
+
+    const same = items.filter((i) => i.def.key === def.key).length;
+    if (same >= def.maxQty) {
+      return { status: 'blocked', message: `Maximum quantity (${def.maxQty}) already added` };
+    }
+    if (SEAT_CODES.has(def.code)) {
+      const seats = items.filter((i) => SEAT_CODES.has(i.def.code)).length;
+      const free = Math.max(0, (vehicle.specs.seats || 5) - 1);
+      if (seats >= free) {
+        return {
+          status: 'blocked',
+          message: `No free passenger seats left in your ${vehicle.specs.seats}-seat ${vehicle.displayName}`,
+        };
+      }
+      return {
+        status: 'ok',
+        message: `Fits your ${vehicle.specs.seats}-seat ${vehicle.displayName} (${free - seats} passenger ${free - seats === 1 ? 'seat' : 'seats'} free)`,
+      };
+    }
+    if (def.code === 'SC') {
+      const month = new Date(`${sixtMcpStore.getState().pickupDate}T12:00:00`).getMonth();
+      if (month >= 4 && month <= 8) {
+        return { status: 'blocked', message: `Not needed in ${MONTHS[month]} for your trip dates` };
+      }
+    }
+    if (def.code === 'SR' && (vehicle.bodyStyle === 'roadster' || /convertible|cabrio|mx-?5/i.test(vehicle.displayName))) {
+      return { status: 'blocked', message: `Not compatible with your ${vehicle.displayName} (no roof rails)` };
+    }
+    return { status: 'ok', message: `Available for your ${vehicle.displayName} — drive through to add` };
   }
 
   /** Smart pickup: applies the booking rules, may replace weaker options */
@@ -398,6 +542,7 @@ class UpsellStore {
             }),
         };
         sixtMcpStore.updateCachedDraft(next);
+        next = sixtMcpStore.getCachedDraft(next.offerMatrixId, next.offerId) ?? next;
       }
       // prices can change with the configuration (e.g. per-day rates under a package)
       r.catalog = catalogFromDraft(next);

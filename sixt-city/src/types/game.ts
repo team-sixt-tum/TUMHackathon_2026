@@ -161,6 +161,15 @@ export interface UpsellFeedItem {
   tone: 'add' | 'reject' | 'drop';
 }
 
+/** Closest nearby upgrade token that can be inspected with [I] while driving */
+export interface NearbyUpsellItem {
+  tokenId: number;
+  key: string;
+  dist: number;
+  isCover: boolean;
+  ahead: boolean;
+}
+
 /** Upgrade run state for the HUD (only while driving) */
 export interface UpsellHud {
   /** minimap navigation line (flat x, z), null when nothing is left to collect */
@@ -179,6 +188,8 @@ export interface UpsellHud {
   finish: { seq: number; count: number } | null;
   /** the car is damaged: protection token on the road ahead, or the repair just happened */
   cover: UpsellCover | null;
+  /** closest road upgrade in proximity range (press [I] for live SIXT MCP info) */
+  nearby: NearbyUpsellItem | null;
 }
 
 export interface UpsellCover {

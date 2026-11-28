@@ -131,6 +131,8 @@ export interface McpBookingDraft {
   addons: McpAddOn[];
   missingDriverFields: string[];
   fetchedAt: number;
+  /** true once GetAddOns / GetProtectionPackages enriched descriptions & features for this draft */
+  detailsLoaded?: boolean;
 }
 
 export type McpFleetStatus = 'idle' | 'loading' | 'ready' | 'error';

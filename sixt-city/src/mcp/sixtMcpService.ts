@@ -561,6 +561,7 @@ class SixtMcpFleetStore {
   private listeners = new Set<StateListener>();
   private draftCache = new Map<string, McpBookingDraft>();
   private draftInFlight = new Map<string, Promise<McpBookingDraft>>();
+  private detailInFlight = new Map<string, Promise<McpBookingDraft>>();
   private activeLoadToken = 0;
 
   constructor() {
@@ -904,13 +905,165 @@ class SixtMcpFleetStore {
 
   public updateCachedDraft(draft: McpBookingDraft): void {
     const key = `${draft.offerMatrixId}:${draft.offerId}`;
-    this.draftCache.set(key, { ...draft, fetchedAt: Date.now() });
+    const prev = this.draftCache.get(key);
+    // Preserve enriched add-on descriptions & package features when ConfigureAddOns returns compact records
+    const prevAddonByCode = new Map((prev?.addons ?? []).map((a) => [a.charge_code, a]));
+    const mergedAddons = draft.addons.map((a) => {
+      const old = prevAddonByCode.get(a.charge_code);
+      if (!old) return a;
+      return {
+        ...a,
+        title: a.title || old.title,
+        name: a.name || old.name,
+        description: a.description || old.description,
+        max_quantity: a.max_quantity ?? old.max_quantity,
+      };
+    });
+    const prevPkgById = new Map((prev?.packages ?? []).map((p) => [p.id, p]));
+    const mergedPackages = draft.packages.map((p) => {
+      const old = prevPkgById.get(p.id);
+      if (!old) return p;
+      return {
+        ...p,
+        features: p.features?.length ? p.features : old.features,
+        deductible_text: p.deductible_text || old.deductible_text,
+        stars: p.stars ?? old.stars,
+      };
+    });
+    this.draftCache.set(key, {
+      ...draft,
+      addons: mergedAddons,
+      packages: mergedPackages,
+      detailsLoaded: draft.detailsLoaded ?? prev?.detailsLoaded,
+      fetchedAt: Date.now(),
+    });
+  }
+
+  /**
+   * Fetches full official SIXT MCP descriptions, max quantities, and protection package details
+   * (via GetAddOns & GetProtectionPackages) for this vehicle's booking draft. Cached per draft.
+   */
+  public async enrichDraftDetails(offer: McpVehicleOffer): Promise<McpBookingDraft> {
+    const base = await this.getOrCreateDraft(offer);
+    if (base.detailsLoaded) return base;
+
+    const key = `${offer.offerMatrixId}:${offer.offerId}`;
+    const existing = this.detailInFlight.get(key);
+    if (existing) return existing;
+
+    const needPackages = base.packages.some((p) => p.price > 0 && (!p.features?.length || !p.deductible_text));
+
+    const promise = Promise.allSettled([
+      getMcpAddOns(base.bookingId, base.currency),
+      needPackages ? getMcpProtectionPackages(base.bookingId, base.currency) : Promise.resolve(null),
+    ])
+      .then(([addonsRes, pkgsRes]) => {
+        const latest = this.getCachedDraft(offer.offerMatrixId, offer.offerId) ?? base;
+        let addons = latest.addons;
+        let packages = latest.packages;
+        let totalPrice = latest.totalPrice;
+
+        if (addonsRes.status === 'fulfilled' && addonsRes.value.addons.length > 0) {
+          const byCode = new Map(addonsRes.value.addons.map((a) => [a.charge_code, a]));
+          addons = latest.addons.map((a) => {
+            const rich = byCode.get(a.charge_code);
+            if (!rich) return a;
+            return {
+              ...a,
+              title: rich.title || a.title || a.name,
+              name: rich.name || rich.title || a.name,
+              description: rich.description || a.description,
+              price_label: rich.price_label || a.price_label,
+              max_quantity: rich.max_quantity ?? a.max_quantity,
+              is_protection: rich.is_protection ?? a.is_protection,
+              icon_url: rich.icon_url || a.icon_url,
+            };
+          });
+          // Include any extra add-ons returned by GetAddOns that were not in CreateBooking
+          const existingCodes = new Set(addons.map((a) => a.charge_code));
+          for (const rich of addonsRes.value.addons) {
+            if (!existingCodes.has(rich.charge_code)) addons.push(rich);
+          }
+          if (addonsRes.value.totalPrice) totalPrice = addonsRes.value.totalPrice;
+        }
+
+        if (pkgsRes.status === 'fulfilled' && pkgsRes.value && pkgsRes.value.packages.length > 0) {
+          const byId = new Map(pkgsRes.value.packages.map((p) => [p.id, p]));
+          packages = latest.packages.map((p) => {
+            const rich = byId.get(p.id);
+            if (!rich) return p;
+            return {
+              ...p,
+              name: rich.name || p.name,
+              features: rich.features?.length ? rich.features : p.features,
+              deductible_text: rich.deductible_text || p.deductible_text,
+              price: rich.price ?? p.price,
+              price_label: rich.price_label || p.price_label,
+              stars: rich.stars ?? p.stars,
+              icon_url: rich.icon_url || p.icon_url,
+            };
+          });
+        }
+
+        const enriched: McpBookingDraft = {
+          ...latest,
+          totalPrice,
+          addons,
+          packages,
+          detailsLoaded: true,
+          fetchedAt: Date.now(),
+        };
+        this.draftCache.set(key, enriched);
+        return enriched;
+      })
+      .finally(() => {
+        this.detailInFlight.delete(key);
+      });
+
+    this.detailInFlight.set(key, promise);
+    return promise;
   }
 }
 
 export const sixtMcpStore = new SixtMcpFleetStore();
 
 // Live draft configuration & booking endpoints for BookingModal
+
+export async function getMcpAddOns(
+  bookingId: string,
+  currency: string
+): Promise<{ totalPrice?: string; addons: McpAddOn[] }> {
+  const res = await callMcpTool<{
+    total_price?: string;
+    addons?: McpAddOn[];
+  }>('GetAddOns', {
+    booking_id: bookingId,
+    currency,
+    language: 'en',
+  });
+  return {
+    totalPrice: res.total_price,
+    addons: res.addons ?? [],
+  };
+}
+
+export async function getMcpProtectionPackages(
+  bookingId: string,
+  currency: string
+): Promise<{ totalPrice?: string; packages: McpProtectionPackage[] }> {
+  const res = await callMcpTool<{
+    total_price?: string;
+    packages?: McpProtectionPackage[];
+  }>('GetProtectionPackages', {
+    booking_id: bookingId,
+    currency,
+    language: 'en',
+  });
+  return {
+    totalPrice: res.total_price,
+    packages: res.packages ?? [],
+  };
+}
 
 export async function configureMcpMileagePlan(
   bookingId: string,

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameAudio } from '../audio/GameAudio';
 import type { PhysicsWorld } from '../engine/PhysicsWorld';
-import { UpsellCover, UpsellFeedItem, UpsellHud, VehicleConfig } from '../types/game';
+import { NearbyUpsellItem, UpsellCover, UpsellFeedItem, UpsellHud, VehicleConfig } from '../types/game';
 import type { VehicleConditionSnapshot } from '../types/damage';
 import type { GameMap } from '../world/GameMap';
 import { UpsellItemDef, fallbackCatalog, shortPrice } from './upsellCatalog';
@@ -20,6 +20,10 @@ const COVER_TOKEN_BASE = 2000;
 const OFFER_SECONDS = 10;
 /** the token blinks for the last seconds */
 const OFFER_BLINK = 3;
+/** proximity range (m) to show the [I] Info prompt when approaching an item */
+const INSPECT_RANGE = 26;
+/** hysteresis keep range (m) for the already-focused item so the prompt/card does not flicker */
+const INSPECT_KEEP_RANGE = 32;
 
 /** What the engine knows about the car you drive (for the damage cover) */
 export interface UpsellCarState {
@@ -104,6 +108,8 @@ export class UpsellController {
   private coverUntil = 0;
   /** offer ran out: no new one until the car takes more damage (condition below this) */
   private declinedAt: number | null = null;
+  /** closest upgrade token in proximity range (press [I] for MCP info) */
+  private nearby: NearbyUpsellItem | null = null;
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -149,6 +155,8 @@ export class UpsellController {
     this.wreckInfo = null;
     this.nextTime = null;
     this.declinedAt = null;
+    this.nearby = null;
+    this.run.focusedTokenId = null;
     this.run.setActive(vehicle !== null);
     if (vehicle) {
       void upsellStore.prepare(vehicle.id);
@@ -256,22 +264,28 @@ export class UpsellController {
     const loc = this.run.locate(carPos.x, carPos.z);
     this.onRun = loc.onRun;
     const fg = this.map.upsellRun?.finishGate;
-    // Level 2 -> Level 3 transition: triggers the exact moment you pass through the Item Drive End Gate behind LMU
+    // Level 2 -> Level 3 (crossing Start Gate at Rheinbergerstraße) -> Level 4 (crossing End Gate between LMU fountains)
     const ep = this.run.itemDriveEndPlane;
     const alongEnd = (carPos.x - ep.x) * ep.dx + (carPos.z - ep.z) * ep.dz;
     const latEnd = Math.abs((carPos.x - ep.x) * -ep.dz + (carPos.z - ep.z) * ep.dx);
     const pastItemDrive = (alongEnd >= 0 && latEnd < 55) || (loc.onRun && loc.s >= this.run.itemDriveEndS);
-    const backOnItemDrive = alongEnd < -18 && latEnd < 55 && this.remainingCount > 0;
+    const backIntoItemDrive =
+      this.itemDriveCompleted &&
+      alongEnd < -18 &&
+      latEnd < 55 &&
+      loc.onRun &&
+      loc.s >= this.run.startS &&
+      this.remainingCount > 0;
     if (pastItemDrive) {
       this.itemDriveCompleted = true;
       this.inItemDrive = false;
-    } else if (backOnItemDrive) {
+    } else if (backIntoItemDrive) {
       this.itemDriveCompleted = false;
       this.inItemDrive = true;
     } else if (!this.itemDriveCompleted) {
-      if (loc.onRun && loc.s >= this.run.startS - 4) {
+      if (loc.onRun && loc.s >= this.run.startS) {
         this.inItemDrive = true;
-      } else if (loc.onRun && loc.s < this.run.startS - 20) {
+      } else if (loc.onRun && loc.s < this.run.startS - 18) {
         this.inItemDrive = false;
       }
     }
@@ -310,6 +324,7 @@ export class UpsellController {
     if (this.finishInfo && this.time > this.finishInfo.until) this.finishInfo = null;
 
     if (car) this.updateCover(dt, v, carPos, car);
+    this.updateNearby(v, carPos, car);
 
     this.routeTimer += dt;
     if (this.routeTimer >= ROUTE_INTERVAL) {
@@ -377,7 +392,57 @@ export class UpsellController {
       feed: this.feed.map(({ until: _u, ...f }) => f),
       finish: this.finishInfo ? { seq: this.finishInfo.seq, count: this.finishInfo.count } : null,
       cover: this.coverSnapshot(),
+      nearby: this.nearby,
     };
+  }
+
+  /**
+   * Finds the best nearby road upgrade to target for [I] Info:
+   * triggers within 26 m ahead (32 m hysteresis for the current target), favoring items directly
+   * in front of the car and in its current lane so paired items switch cleanly as you steer.
+   */
+  private updateNearby(v: VehicleConfig, carPos: THREE.Vector3, car: UpsellCarState | null): void {
+    const cat = upsellStore.getCatalog(v.id);
+    const prevId = this.nearby?.tokenId ?? null;
+    const fwdX = car?.fwdX ?? 0;
+    const fwdZ = car?.fwdZ ?? 1;
+
+    let best: NearbyUpsellItem | null = null;
+    let bestScore = Infinity;
+
+    const consider = (tk: (typeof this.run.tokens)[number], isCover: boolean) => {
+      if (!tk.available || tk.state !== 'idle') return;
+      if (!cat.has(tk.key)) return;
+      const dx = tk.x - carPos.x;
+      const dz = tk.z - carPos.z;
+      const dist = Math.hypot(dx, dz);
+      const isCurrent = tk.id === prevId;
+      const maxRange = isCurrent ? INSPECT_KEEP_RANGE : INSPECT_RANGE;
+      if (dist > maxRange) return;
+
+      const along = car ? dx * fwdX + dz * fwdZ : dist;
+      const minAlong = isCurrent ? -12 : -5;
+      if (along < minAlong) return;
+
+      const lat = car ? Math.abs(-dx * fwdZ + dz * fwdX) : 0;
+      const score = dist + lat * 0.85 + (along < 0 ? 10 : 0) - (isCurrent ? 2.5 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = {
+          tokenId: tk.id,
+          key: tk.key,
+          dist: Math.round(dist),
+          isCover,
+          ahead: along >= -1.5,
+        };
+      }
+    };
+
+    for (const tk of this.run.tokens) consider(tk, false);
+    if (this.coverPlaced) consider(this.run.cover, true);
+
+    this.nearby = best;
+    this.run.focusedTokenId = best ? (best as NearbyUpsellItem).tokenId : null;
   }
 
   /**

@@ -1,7 +1,14 @@
-import React, { useSyncExternalStore } from 'react';
-import { Check, X } from 'lucide-react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { AlertTriangle, Check, Info, ShieldCheck, Sparkles, Star, X } from 'lucide-react';
 import { UpsellHud as UpsellHudState, VehicleConfig } from '../types/game';
-import { KIND_COLORS, UpsellItemDef, shortPrice } from '../upsell/upsellCatalog';
+import { McpFleetState } from '../types/mcp';
+import {
+  KIND_COLORS,
+  SEAT_CODES,
+  UpsellItemDef,
+  estimateItemTripCost,
+  shortPrice,
+} from '../upsell/upsellCatalog';
 import { upsellIconImageUrl } from '../upsell/upsellIcons';
 import { upsellStore } from '../upsell/upsellStore';
 
@@ -119,40 +126,22 @@ export const DamageCoverCard: React.FC<{ state: UpsellHudState; vehicleId: strin
   );
 };
 
-/** Collected upgrades of the car you drive: click one to drop it, Q drops the latest */
-export const UpsellTray: React.FC<{ state: UpsellHudState; vehicle: VehicleConfig }> = ({ state, vehicle }) => {
+/** Collected upgrades + live total price on a single inline row (click a chip to drop it, Q drops latest) */
+export const UpsellTray: React.FC<{ state: UpsellHudState; vehicle: VehicleConfig }> = ({ vehicle }) => {
   useUpsellVersion();
   const items = upsellStore.getItems(vehicle.id);
+  const itemChips = items.filter(({ def }) => def.kind !== 'voucher');
   const loadout = upsellStore.getLoadout(vehicle.id);
   const voucher = upsellStore.getVoucherValue(vehicle.id);
-  const syncTone =
-    loadout.sync === 'synced' ? 'ok' : loadout.sync === 'syncing' ? 'warn' : loadout.sync === 'error' ? 'bad' : 'dim';
-  const syncTitle =
-    loadout.sync === 'synced'
-      ? 'Saved in your SIXT booking (MCP)'
-      : loadout.sync === 'syncing'
-        ? 'Updating SIXT booking…'
-        : loadout.sync === 'error'
-          ? `MCP: ${loadout.error ?? 'error'}`
-          : 'Kept locally (no SIXT offer for this car)';
+  const priceText = loadout.totalPrice ? loadout.totalPrice.replace(' EUR', ' €') : null;
 
-  if (!items.length && !state.onRun) return null;
+  if (!itemChips.length && !priceText && voucher <= 0) return null;
 
   return (
     <div className="ux-tray">
-      <div className="ux-tray-head">
-        <span className="ux-tray-label">UPGRADES</span>
-        {state.onRun && (
-          <span className="ux-tray-progress">
-            {state.total - state.remaining}/{state.total}
-          </span>
-        )}
-        <span className={`fx-dot ${syncTone}`} title={syncTitle} />
-        {loadout.totalPrice && <span className="ux-tray-total">{loadout.totalPrice.replace(' EUR', ' €')}</span>}
-      </div>
-      {items.length > 0 ? (
+      {itemChips.length > 0 && (
         <div className="ux-tray-chips">
-          {items.map(({ entry, def }) => (
+          {itemChips.map(({ entry, def }) => (
             <button
               key={entry.tokenId}
               type="button"
@@ -170,10 +159,239 @@ export const UpsellTray: React.FC<{ state: UpsellHudState; vehicle: VehicleConfi
               </span>
             </button>
           ))}
+        </div>
+      )}
+      {itemChips.length > 0 && (priceText || voucher > 0) && <span className="fx-drive-sep" aria-hidden="true" />}
+      {(priceText || voucher > 0) && (
+        <span className="ux-tray-price-group">
+          {priceText && <span className="ux-tray-total">{priceText}</span>}
           {voucher > 0 && <span className="ux-voucher">−{voucher} €</span>}
+        </span>
+      )}
+      <span className="fx-drive-sep" aria-hidden="true" />
+    </div>
+  );
+};
+
+const KIND_LABELS: Record<UpsellItemDef['kind'], string> = {
+  extra: 'SIXT EXTRA',
+  protection: 'PROTECTION',
+  voucher: 'ROAD VOUCHER',
+};
+
+function formatCurrencyAmount(amount: number, currency: string): string {
+  const sym = currency === 'EUR' ? '€' : currency === 'USD' ? '$' : `${currency} `;
+  return `${sym}${amount.toFixed(2)}`;
+}
+
+/**
+ * Proximity prompt + expandable live SIXT MCP info card when driving close to a road upgrade.
+ * Shows a compact "[I] INFO" prompt within 26 m; pressing [I] reveals the official MCP description,
+ * protection features/deductible, live trip cost, and car-specific compatibility for the active car.
+ */
+export const NearbyItemCard: React.FC<{
+  state: UpsellHudState;
+  vehicle: VehicleConfig;
+  mcpFleet: McpFleetState;
+  hidden?: boolean;
+}> = ({ state, vehicle, mcpFleet, hidden = false }) => {
+  useUpsellVersion();
+  const [open, setOpen] = useState(false);
+
+  const nearby = hidden ? null : state.nearby;
+  const def = nearby ? upsellStore.getDef(vehicle.id, nearby.key) : undefined;
+  const loadout = upsellStore.getLoadout(vehicle.id);
+
+  // Close automatically when driving out of range or collecting the item
+  useEffect(() => {
+    if (!nearby) setOpen(false);
+  }, [nearby === null]);
+
+  // Reset when switching cars
+  useEffect(() => {
+    setOpen(false);
+  }, [vehicle.id]);
+
+  // Ensure live MCP GetAddOns / GetProtectionPackages details are loaded when opened
+  useEffect(() => {
+    if (open && nearby) {
+      void upsellStore.ensureDetails(vehicle.id);
+    }
+  }, [open, nearby?.key, vehicle.id]);
+
+  // Press [I] to toggle info while near an item, [Esc] to close
+  useEffect(() => {
+    if (!nearby || hidden) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.repeat) return;
+      if (e.code === 'KeyI') {
+        e.preventDefault();
+        setOpen((v) => !v);
+      } else if (e.code === 'Escape' && open) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [nearby !== null, hidden, open]);
+
+  if (!nearby || !def) return null;
+
+  const color = KIND_COLORS[def.kind];
+  const rentalDays = Math.max(1, mcpFleet.rentalDays || 1);
+  const tripEst = estimateItemTripCost(def, rentalDays);
+  const compat = upsellStore.checkCompatibility(vehicle, def.key);
+  const noDeductible = Boolean(def.deductibleText && /no deductible|€0|0\.00/i.test(def.deductibleText));
+
+  return (
+    <div
+      className={`ux-inspect ${open ? 'open' : 'prompt'}`}
+      style={{ ['--ux-c' as string]: color }}
+    >
+      {open ? (
+        <div className="ux-inspect-card">
+          <div className="ux-inspect-head">
+            <span className="ux-inspect-chip lg">
+              <UpsellChipIcon def={def} size={30} />
+            </span>
+            <div className="ux-inspect-head-text">
+              <div className="ux-inspect-badges">
+                <span className="ux-inspect-kind">{KIND_LABELS[def.kind]}</span>
+                {def.tier ? (
+                  <span className="ux-inspect-stars" aria-label={`${def.tier} of 3 stars`}>
+                    {[1, 2, 3].map((s) => (
+                      <Star
+                        key={s}
+                        size={10}
+                        fill={s <= def.tier! ? 'currentColor' : 'none'}
+                        strokeWidth={2.2}
+                      />
+                    ))}
+                  </span>
+                ) : null}
+              </div>
+              <div className="ux-inspect-title">{def.officialTitle || def.title}</div>
+            </div>
+            <div className="ux-inspect-price-col">
+              <span className="ux-inspect-price">{shortPrice(def)}</span>
+              {tripEst && tripEst.perDay && rentalDays > 1 && (
+                <span className="ux-inspect-trip">
+                  {formatCurrencyAmount(tripEst.amount, tripEst.currency)} · {rentalDays}d
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="ux-inspect-body">
+            {def.tier ? (
+              <>
+                {def.deductibleText && (
+                  <div className={`ux-inspect-deductible ${noDeductible ? 'zero' : ''}`}>
+                    <ShieldCheck size={13} />
+                    <span>{def.deductibleText}</span>
+                  </div>
+                )}
+                {def.features && def.features.length > 0 && (
+                  <ul className="ux-inspect-features">
+                    {def.features.map((feat, i) => (
+                      <li key={i}>
+                        <Check size={12} strokeWidth={2.8} />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <>
+                {def.description && <p className="ux-inspect-desc">{def.description}</p>}
+                {((def.kind !== 'voucher' && def.maxQty > 1) || (def.kind === 'voucher' && loadout.totalPrice)) && (
+                  <div className="ux-inspect-specs">
+                    {def.kind !== 'voucher' && def.maxQty > 1 && (
+                      <div className="fx-info-row">
+                        <span>Max quantity</span>
+                        <b>
+                          {def.maxQty} per rental
+                          {SEAT_CODES.has(def.code) ? ` · ${vehicle.specs.seats} seats` : ''}
+                        </b>
+                      </div>
+                    )}
+                    {def.kind === 'voucher' && loadout.totalPrice && (
+                      <div className="fx-info-row">
+                        <span>Current total</span>
+                        <b>{loadout.totalPrice.replace(' EUR', ' €')}</b>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
+            {compat && (
+              <div className={`ux-inspect-compat ${compat.status}`}>
+                {compat.status === 'blocked' ? (
+                  <AlertTriangle size={12} />
+                ) : compat.status === 'upgrade' ? (
+                  <Sparkles size={12} />
+                ) : (
+                  <Info size={12} />
+                )}
+                <span>{compat.message}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="ux-inspect-foot">
+            <span className="ux-inspect-bar-dist">
+              {nearby.ahead ? '▲' : '•'} {nearby.dist} m
+            </span>
+            <button
+              type="button"
+              className="fx-action ux-inspect-action on"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+              }}
+            >
+              <kbd>I</kbd>CLOSE
+            </button>
+          </div>
         </div>
       ) : (
-        <div className="ux-tray-empty">Drive through the glowing tokens</div>
+        <div
+          className="ux-inspect-bar"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(true);
+          }}
+        >
+          <span className="ux-inspect-chip sm">
+            <UpsellChipIcon def={def} size={20} />
+          </span>
+          <span className="ux-inspect-bar-text">
+            <span className="ux-inspect-bar-title">{def.title}</span>
+            <span className="ux-inspect-bar-sub">
+              <span className="ux-inspect-bar-price">{shortPrice(def)}</span>
+              <span className="ux-inspect-bar-dist">
+                {nearby.ahead ? '▲' : '•'} {nearby.dist} m
+              </span>
+            </span>
+          </span>
+          <span className="fx-drive-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="fx-action ux-inspect-action"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(true);
+            }}
+          >
+            <kbd>I</kbd>INFO
+          </button>
+        </div>
       )}
     </div>
   );
