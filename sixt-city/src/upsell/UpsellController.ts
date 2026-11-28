@@ -114,7 +114,7 @@ export class UpsellController {
       if (res.ok) {
         this.run.collect(token);
         this.audio.pickup(res.def.kind);
-        const detail = res.note ?? shortPrice(res.def).toUpperCase();
+        const detail = token.secret ? `SECRET FOUND · ${shortPrice(res.def).toUpperCase()}` : (res.note ?? shortPrice(res.def).toUpperCase());
         this.pushFeed({ icon: res.def.key, kind: res.def.kind, title: res.def.title, detail, tone: 'add' });
       } else {
         this.run.reject(token);
@@ -178,7 +178,7 @@ export class UpsellController {
       markers: this.markers,
       onRun: this.onRun,
       remaining: this.markers.length / 3,
-      total: this.run.tokens.filter((t) => upsellStore.getCatalog(this.vehicle!.id).has(t.key)).length,
+      total: this.run.tokens.filter((t) => !t.secret && upsellStore.getCatalog(this.vehicle!.id).has(t.key)).length,
       feed: this.feed.map(({ until: _u, ...f }) => f),
     };
   }

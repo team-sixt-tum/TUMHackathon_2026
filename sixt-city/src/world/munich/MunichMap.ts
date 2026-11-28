@@ -22,7 +22,7 @@ import {
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
 import { buildChunkedInstances } from './chunkedInstances';
 import { normalizeMunichRoads } from './roadCleanup';
-import { buildMunichLandmarks, REPLACED_BUILDING_IDS } from './munichLandmarks';
+import { buildMunichLandmarks, REPLACED_BUILDING_IDS, SIEGESTOR } from './munichLandmarks';
 import { buildSixtPopup } from './SixtPopup';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
@@ -146,6 +146,8 @@ export class MunichMap implements GameMap {
   private driveOffRoute: Array<{ x: number; z: number }> = [];
   private updateLandmarks: ((elapsedTime: number) => void) | null = null;
   private landmarkKeepClear: Array<{ x: number; z: number; r: number }> = [];
+  /** upgrade run polyline across the Siegestor square (kept free of lamps / benches) */
+  private upsellCorridor: number[] = [];
 
   /** Loads public/data/munich.json and builds the city */
   /**
@@ -218,6 +220,16 @@ export class MunichMap implements GameMap {
     this.group.add(bespoke.group);
     this.updateLandmarks = bespoke.update;
     this.landmarkKeepClear = bespoke.keepClearZones;
+    // keep the upgrade run's way through the Siegestor square free of street furniture
+    for (let i = 0; i + 3 < this.upsellCorridor.length; i += 2) {
+      const ax = this.upsellCorridor[i];
+      const az = this.upsellCorridor[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(this.upsellCorridor[i + 2] - ax, this.upsellCorridor[i + 3] - az) / 3));
+      for (let k = 0; k < n; k++) {
+        const t = k / n;
+        this.landmarkKeepClear.push({ x: ax + (this.upsellCorridor[i + 2] - ax) * t, z: az + (this.upsellCorridor[i + 3] - az) * t, r: 4.5 });
+      }
+    }
     for (const lm of bespoke.landmarks) this.landmarks.push(lm);
     this.group.add(
       buildStreetFurniture({
@@ -1139,8 +1151,94 @@ export class MunichMap implements GameMap {
    * The upgrade run follows Ludwigstraße from just north of the SIXT station up to the
    * university (before it narrows at the Siegestor): its OSM pieces are chained into one line.
    */
+  /**
+   * A named street that leaves the run and comes back to it (a half-circle around a square):
+   * the shortest chain of its pieces between the two points where it touches the run.
+   */
+  private runLoop(name: string, run: number[]): { pts: number[]; side: -1 | 1 } | null {
+    const pieces = this.map.roads.filter((r) => r.n === name && r.c <= 2).map((r) => r.p);
+    if (!pieces.length) return null;
+    const key = (x: number, z: number) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+    const nodes = new Map<string, { x: number; z: number }>();
+    const adj = new Map<string, Array<{ to: string; pts: number[]; len: number }>>();
+    const link = (a: string, b: string, pts: number[]) => {
+      if (!adj.has(a)) adj.set(a, []);
+      adj.get(a)!.push({ to: b, pts, len: polylineLength(pts) });
+    };
+    for (const p of pieces) {
+      const a = key(p[0], p[1]);
+      const b = key(p[p.length - 2], p[p.length - 1]);
+      nodes.set(a, { x: p[0], z: p[1] });
+      nodes.set(b, { x: p[p.length - 2], z: p[p.length - 1] });
+      const rev: number[] = [];
+      for (let i = p.length - 2; i >= 0; i -= 2) rev.push(p[i], p[i + 1]);
+      link(a, b, p);
+      link(b, a, rev);
+    }
+    // where the loop touches the run, with the run progress there
+    const touch: Array<{ k: string; s: number; lateral: number }> = [];
+    for (const [k, n] of nodes) {
+      let acc = 0;
+      for (let i = 0; i < run.length - 2; i += 2) {
+        const dx = run[i + 2] - run[i];
+        const dz = run[i + 3] - run[i + 1];
+        const len = Math.hypot(dx, dz);
+        const t = len > 0 ? Math.max(0, Math.min(1, ((n.x - run[i]) * dx + (n.z - run[i + 1]) * dz) / (len * len))) : 0;
+        if (Math.hypot(run[i] + dx * t - n.x, run[i + 1] + dz * t - n.z) < 2.5) {
+          touch.push({ k, s: acc + len * t, lateral: 0 });
+          break;
+        }
+        acc += len;
+      }
+    }
+    if (touch.length < 2) return null;
+    touch.sort((a, b) => a.s - b.s);
+    const from = touch[0].k;
+    const to = touch[touch.length - 1].k;
+    // Dijkstra over the few pieces
+    const dist = new Map<string, number>([[from, 0]]);
+    const prev = new Map<string, { k: string; pts: number[] }>();
+    const open = new Set([from]);
+    while (open.size) {
+      let cur = '';
+      let best = Infinity;
+      for (const k of open) if ((dist.get(k) ?? Infinity) < best) {
+        best = dist.get(k)!;
+        cur = k;
+      }
+      open.delete(cur);
+      if (cur === to) break;
+      for (const e of adj.get(cur) ?? []) {
+        const nd = best + e.len;
+        if (nd < (dist.get(e.to) ?? Infinity)) {
+          dist.set(e.to, nd);
+          prev.set(e.to, { k: cur, pts: e.pts });
+          open.add(e.to);
+        }
+      }
+    }
+    if (!prev.has(to)) return null;
+    const chain: number[][] = [];
+    for (let k = to; k !== from; k = prev.get(k)!.k) chain.unshift(prev.get(k)!.pts);
+    const pts: number[] = chain[0].slice();
+    for (const c of chain.slice(1)) pts.push(...c.slice(2));
+    // which side of the drive direction the loop bulges to
+    let far = 0;
+    let side: -1 | 1 = 1;
+    const a = samplePolyline(run, touch[0].s);
+    for (let i = 0; i < pts.length; i += 2) {
+      const lat = (pts[i] - a.x) * -a.dz + (pts[i + 1] - a.z) * a.dx;
+      if (Math.abs(lat) > far) {
+        far = Math.abs(lat);
+        side = lat < 0 ? -1 : 1;
+      }
+    }
+    return { pts, side };
+  }
+
   private buildUpsellRunPath(): UpsellRunPath | null {
-    const roads = this.map.roads.filter((r) => r.n === SIXT_STREET && r.c === 2 && r.w >= 15);
+    // the boulevard plus its one-way carriageways up to the Siegestor (the run continues on the northbound one)
+    const roads = this.map.roads.filter((r) => r.n === SIXT_STREET && r.c === 2 && r.w >= 7);
     const pieces = roads.map((r) => r.p.slice());
     if (!pieces.length) return null;
     const rev = (p: number[]) => {
@@ -1152,6 +1250,7 @@ export class MunichMap implements GameMap {
     let start = 0;
     let bd = Infinity;
     pieces.forEach((p, i) => {
+      if (roads[i].w < 15) return;
       for (let k = 0; k < p.length; k += 2) {
         const d = Math.hypot(p[k] - SIXT_NEAR.x, p[k + 1] - SIXT_NEAR.z);
         if (d < bd) {
@@ -1171,14 +1270,20 @@ export class MunichMap implements GameMap {
       const ez = path[path.length - 1];
       let found = -1;
       let flip = false;
+      // a piece that starts here wins (northbound one-way); a two-way boulevard piece may be reversed
       pieces.forEach((p, i) => {
         if (used.has(i) || found >= 0) return;
         if (near(p[0], p[1], ex, ez)) found = i;
-        else if (near(p[p.length - 2], p[p.length - 1], ex, ez)) {
-          found = i;
-          flip = true;
-        }
       });
+      if (found < 0) {
+        pieces.forEach((p, i) => {
+          if (used.has(i) || found >= 0 || roads[i].w < 15) return;
+          if (near(p[p.length - 2], p[p.length - 1], ex, ez)) {
+            found = i;
+            flip = true;
+          }
+        });
+      }
       if (found < 0) break;
       used.add(found);
       const next = flip ? rev(pieces[found]) : pieces[found];
@@ -1207,7 +1312,32 @@ export class MunichMap implements GameMap {
       }
     }
     const from = s0 + 55;
-    const to = total - 4;
+    // leave the northbound carriageway in a smooth curve onto the Siegestor's axis and finish in
+    // its open centre arch
+    const G = SIEGESTOR;
+    const south = { x: Math.sin(G.yaw), z: Math.cos(G.yaw) };
+    const along = (d: number) => ({ x: G.x + south.x * d, z: G.z + south.z * d });
+    const leave = along(58);
+    let to = total - 4;
+    {
+      let acc = 0;
+      let best = Infinity;
+      for (let i = 0; i < path.length - 2; i += 2) {
+        const dx = path[i + 2] - path[i];
+        const dz = path[i + 3] - path[i + 1];
+        const l2 = dx * dx + dz * dz;
+        const len = Math.sqrt(l2);
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((leave.x - path[i]) * dx + (leave.z - path[i + 1]) * dz) / l2)) : 0;
+        const d = Math.hypot(path[i] + dx * t - leave.x, path[i + 1] + dz * t - leave.z);
+        if (d < best) {
+          best = d;
+          to = acc + len * t;
+        }
+        acc += len;
+      }
+      if (best > 15) to = total - 4;
+    }
+    const gateway = to < total - 4;
     if (to - from < 200) return null;
     const out: number[] = [];
     const widths: number[] = [];
@@ -1222,7 +1352,45 @@ export class MunichMap implements GameMap {
     }
     const b = samplePolyline(path, to);
     out.push(b.x, b.z);
-    return { pts: out, width: Math.min(...widths), widths, name: SIXT_STREET };
+    if (!gateway) return { pts: out, width: Math.min(...widths), widths, name: SIXT_STREET };
+
+    // cubic curve from the carriageway onto the arch axis, then straight through the gate
+    const lane = 7.2;
+    const p3 = along(16);
+    const c1 = { x: b.x + b.dx * 16, z: b.z + b.dz * 16 };
+    const c2 = along(30);
+    const corridor: number[] = [];
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12;
+      const u = 1 - t;
+      out.push(
+        u * u * u * b.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p3.x,
+        u * u * u * b.z + 3 * u * u * t * c1.z + 3 * u * t * t * c2.z + t * t * t * p3.z
+      );
+      widths.push(lane);
+    }
+    for (const d of [0, -14]) {
+      const q = along(d);
+      out.push(q.x, q.z);
+      widths.push(lane);
+    }
+    // no lamps / benches on the way through the square
+    for (let i = out.length - 2 * 15; i < out.length; i += 2) corridor.push(out[i], out[i + 1]);
+    this.upsellCorridor = corridor;
+    // the two half-circles around the university fountains: side loops left and right of the run
+    const branches: Array<{ pts: number[]; side: -1 | 1 }> = [];
+    for (const name of ['Geschwister-Scholl-Platz', 'Professor-Huber-Platz']) {
+      const loop = this.runLoop(name, out);
+      if (loop) branches.push(loop);
+    }
+    return {
+      pts: out,
+      width: Math.min(...widths),
+      widths,
+      name: SIXT_STREET,
+      finishGate: { x: G.x, z: G.z, yaw: G.yaw, depth: G.depth, width: G.archWidth, height: G.archHeight },
+      branches,
+    };
   }
 
   public findRoute(fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {

@@ -82,23 +82,46 @@ const PACKAGES: Record<number, { title: string; id: string; price: string }> = {
 const VOUCHERS = [5, 10];
 
 /**
- * The upgrade run: gates along the road, [left lane, right lane]. Every gate is a choice:
- * steer into an option, take the other one, or stay in the gap and skip both.
+ * The upgrade run: rows along the road, [left lane, right lane]. Every option can be collected:
+ * a row holds one item, and single items stay in one lane for a few rows so you can take them
+ * all. Two items share a row only when they exclude each other (one protection package; All
+ * Inclusive already contains the interior cover).
  */
 export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   ['addon:CS', null],
-  [null, 'pkg:1'],
-  ['addon:NG', 'voucher:5'],
-  ['pkg:2', 'addon:AD'],
+  ['addon:NG', null],
+  ['pkg:1', 'pkg:2'],
+  [null, 'addon:AD'],
+  [null, 'voucher:5'],
   [null, 'addon:BS'],
-  ['addon:BC', 'addon:SC'],
-  ['voucher:10', null],
-  ['addon:BO', 'pkg:3'],
-  [null, 'addon:BQ'],
-  ['addon:SR', 'addon:VB'],
-  ['addon:UF', null],
-  [null, 'addon:FF'],
+  ['addon:SC', null],
+  ['addon:BO', null],
+  ['addon:SR', null],
+  [null, 'addon:VB'],
+  [null, 'addon:UF'],
+  ['pkg:3', 'addon:BQ'],
+  ['addon:FF', null],
+  ['addon:AD', null],
+  [null, 'addon:CS'],
+  [null, 'addon:M1'],
 ];
+
+/**
+ * Side loops that leave the run and rejoin it (Munich: the two half-circles around the university
+ * fountains). Right: +10 € protection, visible from the road. Left: a hidden -10 € voucher at the
+ * far end of the loop, an easter egg without light beam, map marker or counter entry.
+ * at: position along the loop (0..1, default: just after the turn-off).
+ */
+export interface BranchItem {
+  key: string;
+  at?: number;
+  secret?: boolean;
+}
+
+export const RUN_BRANCHES: Record<'left' | 'right', BranchItem[]> = {
+  left: [{ key: 'voucher:10', at: 0.52, secret: true }],
+  right: [{ key: 'addon:BC' }],
+};
 
 function voucherDef(value: number): UpsellItemDef {
   return {
