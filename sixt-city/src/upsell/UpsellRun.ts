@@ -193,14 +193,24 @@ function drawChipFace(
   ctx.arc(S / 2, S / 2, S * 0.43, 0, Math.PI * 2);
   ctx.stroke();
   if (icon) {
-    const k = S * 0.5;
-    ctx.drawImage(icon, (S - k) / 2, (S - k) / 2 - (def.kind === 'voucher' ? S * 0.04 : 0), k, k);
+    const k = def.kind === 'voucher' ? S * 0.56 : S * 0.64;
+    const iw = icon.naturalWidth || icon.width || k;
+    const ih = icon.naturalHeight || icon.height || k;
+    const scale = Math.min(k / iw, k / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = S * 0.05;
+    ctx.shadowOffsetY = S * 0.015;
+    ctx.drawImage(icon, (S - dw) / 2, (S - dh) / 2 - (def.kind === 'voucher' ? S * 0.07 : 0), dw, dh);
+    ctx.restore();
   }
   if (def.kind === 'voucher') {
     ctx.fillStyle = color;
-    ctx.font = `700 ${Math.round(S * 0.13)}px Oswald, 'Arial Narrow', sans-serif`;
+    ctx.font = `700 ${Math.round(S * 0.14)}px Oswald, 'Arial Narrow', sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`-${def.value}€`, S / 2, S * 0.83);
+    ctx.fillText(`-${def.value}€`, S / 2, S * 0.85);
   }
 }
 

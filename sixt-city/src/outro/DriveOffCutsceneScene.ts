@@ -32,6 +32,9 @@ export class DriveOffCutsceneScene {
   private readonly route: DriveOffWaypoint[];
   private readonly cumLen: number[];
   private readonly totalLen: number;
+  /** carry on from where the car was left: a short roll that comes to a stop, no boulevard cruise */
+  private readonly shortRoll: boolean;
+  private braking = false;
 
   private readonly savedFov: number;
   private readonly savedNear: number;
@@ -76,6 +79,8 @@ export class DriveOffCutsceneScene {
     vehicle: VehicleController;
     allVehicles: VehicleController[];
     route: DriveOffWaypoint[];
+    /** the route starts at the car's own position and is only a short roll to a stop */
+    continueFromCar?: boolean;
     getCharacterModel: () => THREE.Object3D | null;
     setShadowFocus: (x: number, z: number) => void;
   }) {
@@ -84,6 +89,7 @@ export class DriveOffCutsceneScene {
     this.allVehicles = opts.allVehicles;
     this.getCharacterModel = opts.getCharacterModel;
     this.setShadowFocus = opts.setShadowFocus;
+    this.shortRoll = opts.continueFromCar === true;
 
     this.savedFov = this.camera.fov;
     this.savedNear = this.camera.near;
@@ -143,6 +149,7 @@ export class DriveOffCutsceneScene {
     this.wheelSpinAngle = 0;
     this.prevShot = -1;
     this.craneReady = false;
+    this.braking = false;
     this.placeVehicleAtDistance(0, 0);
   }
 
@@ -156,7 +163,10 @@ export class DriveOffCutsceneScene {
 
   /** Safe road pose where the player takes over when clicking "Keep Cruising" */
   public getHandoverPose(): { x: number; y: number; z: number; yaw: number } {
-    const safeDist = Math.min(Math.max(18, this.distTraveled), Math.max(18, this.totalLen - 30));
+    // a short roll hands the car over exactly where the scene left it
+    const safeDist = this.shortRoll
+      ? this.distTraveled
+      : Math.min(Math.max(18, this.distTraveled), Math.max(18, this.totalLen - 30));
     const pt = this.sampleRoute(safeDist);
     return {
       x: pt.x,
@@ -219,7 +229,7 @@ export class DriveOffCutsceneScene {
         const spinChild = wheelPivot.getObjectByName(`WheelSpin_${i}`);
         if (spinChild) spinChild.rotation.x = this.wheelSpinAngle;
       }
-      this.vehicle.visuals.brakeLightMat.emissiveIntensity = this.time < 0.55 ? 2.4 : 0.65;
+      this.vehicle.visuals.brakeLightMat.emissiveIntensity = this.time < 0.55 || this.braking ? 2.4 : 0.65;
       this.vehicle.visuals.reverseLightMat.emissiveIntensity = 0.05;
     } else {
       for (let i = 0; i < 4; i++) {
@@ -375,13 +385,37 @@ export class DriveOffCutsceneScene {
       launchSquat = Math.sin(t * 2.2) * 0.003;
     }
 
+    this.braking = false;
+    if (this.shortRoll) {
+      // An easy pull-away, then brake smoothly to a stop at the end of the short route
+      targetSpeed = Math.min(targetSpeed, 8.5);
+      const remaining = Math.max(0, this.totalLen - 1 - this.distTraveled);
+      const brakeSpeed = Math.sqrt(2 * 2.4 * remaining);
+      if (t >= launchEnd && brakeSpeed < targetSpeed) {
+        targetSpeed = brakeSpeed;
+        this.braking = true;
+        this.simThrottle = 0;
+        this.simSlip = 0;
+        this.simRpm = 900 + Math.min(1, this.speedMs / 8.5) * 1300;
+        launchSquat = 0.012 * Math.min(1, this.speedMs / 4);
+      } else if (t >= launchEnd) {
+        this.simSlip = 0;
+        this.simRpm = Math.min(this.simRpm, 3400);
+      }
+    }
+
     this.speedMs += (targetSpeed - this.speedMs) * Math.min(1, 5 * dt);
+    if (this.braking && this.speedMs < 0.05) this.speedMs = 0;
     this.distTraveled += this.speedMs * dt;
 
-    // Loop gracefully back onto the boulevard if left open for a very long time
-    const maxCruise = Math.max(80, this.totalLen - 20);
-    if (this.distTraveled > maxCruise) {
-      this.distTraveled = 20;
+    if (this.shortRoll) {
+      this.distTraveled = Math.min(this.distTraveled, this.totalLen - 0.5);
+    } else {
+      // Loop gracefully back onto the boulevard if left open for a very long time
+      const maxCruise = Math.max(80, this.totalLen - 20);
+      if (this.distTraveled > maxCruise) {
+        this.distTraveled = 20;
+      }
     }
 
     const wheelR = Math.max(0.28, this.vehicle.config.physics.wheelRadius);
@@ -412,7 +446,20 @@ export class DriveOffCutsceneScene {
     const shot = t < 2.6 ? 0 : t < 6.0 ? 1 : t < 10.2 ? 2 : 3;
     let fov = 42;
 
-    if (shot === 0) {
+    if (shot === 0 && this.shortRoll) {
+      // Front-quarter hero: the car pulls away from where it was left, the finish gate behind it
+      const u = Math.min(1, t / 2.6);
+      this.tmpA
+        .set(THREE.MathUtils.lerp(2.5, 3.1, u), THREE.MathUtils.lerp(0.85, 1.1, u), THREE.MathUtils.lerp(5.4, 6.6, u))
+        .applyQuaternion(this.carQuat)
+        .add(this.carPos);
+      this.tmpB.set(0, 0.8, 0.4).applyQuaternion(this.carQuat).add(this.carPos);
+      this.rightVec.subVectors(this.tmpB, this.tmpA).setY(0).normalize().cross(this.upVec).normalize();
+      this.tmpB.addScaledVector(this.rightVec, 0.95);
+      this.camPos.copy(this.tmpA);
+      this.camLook.copy(this.tmpB);
+      fov = THREE.MathUtils.lerp(40, 44, u);
+    } else if (shot === 0) {
       const u = Math.min(1, t / 2.6);
       const localX = THREE.MathUtils.lerp(-2.5, -3.4, u);
       const localY = THREE.MathUtils.lerp(0.88, 1.18, u);

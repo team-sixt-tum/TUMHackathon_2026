@@ -5429,13 +5429,25 @@ body,
 }
 
 .ux-tray-chips .ux-chip {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
 }
 
 .ux-tray-chips .ux-chip svg {
   width: 12px;
   height: 12px;
+}
+
+.ux-chip-img {
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
+}
+
+.ux-tray-chips .ux-chip .ux-chip-img {
+  width: 17px !important;
+  height: 17px !important;
 }
 
 .deal-opt-list {
@@ -5448,7 +5460,7 @@ body,
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px 9px 12px;
+  padding: 8px 10px 8px 10px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
@@ -5457,6 +5469,68 @@ body,
 .deal-opt-row.on {
   border-color: rgba(255, 95, 0, 0.55);
   background: rgba(255, 95, 0, 0.08);
+}
+
+.deal-opt-thumb {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.deal-opt-thumb img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6));
+}
+
+.deal-armor-thumb {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
+}
+
+.deal-mileage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.deal-mileage-thumb {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.55));
+}
+
+.deal-manifest-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.deal-manifest-ico {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+
+.outro-gear-img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
 }
 
 .deal-opt-text {

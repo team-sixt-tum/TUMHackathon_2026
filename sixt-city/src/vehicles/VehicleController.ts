@@ -245,6 +245,11 @@ export class VehicleController {
 
     if (this.isDriven && input) {
       const wrecked = this.damage.isWrecked();
+      // Keep the active vehicle awake while driven: Rapier's DynamicRayCastVehicleController
+      // wakes a sleeping chassis on positive (forward) engine force, but not on negative (reverse) force.
+      if (!wrecked) {
+        this.chassisBody.wakeUp();
+      }
       const accelInput = !wrecked && input.isAnyDown(['KeyW', 'ArrowUp']) ? 1 : 0;
       const brakeInput = !wrecked && input.isAnyDown(['KeyS', 'ArrowDown']) ? 1 : 0;
       const steerLeft = !wrecked && input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0;
