@@ -270,10 +270,6 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
   const [subtitle, setSubtitle] = useState<{ text: string; who: 'caller' | 'player' } | null>(null);
 
   const phaseRef = useRef<Phase>('idle');
-  const setPhase = useCallback((p: Phase) => {
-    phaseRef.current = p;
-    setPhaseState(p);
-  }, []);
   const pitchRef = useRef<Pitch | null>(null);
   const setPitch = useCallback((p: Pitch | null) => {
     pitchRef.current = p;
@@ -283,6 +279,12 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
   hudRef.current = hud;
   const engineRef = useRef(engine);
   engineRef.current = engine;
+  const setPhase = useCallback((p: Phase) => {
+    phaseRef.current = p;
+    setPhaseState(p);
+    // Sync immediately (before React commits effects) so R / E never leak to the radio or car
+    engineRef.current?.setCallKeys(p !== 'idle' ? [CARA_CALL_KEY, CARA_HANGUP_KEY] : []);
+  }, []);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const onOpenBookingRef = useRef(onOpenBooking);
@@ -765,6 +767,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       voiceRef.current?.close();
       voiceRef.current = null;
       engineRef.current?.setCallAudio(false);
+      engineRef.current?.setCallKeys([]);
       timers.current.forEach((t) => window.clearTimeout(t));
     },
     []
@@ -969,24 +972,6 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
           )}
         </footer>
       </aside>
-
-      {/* HUD action item: the incoming call */}
-      {phase === 'ringing' && (
-        <div className="cara-prompt">
-          <div className="cara-prompt-main">
-            <span className="fx-logo">SIXT</span>
-            <span className="cara-prompt-name">{CALLER_NAME} IS CALLING</span>
-          </div>
-          <div className="cara-prompt-actions">
-            <span className="fx-action primary">
-              <kbd>E</kbd>ANSWER
-            </span>
-            <span className="fx-action">
-              <kbd>R</kbd>DECLINE
-            </span>
-          </div>
-        </div>
-      )}
 
       {subtitle && (phase === 'live' || phase === 'connecting') && <p className={`intro-subtitle cara-subtitle ${subtitle.who}`}>{subtitle.text}</p>}
     </div>

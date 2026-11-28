@@ -6385,49 +6385,6 @@ body,
 .cara-talk.on { color: var(--fx-accent); }
 .cara-talk.on kbd { border-color: var(--fx-accent); color: var(--fx-accent); }
 
-/* --- HUD action item: incoming call (same glass card as the car card) */
-.cara-prompt {
-  position: absolute;
-  left: 50%;
-  bottom: 30px;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 300px;
-  padding: 12px 16px 10px;
-  background: var(--fx-glass);
-  border: 1px solid var(--fx-line);
-  border-radius: 10px;
-  backdrop-filter: blur(14px);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
-  animation: cara-prompt-in 360ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
-}
-
-@keyframes cara-prompt-in {
-  from { opacity: 0; transform: translate(-50%, 14px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
-}
-
-.cara-prompt-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.cara-prompt-name {
-  font: 400 24px/1 var(--fx-display);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.cara-prompt-actions {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 10px;
-  border-top: 1px solid var(--fx-line);
-}
-
 /* --- subtitles as in the intro call, clear of the minimap and the speedometer */
 .intro-subtitle.cara-subtitle {
   bottom: 34px;

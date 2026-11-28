@@ -84,6 +84,8 @@ export class GameAudio {
   private radioGain!: GainNode;
   private radioFilter!: BiquadFilterNode;
   private radioOn = RADIO_ON_BY_DEFAULT;
+  /** Radio temporarily shut off while Cara is ringing / on a call */
+  private radioCallShutoff = false;
   private radioAvailable = RADIO_TRACKS.length > 0;
   private radioTrackIndex = 0;
   /** Consecutive tracks that failed to load; all failing = no radio */
@@ -287,7 +289,7 @@ export class GameAudio {
   private syncRadioPlayback(): void {
     const el = this.radioEl;
     if (!el || !this.radioAvailable) return;
-    if (this.radioOn && !this.suspended) {
+    if (this.radioOn && !this.suspended && !this.radioCallShutoff) {
       el.play().catch(() => {
         /* autoplay blocked or file missing: ignore, retried on next start() */
       });
@@ -301,7 +303,17 @@ export class GameAudio {
   }
 
   public isRadioOn(): boolean {
-    return this.radioOn && this.radioAvailable;
+    return this.radioOn && this.radioAvailable && !this.radioCallShutoff;
+  }
+
+  /** Shut off radio playback while Cara is calling, and restore it once the call is over */
+  public setRadioCallShutoff(shutoff: boolean): void {
+    if (this.radioCallShutoff === shutoff) return;
+    this.radioCallShutoff = shutoff;
+    this.syncRadioPlayback();
+    if (shutoff && this.ctx && this.radioGain) {
+      this.radioGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    }
   }
 
   /** Switch the radio off (the "Radio off" slot of the radio wheel) */

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { loadSharedGltf } from '../engine/gltfLoader';
 import { applyMunichOutfit, MUNICH_OUTFITS, MunichOutfit } from './munichOutfits';
 import { NPC_MODELS, NpcModelId } from './npcConfig';
 
@@ -42,33 +43,32 @@ export class NpcFactory {
   }
 
   public async load(): Promise<void> {
-    const loader = new GLTFLoader();
-    let anims: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
-    try {
-      anims = await loader.loadAsync(CLIPS);
-    } catch (err) {
-      console.info('[npcs] shared mixamo animations missing', err);
+    const [animsResult, ...modelResults] = await Promise.allSettled([
+      loadSharedGltf(CLIPS),
+      ...NPC_MODELS.map((spec) => loadSharedGltf(spec.url)),
+    ]);
+    if (animsResult.status !== 'fulfilled') {
+      console.info('[npcs] shared mixamo animations missing', animsResult.reason);
       return;
     }
-    const results = await Promise.all(
-      NPC_MODELS.map(async (spec) => {
-        try {
-          const gltf = await loader.loadAsync(spec.url);
-          return this.prepare(spec.id, spec.baseHeight, gltf.scene, anims);
-        } catch (err) {
-          console.info(`[npcs] ${spec.url} missing`, err);
-          return null;
-        }
-      })
-    );
-    for (const t of results) if (t) this.templates.push(t);
+    const anims = animsResult.value;
+    modelResults.forEach((res, idx) => {
+      const spec = NPC_MODELS[idx];
+      if (res.status === 'fulfilled') {
+        this.templates.push(
+          this.prepare(spec.id, spec.baseHeight, SkeletonUtils.clone(res.value.scene) as THREE.Group, anims)
+        );
+      } else {
+        console.info(`[npcs] ${spec.url} missing`, res.reason);
+      }
+    });
   }
 
   private prepare(
     id: NpcModelId,
     baseHeight: number,
     scene: THREE.Group,
-    anims: Awaited<ReturnType<GLTFLoader['loadAsync']>>
+    anims: GLTF
   ): Template {
     // Normalize height cleanly, feet on the ground (y = 0), facing +Z
     const box = new THREE.Box3().setFromObject(scene);

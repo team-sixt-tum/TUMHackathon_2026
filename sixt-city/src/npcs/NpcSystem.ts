@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { prefetchSharedGltf } from '../engine/gltfLoader';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
 import { makeRng } from '../police/policeConfig';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { GameMap, SpawnPose } from '../world/GameMap';
-import { NPC_EDGE_MARGIN, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
+import { NPC_EDGE_MARGIN, NPC_MODELS, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
 import { NpcAvatar, NpcFactory } from './npcFactory';
 import { PedestrianNetwork, WalkEdge } from './PedestrianNetwork';
 import { DynamicObstacle, PedestrianWalker } from './PedestrianWalker';
@@ -60,11 +61,34 @@ export class NpcSystem {
     this.extraObstacles = fn;
   }
 
+  /** Kick off network downloads for all 4 NPC base GLBs so they overlap with fleet loading */
+  public static prefetchAssets(): void {
+    for (const spec of NPC_MODELS) prefetchSharedGltf(spec.url);
+  }
+
   public getRoots(): THREE.Object3D[] {
     const out: THREE.Object3D[] = [];
     for (const n of this.npcs) {
       out.push(n.avatar.root);
       if (n.partner) out.push(n.partner.avatar.root);
+    }
+    return out;
+  }
+
+  /** One representative root per unique NPC template (4 instead of 40) for fast GPU shader/geometry prewarm */
+  public getPrewarmRoots(): THREE.Object3D[] {
+    const seen = new Set<string>();
+    const out: THREE.Object3D[] = [];
+    for (const n of this.npcs) {
+      if (!seen.has(n.avatar.modelId)) {
+        seen.add(n.avatar.modelId);
+        out.push(n.avatar.root);
+      }
+      if (n.partner && !seen.has(n.partner.avatar.modelId)) {
+        seen.add(n.partner.avatar.modelId);
+        out.push(n.partner.avatar.root);
+      }
+      if (seen.size >= NPC_MODELS.length) break;
     }
     return out;
   }
