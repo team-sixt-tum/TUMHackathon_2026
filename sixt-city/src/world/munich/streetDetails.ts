@@ -14,6 +14,9 @@ export interface JunctionArm {
   incoming: boolean;
   wayLen: number;
   clearance: number;
+  /** node index of the junction on the road polyline, and polyline step pointing away (+1 / -1) */
+  ni: number;
+  step: 1 | -1;
 }
 
 export interface Junction {
@@ -86,7 +89,7 @@ export function findJunctions(roads: MunichRoad[]): Map<string, Junction> {
       const x = p[e.i * 2], z = p[e.i * 2 + 1];
       const push = (j: number, incoming: boolean, wayLen: number) => {
         const dx = p[j * 2] - x, dz = p[j * 2 + 1] - z, l = Math.hypot(dx, dz);
-        if (l > 0.01) arms.push({ road: e.road, ox: dx / l, oz: dz / l, incoming, wayLen, clearance: 4 });
+        if (l > 0.01) arms.push({ road: e.road, ox: dx / l, oz: dz / l, incoming, wayLen, clearance: 4, ni: e.i, step: j > e.i ? 1 : -1 });
       };
       if (e.i > 0) push(e.i - 1, true, e.cum[e.i]);
       if (e.i < n - 1) push(e.i + 1, !e.road.o, e.cum[n - 1] - e.cum[e.i]);
@@ -146,6 +149,18 @@ function selectSignalized(junctions: Map<string, Junction>, play: Box): { list: 
     list.push(c.j);
     keys.add(c.j.key);
   }
+  // one real intersection is often several OSM nodes a few metres apart (split carriageways):
+  // all nodes of that cluster are signalized, so every arm gets its zebra / stop line (symmetric)
+  // (only direct neighbours of the selected node, no chaining across a whole square)
+  const seeds = [...list];
+  for (const seed of seeds) {
+    for (const j of junctions.values()) {
+      if (keys.has(j.key) || Math.hypot(j.x - seed.x, j.z - seed.z) > 16) continue;
+      if (!j.arms.some((a) => a.road.c === 2)) continue;
+      keys.add(j.key);
+      list.push(j);
+    }
+  }
   return { list, keys };
 }
 
@@ -191,7 +206,9 @@ export function buildMarkings(
   roads: MunichRoad[],
   rails: Ring[],
   junctions: Map<string, Junction>,
-  play: Box
+  play: Box,
+  /** no lane arrows here (e.g. the SIXT station, where cars park in the kerb lane) */
+  noArrows?: { x: number; z: number; r: number }
 ): THREE.Mesh {
   const marks = new Flat(1);
   const white = new THREE.Color('#f7f7f2');
@@ -255,6 +272,40 @@ export function buildMarkings(
     marks.tri(A[0], A[1], C[0], C[1], D[0], D[1], col);
   };
 
+  /**
+   * Turn arrow ("L", "S", "R", "LS", "SR", "LSR") in a lane. Local frame: along = direction of travel,
+   * side = to the right. Shaft 2.6 m, heads 0.9 m; branches bend 45 degrees.
+   */
+  const turnArrow = (x: number, z: number, dx: number, dz: number, off: number, kinds: string) => {
+    const nx = -dz, nz = dx, cx = x + nx * off, cz = z + nz * off;
+    const P = (side: number, a: number): [number, number] => [cx + nx * side + dx * a, cz + nz * side + dz * a];
+    const tri = (a: [number, number], b: [number, number], c: [number, number]) => marks.tri(a[0], a[1], b[0], b[1], c[0], c[1], bright);
+    const bar = (s0: number, a0: number, s1: number, a1: number, w: number) => {
+      const ls = s1 - s0, la = a1 - a0, l = Math.hypot(ls, la) || 1;
+      const ps = (-la / l) * w * 0.5, pa = (ls / l) * w * 0.5;
+      const A = P(s0 + ps, a0 + pa), B = P(s0 - ps, a0 - pa), C = P(s1 - ps, a1 - pa), D = P(s1 + ps, a1 + pa);
+      tri(A, B, C);
+      tri(A, C, D);
+    };
+    const head = (s0: number, a0: number, ds: number, da: number) => {
+      const l = Math.hypot(ds, da) || 1, us = ds / l, ua = da / l, ps = -ua, pa = us;
+      tri(P(s0 + ps * 0.5, a0 + pa * 0.5), P(s0 - ps * 0.5, a0 - pa * 0.5), P(s0 + us * 0.95, a0 + ua * 0.95));
+    };
+    const hasS = kinds.includes('S'), hasL = kinds.includes('L'), hasR = kinds.includes('R');
+    const shaftEnd = hasS ? 0.6 : -0.2;
+    bar(0, -2.0, 0, shaftEnd, 0.32);
+    if (hasS) head(0, shaftEnd, 0, 1);
+    // 45 degree branch from the shaft, head pointing along the branch
+    const branch = (sign: number) => {
+      // starts low on the shaft so it never runs into the straight-ahead head
+      const s0 = 0, a0 = -1.0, s1 = sign * 0.85, a1 = -0.15;
+      bar(s0, a0, s1, a1, 0.3);
+      head(s1, a1, sign, 1);
+    };
+    if (hasL) branch(-1);
+    if (hasR) branch(1);
+  };
+
   const arrow = (x: number, z: number, dx: number, dz: number, off: number) => {
     const nx = -dz, nz = dx, cx = x + nx * off, cz = z + nz * off;
     const pt = (o: number, s: number) => [cx + nx * o + dx * s, cz + nz * o + dz * s];
@@ -265,26 +316,136 @@ export function buildMarkings(
     marks.tri(lw[0], lw[1], rw[0], rw[1], tip[0], tip[1], bright);
   };
 
+  // junction cores: no lane lines inside the box of any intersection (also from neighbouring ways)
+  const jCell = 32;
+  const jGrid = new Map<number, Junction[]>();
+  for (const j of junctions.values()) {
+    const k = cKey(Math.floor(j.x / jCell), Math.floor(j.z / jCell));
+    let b = jGrid.get(k);
+    if (!b) jGrid.set(k, (b = []));
+    b.push(j);
+  }
+  // complex intersections consist of several nodes close together: the area between them is core too
+  const links: Array<[Junction, Junction]> = [];
+  for (const a of junctions.values()) {
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iz = -1; iz <= 1; iz++) {
+        for (const b of jGrid.get(cKey(Math.floor(a.x / jCell) + ix, Math.floor(a.z / jCell) + iz)) ?? []) {
+          if (b.key <= a.key) continue;
+          if (Math.hypot(a.x - b.x, a.z - b.z) < 26) links.push([a, b]);
+        }
+      }
+    }
+  }
+  const linkGrid = new Map<number, Array<[Junction, Junction]>>();
+  for (const l of links) {
+    const k = cKey(Math.floor((l[0].x + l[1].x) / 2 / jCell), Math.floor((l[0].z + l[1].z) / 2 / jCell));
+    let b = linkGrid.get(k);
+    if (!b) linkGrid.set(k, (b = []));
+    b.push(l);
+  }
+  const inJunctionCore = (x: number, z: number, ignore?: Junction) => {
+    const gx = Math.floor(x / jCell), gz = Math.floor(z / jCell);
+    for (let ix = gx - 1; ix <= gx + 1; ix++) {
+      for (let iz = gz - 1; iz <= gz + 1; iz++) {
+        for (const j of jGrid.get(cKey(ix, iz)) ?? []) if (j !== ignore && Math.hypot(x - j.x, z - j.z) < j.r * 0.9) return true;
+        for (const [a, b] of linkGrid.get(cKey(ix, iz)) ?? []) {
+          if (a === ignore || b === ignore) continue;
+          const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+          const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+          if (Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) < Math.min(a.r, b.r) * 0.9) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /** A main road (c=2) belongs to the junction just ahead of this point */
+  const meetsMainRoad = (x: number, z: number, self: MunichRoad) => {
+    const gx = Math.floor(x / jCell), gz = Math.floor(z / jCell);
+    for (let ix = gx - 1; ix <= gx + 1; ix++) {
+      for (let iz = gz - 1; iz <= gz + 1; iz++) {
+        for (const j of jGrid.get(cKey(ix, iz)) ?? []) {
+          if (Math.hypot(x - j.x, z - j.z) > j.r + 3) continue;
+          if (j.arms.some((a) => a.road !== self && a.road.c === 2)) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /** An arrow (4 m long) only where its whole length is clear of other carriageways and junctions */
+  const arrowFits = (x: number, z: number, ri: number, dx: number, dz: number) => {
+    for (const t of [-2.2, 0, 2.2]) {
+      const px = x + dx * t, pz = z + dz * t;
+      if (blocked(px, pz, ri, dx, dz, true, -0.6) || inJunctionCore(px, pz)) return false;
+    }
+    // a converging / diverging carriageway close by makes the arrow look skewed: leave it out
+    const bucket = grid.get(cKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? [];
+    for (const sg of bucket) {
+      if (sg.ri === ri) continue;
+      if (Math.abs(dx * sg.dx + dz * sg.dz) > 0.995) continue;
+      const t = Math.max(0, Math.min(sg.len, (x - sg.ax) * sg.dx + (z - sg.az) * sg.dz));
+      if (Math.hypot(x - (sg.ax + sg.dx * t), z - (sg.az + sg.dz * t)) < sg.hw + 2.5) return false;
+    }
+    return true;
+  };
+
+  /** Broken broad give-way line across [a0, a1]: 0.5 m deep, 0.5 m segments, 0.25 m gaps */
+  const giveWay = (x: number, z: number, dx: number, dz: number, a0: number, a1: number) => {
+    for (let o = Math.min(a0, a1); o + 0.5 <= Math.max(a0, a1) + 0.01; o += 0.75) quad(x, z, dx, dz, 0.5, o, o + 0.5, bright);
+  };
+
+  /**
+   * Lane line along a piece at a lateral offset. Built from exact arc lengths:
+   *  1. sample every 0.5 m where the line may be drawn (inside the map, not on another carriageway,
+   *     not inside a junction core)
+   *  2. solid lines: draw only runs of at least 3 m (no stray fragments)
+   *     dashed lines: 3 m dash / 6 m gap, centred on the piece, a dash is drawn only if it fits completely
+   */
+  const DASH = 3.0;
+  const GAP = 6.0;
   const line = (
     p: Ring, cum: number[], L: number, ri: number, width: number, off: number,
-    col: THREE.Color, anyOther: boolean, dashed: boolean
+    col: THREE.Color, anyOther: boolean, dashed: boolean, margin = 0.2
   ) => {
-    const hw = width * 0.5, step = dashed ? 1.7 : 2.2, period = 7.8;
-    const steps = Math.max(1, Math.ceil(L / step));
-    let prev = false, plx = 0, plz = 0, prx = 0, prz = 0;
-    for (let k = 0; k <= steps; k++) {
-      const s = Math.min(L, (k / steps) * L);
-      if (dashed && s % period > 3.4) { prev = false; continue; }
+    const STEP = 0.5;
+    const n = Math.max(1, Math.ceil(L / STEP));
+    const ok = new Uint8Array(n + 1);
+    for (let k = 0; k <= n; k++) {
+      const s = Math.min(L, k * STEP);
       const pt = pointAt(p, cum, s);
-      if (!inBox(pt.x, pt.z, markBox)) { prev = false; continue; }
-      const nx = -pt.dz, nz = pt.dx, cx = pt.x + nx * off, cz = pt.z + nz * off;
-      if (blocked(cx, cz, ri, pt.dx, pt.dz, anyOther)) { prev = false; continue; }
-      const lx = cx + nx * hw, lz = cz + nz * hw, rx = cx - nx * hw, rz = cz - nz * hw;
-      if (prev && Math.hypot(lx - plx, lz - plz) < step * 2.6 && Math.hypot(rx - prx, rz - prz) < step * 2.6) {
-        marks.tri(plx, plz, prx, prz, lx, lz, col);
-        marks.tri(prx, prz, rx, rz, lx, lz, col);
+      const cx = pt.x - pt.dz * off, cz = pt.z + pt.dx * off;
+      ok[k] = inBox(pt.x, pt.z, markBox) && !blocked(cx, cz, ri, pt.dx, pt.dz, anyOther, margin) && !inJunctionCore(cx, cz) ? 1 : 0;
+    }
+    const allowed = (s0: number, s1: number) => {
+      for (let k = Math.floor(s0 / STEP); k <= Math.min(n, Math.ceil(s1 / STEP)); k++) if (!ok[k]) return false;
+      return true;
+    };
+    const emit = (s0: number, s1: number) => {
+      const sub = subPolyline(p, cum, s0, s1);
+      marks.ribbon(sub, width, col, off, false);
+    };
+    if (dashed) {
+      const period = DASH + GAP;
+      const count = Math.floor((L + GAP) / period);
+      if (count < 1) return;
+      const start = (L - (count * period - GAP)) / 2;
+      for (let i = 0; i < count; i++) {
+        const s0 = start + i * period;
+        if (allowed(s0, s0 + DASH)) emit(s0, s0 + DASH);
       }
-      plx = lx; plz = lz; prx = rx; prz = rz; prev = true;
+      return;
+    }
+    let runStart = -1;
+    for (let k = 0; k <= n + 1; k++) {
+      const on = k <= n && ok[k];
+      if (on && runStart < 0) runStart = k;
+      if (!on && runStart >= 0) {
+        const s0 = runStart * STEP, s1 = Math.min(L, (k - 1) * STEP);
+        if (s1 - s0 >= 3) emit(s0, s1);
+        runStart = -1;
+      }
     }
   };
 
@@ -339,59 +500,205 @@ export function buildMarkings(
         }
       }
 
-      if ((main && r.w >= 5.2) || r.w >= 6.8) {
-        line(p, cum, L, ri, 0.15, edge, white, true, false);
-        line(p, cum, L, ri, 0.15, -edge, white, true, false);
+      // edge lines only on wide roads; narrow side streets have none (and their OSM line often
+      // does not follow the kerb, which made funnel-shaped lines)
+      if (main && r.w >= 7.0) {
+        // -1.2: no edge line where another carriageway lies within 1.2 m (adjacent / merging lanes)
+        line(p, cum, L, ri, 0.15, edge, white, true, false, -1.2);
+        line(p, cum, L, ri, 0.15, -edge, white, true, false, -1.2);
       }
 
       if (main || r.w >= 6.8) {
-        const stations: number[] = [];
-        if (piece.endJ && L > 10) stations.push(L - 4.8);
-        if (piece.startJ && !r.o && L > 10) stations.push(4.8);
-        if (!stations.length && L >= 12) stations.push(L * 0.5);
-        for (let s = 22; s < L - 16; s += 40) if (stations.every((a) => Math.abs(a - s) > 16)) stations.push(s);
-        for (const s of stations) {
-          const pt = pointAt(p, cum, s);
-          if (!inBox(pt.x, pt.z, play)) continue;
-          const nx = -pt.dz, nz = pt.dx;
-          if (!piece.startJ || s > 7 || L < 15 || r.o) {
-            for (const o of fwdOffs) if (!blocked(pt.x + nx * o, pt.z + nz * o, ri, pt.dx, pt.dz, false, -0.4)) arrow(pt.x, pt.z, pt.dx, pt.dz, o);
+        // arrows only on junction approaches, at fixed distances before the stop line, all lanes
+        // of a direction side by side; the arrow kind follows the turns that really exist there
+        const approach = (toEnd: boolean) => {
+          const jPiece = toEnd ? piece.endJ : piece.startJ;
+          if (!jPiece) return;
+          // the junction this piece runs into: nearest junction to the piece end
+          const endPt = toEnd ? pointAt(p, cum, L) : pointAt(p, cum, 0);
+          let jn: Junction | undefined;
+          let best = 25;
+          for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+            for (const c of jGrid.get(cKey(Math.floor(endPt.x / jCell) + ix, Math.floor(endPt.z / jCell) + iz)) ?? []) {
+              if (!c.arms.some((a) => a.road === r)) continue;
+              const d = Math.hypot(c.x - endPt.x, c.z - endPt.z);
+              if (d < best) { best = d; jn = c; }
+            }
           }
-          if (!r.o && (!piece.endJ || s < L - 7 || L < 15)) {
-            for (const o of bwdOffs) if (!blocked(pt.x + nx * o, pt.z + nz * o, ri, -pt.dx, -pt.dz, false, -0.4)) arrow(pt.x, pt.z, -pt.dx, -pt.dz, -o);
+          if (!jn) return;
+          const offs = toEnd ? fwdOffs : bwdOffs.map((o) => -o);
+          const lanes = [...offs].sort((u, v) => u - v); // leftmost lane first (closest to the centre)
+          for (const dist of [7.5, 29]) {
+            if (L < dist + 6) continue;
+            const sMid = toEnd ? L - dist : dist;
+            const pa = pointAt(p, cum, sMid - 4), pb = pointAt(p, cum, sMid + 4), pm = pointAt(p, cum, sMid);
+            if (pa.dx * pb.dx + pa.dz * pb.dz < 0.996) continue;
+            const cl = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1;
+            let hx = (pb.x - pa.x) / cl, hz = (pb.z - pa.z) / cl;
+            if (!toEnd) { hx = -hx; hz = -hz; }
+            if (!inBox(pm.x, pm.z, play)) continue;
+            if (noArrows && Math.hypot(pm.x - noArrows.x, pm.z - noArrows.z) < noArrows.r) continue;
+            // turns available from this approach (exits only where traffic may leave the junction)
+            let L_ = false, S_ = false, R_ = false;
+            for (const arm of jn.arms) {
+              if (arm.road === r && Math.abs(arm.ox * -hx + arm.oz * -hz) > 0.85) continue; // where we come from
+              if (arm.road.o && arm.incoming) continue;
+              if (arm.road.c > 2) continue;
+              const fwd = arm.ox * hx + arm.oz * hz;
+              const side = arm.ox * -hz + arm.oz * hx; // + = right
+              if (fwd < -0.6) continue;
+              if (fwd > 0.75) S_ = true;
+              else if (side > 0.3) R_ = true;
+              else if (side < -0.3) L_ = true;
+            }
+            if (!L_ && !S_ && !R_) continue;
+            const kindsFor = (i: number) => {
+              const n = lanes.length;
+              if (n === 1) return (L_ ? 'L' : '') + (S_ ? 'S' : '') + (R_ ? 'R' : '');
+              if (i === 0) return L_ ? (S_ || !R_ ? (S_ ? 'LS' : 'L') : 'L') : 'S';
+              if (i === n - 1) return R_ ? (S_ ? 'SR' : 'R') : 'S';
+              return 'S';
+            };
+            // the whole row or nothing, so arrows always stand side by side
+            const nx2 = -hz, nz2 = hx;
+            // lane offsets are relative to the right of the travel direction (hx, hz)
+            const fits = lanes.every((o) => arrowFits(pm.x + nx2 * o, pm.z + nz2 * o, ri, hx, hz));
+            if (!fits) continue;
+            lanes.forEach((o, i) => turnArrow(pm.x, pm.z, hx, hz, o, kindsFor(i)));
           }
-        }
+        };
+        approach(true);
+        if (!r.o) approach(false);
       }
 
-      if (piece.endJ && !piece.endSig && L > 5) {
-        const e = pointAt(p, cum, L - 0.5);
-        if (inBox(e.x, e.z, play) && !blocked(e.x, e.z, ri, e.dx, e.dz, true, 0.3)) quad(e.x, e.z, e.dx, e.dz, 0.52, r.o ? -edge : 0.28, edge, bright);
+      // give-way line (Wartelinie) only where a side street meets a main road without lights
+      if (piece.endJ && !piece.endSig && L > 8 && r.c === 1) {
+        const e = pointAt(p, cum, L - 0.6);
+        if (meetsMainRoad(e.x, e.z, r) && inBox(e.x, e.z, play) && !blocked(e.x, e.z, ri, e.dx, e.dz, true, 0.3)) {
+          giveWay(e.x, e.z, e.dx, e.dz, r.o ? -edge : 0.28, edge);
+        }
       }
-      if (piece.startJ && !piece.startSig && !r.o && L > 5) {
-        const s0 = pointAt(p, cum, 0.5);
-        if (inBox(s0.x, s0.z, play) && !blocked(s0.x, s0.z, ri, -s0.dx, -s0.dz, true, 0.3)) quad(s0.x, s0.z, s0.dx, s0.dz, 0.52, -edge, -0.28, bright);
+      if (piece.startJ && !piece.startSig && !r.o && L > 8 && r.c === 1) {
+        const s0 = pointAt(p, cum, 0.6);
+        if (meetsMainRoad(s0.x, s0.z, r) && inBox(s0.x, s0.z, play) && !blocked(s0.x, s0.z, ri, -s0.dx, -s0.dz, true, 0.3)) {
+          giveWay(s0.x, s0.z, s0.dx, s0.dz, -edge, -0.28);
+        }
       }
     }
   }
 
-  // Zebra pedestrian crossings & stop lines at every signalized intersection arm
-  const crosswalks: Array<[number, number]> = [];
+  // Zebra crossings & stop lines at signalized intersections, placed along the real road shape
+  // (curved approaches would otherwise get skewed markings)
+  const cumCache = new Map<MunichRoad, number[]>();
+  const along = (a: JunctionArm, d: number) => {
+    let c = cumCache.get(a.road);
+    if (!c) cumCache.set(a.road, (c = cumulative(a.road.p)));
+    const L = c[c.length - 1];
+    const s = Math.max(0, Math.min(L, c[a.ni] + a.step * d));
+    const pt = pointAt(a.road.p, c, s);
+    // direction pointing away from the junction
+    return { x: pt.x, z: pt.z, ox: pt.dx * a.step, oz: pt.dz * a.step };
+  };
+  const crosswalks: Array<[number, number, number]> = [];
+  // ways of the same street continuing at an end point (OSM splits streets into short pieces)
+  const endIndex = new Map<string, MunichRoad[]>();
+  for (const r of roads) {
+    if (r.c !== 1 && r.c !== 2) continue;
+    for (const k of [key(r.p[0], r.p[1]), key(r.p[r.p.length - 2], r.p[r.p.length - 1])]) {
+      let l = endIndex.get(k);
+      if (!l) endIndex.set(k, (l = []));
+      l.push(r);
+    }
+  }
+  const continues = (a: JunctionArm) => {
+    const p = a.road.p;
+    const end = a.step > 0 ? key(p[p.length - 2], p[p.length - 1]) : key(p[0], p[1]);
+    return (endIndex.get(end) ?? []).some((o) => o !== a.road && o.n === a.road.n);
+  };
+  // 1) candidate crosswalks
+  interface Cw { j: Junction; a: JunctionArm; ri: number; d: number; maxD: number }
+  const cands: Cw[] = [];
   for (const j of sig.list) {
     for (const a of j.arms) {
-      if (a.road.c > 2 || a.road.w < 5.0 || a.wayLen < 11) continue;
+      if (a.road.c > 2 || a.road.w < 5.0) continue;
+      if (a.wayLen < 11 && !continues(a)) continue;
       const ri = roadIdxMap.get(a.road) ?? -1;
-      const cx = j.x + a.ox * (a.clearance + 1.8), cz = j.z + a.oz * (a.clearance + 1.8);
-      if (crosswalks.some(([px, pz]) => Math.hypot(px - cx, pz - cz) < 8.5)) continue;
-      if (ri >= 0 && blocked(cx, cz, ri, a.ox, a.oz, true, 0.4)) continue;
-      crosswalks.push([cx, cz]);
+      // first spot past the crossing carriageway (up to 4 m further out on skewed / split junctions)
+      const maxD = Math.max(0, a.wayLen - 1.8);
+      let d = Math.min(maxD, a.clearance + 1.8);
+      for (let extra = 1; extra <= 4; extra++) {
+        const q = along(a, d);
+        if (ri < 0 || !blocked(q.x, q.z, ri, q.ox, q.oz, false, 0.4)) break;
+        d = Math.min(maxD, a.clearance + 1.8 + extra);
+      }
+      // short connector inside a complex intersection (leads straight into another junction): no zebra
+      let internal = false;
+      for (let t = a.clearance + 4; t <= a.clearance + 20 && !internal; t += 2) {
+        const q = along(a, t);
+        if (inJunctionCore(q.x, q.z, j)) internal = true;
+      }
+      if (internal) continue;
+      cands.push({ j, a, ri, d, maxD });
+    }
+  }
 
-      const hw = a.road.w / 2, edge = hw - 0.3;
-      for (let o = -hw + 0.5; o <= hw - 0.5; o += 0.96) quad(cx, cz, a.ox, a.oz, 3.2, o, o + 0.5, bright);
-      if (a.incoming) {
-        const sx = j.x + a.ox * (a.clearance + 5.0), sz = j.z + a.oz * (a.clearance + 5.0);
-        if (ri < 0 || !blocked(sx, sz, ri, -a.ox, -a.oz, true, 0.4)) {
-          quad(sx, sz, -a.ox, -a.oz, 0.6, a.road.o ? -edge : 0.28, edge, bright);
-        }
+  // 2) align: both carriageways of one street at one intersection get their zebra on one common
+  //    line across the street (otherwise the two halves are staggered)
+  const cluster = (j: Junction) => {
+    let cx = 0, cz = 0, n = 0;
+    for (const o of sig.list) if (Math.hypot(o.x - j.x, o.z - j.z) < 20) { cx += o.x; cz += o.z; n++; }
+    return { x: cx / n, z: cz / n };
+  };
+  const used = new Set<Cw>();
+  for (const c of cands) {
+    if (used.has(c)) continue;
+    const cc = cluster(c.j);
+    const group = cands.filter((o) => {
+      if (o.a.road.n !== c.a.road.n || !o.a.road.n) return o === c;
+      if (Math.hypot(o.j.x - c.j.x, o.j.z - c.j.z) > 20) return false;
+      return o.a.ox * c.a.ox + o.a.oz * c.a.oz > 0.85;
+    });
+    if (group.length < 2) { used.add(c); continue; }
+    let dx = 0, dz = 0;
+    for (const g of group) { dx += g.a.ox; dz += g.a.oz; }
+    const dl = Math.hypot(dx, dz) || 1;
+    dx /= dl; dz /= dl;
+    // distance of each crosswalk from the intersection centre along the common direction
+    const proj = (g: Cw, d: number) => { const q = along(g.a, d); return (q.x - cc.x) * dx + (q.z - cc.z) * dz; };
+    const target = Math.max(...group.map((g) => proj(g, g.d)));
+    for (const g of group) {
+      used.add(g);
+      // walk along the arm until the projection reaches the common line
+      let d = g.d;
+      for (let k = 0; k < 40 && proj(g, d) < target - 0.05 && d < g.maxD; k++) d = Math.min(g.maxD, d + 0.25);
+      g.d = d;
+    }
+  }
+
+  // 3) draw
+  for (const c of cands) {
+    const { j, a, ri, maxD } = c;
+    const cw = along(a, c.d);
+    const myHw = a.road.w / 2;
+    // overlapping zebras (two arms of one carriageway) are skipped; side-by-side carriageways keep both
+    // overlapping zebra = nearly the same spot along the walking line: < 3.5 m apart along the road
+    // direction and within the combined half widths across it (opposite sides of a junction are fine)
+    if (crosswalks.some(([px, pz, hw]) => {
+      const ex = px - cw.x, ez = pz - cw.z;
+      const alongD = Math.abs(ex * cw.ox + ez * cw.oz);
+      const acrossD = Math.abs(ex * -cw.oz + ez * cw.ox);
+      return alongD < 3.5 && acrossD < (hw + myHw) * 0.95;
+    })) continue;
+    if (ri >= 0 && blocked(cw.x, cw.z, ri, cw.ox, cw.oz, false, 0.4)) continue;
+    crosswalks.push([cw.x, cw.z, myHw]);
+
+    const hw = a.road.w / 2, edge = hw - 0.3;
+    for (let o = -hw + 0.5; o <= hw - 0.5; o += 0.96) quad(cw.x, cw.z, cw.ox, cw.oz, 3.2, o, o + 0.5, bright);
+    if (a.incoming) {
+      const cwD = Math.hypot(cw.x - j.x, cw.z - j.z);
+      const st = along(a, Math.min(maxD + 1.8, Math.max(a.clearance + 5.0, cwD + 3.2)));
+      if (ri < 0 || !blocked(st.x, st.z, ri, -st.ox, -st.oz, true, 0.4)) {
+        quad(st.x, st.z, -st.ox, -st.oz, 0.5, a.road.o ? -edge : 0.28, edge, bright);
       }
     }
   }

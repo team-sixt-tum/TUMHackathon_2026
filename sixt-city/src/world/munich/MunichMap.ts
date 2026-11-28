@@ -375,7 +375,8 @@ export class MunichMap implements GameMap {
 
     // 6 – clean StVO lane markings, directional arrows, crosswalks, stop bars & flush tram rails
     this.junctions = findJunctions(map.roads);
-    this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY));
+    // the fleet parks in the kerb lanes around the SIXT station: no lane arrows there
+    this.group.add(buildMarkings(map.roads, map.rails, this.junctions, PLAY, { x: SIXT_NEAR.x, z: SIXT_NEAR.z, r: 60 }));
 
     // drivable road lookup grid (street names, rescue spots)
     map.roads.forEach((r, idx) => {
