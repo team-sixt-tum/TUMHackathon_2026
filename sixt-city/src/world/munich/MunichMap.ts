@@ -1044,6 +1044,18 @@ export class MunichMap implements GameMap {
   private buildTrees(): void {
     const palmRaw: Array<[number, number]> = [];
     const treeRaw: Array<[number, number]> = [];
+    const thinZones = (this.cfg.treeThinZones ?? []).map((z) => ({ ...z, kept: [] as Array<[number, number]> }));
+    const acceptInThinZones = (x: number, z: number): boolean => {
+      for (const zone of thinZones) {
+        if (x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ) {
+          for (const [kx, kz] of zone.kept) {
+            if (Math.hypot(kx - x, kz - z) < zone.minSpacing) return false;
+          }
+          zone.kept.push([x, z]);
+        }
+      }
+      return true;
+    };
 
     // 1. Palm colonnades along major boulevards
     const blvdPalms = collectBoulevardPalms(
@@ -1056,13 +1068,16 @@ export class MunichMap implements GameMap {
       },
       this.cfg.palmBoulevards
     );
-    for (const p of blvdPalms) palmRaw.push(p);
+    for (const p of blvdPalms) {
+      if (acceptInThinZones(p[0], p[1])) palmRaw.push(p);
+    }
 
     // 2. OSM trees: along streets -> mostly palms; deeper in parks/clusters/courtyards -> classic simplified trees
     const t = this.map.trees;
     for (let i = 0; i < t.length; i += 2) {
       const x = t[i];
       const z = t[i + 1];
+      if (!acceptInThinZones(x, z)) continue;
       const rd = this.roadAt(x, z, 18);
       const alongStreet = Boolean(rd && rd.road.c <= 2 && rd.dist < rd.road.w / 2 + 7.5);
       const r = hash(i * 17 + 31);
@@ -1100,9 +1115,16 @@ export class MunichMap implements GameMap {
         if (!inPoly(x, z, g.o)) continue;
         const rd = this.roadAt(x, z, 14);
         if (rd && rd.dist < rd.road.w / 2 + 2.5) continue;
+        if (!acceptInThinZones(x, z)) continue;
         if (rnd() < 0.18) palmRaw.push([x, z]);
         else treeRaw.push([x, z]);
       }
+    }
+
+    // 4. City-specific extra palms & trees for otherwise bare lawns
+    for (const extra of this.cfg.extraTrees ?? []) {
+      if (extra.kind === 'palm') palmRaw.push([extra.x, extra.z]);
+      else treeRaw.push([extra.x, extra.z]);
     }
 
     const keepPoint = ([x, z]: [number, number]) => {

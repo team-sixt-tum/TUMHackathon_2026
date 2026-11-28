@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameAudio } from '../audio/GameAudio';
 import type { PhysicsWorld } from '../engine/PhysicsWorld';
+import { NO_PROTECTION_KEY } from './insuranceGateData';
 import { InsurancePickerRequest, NearbyUpsellItem, UpsellCover, UpsellFeedItem, UpsellHud, VehicleConfig } from '../types/game';
 import type { VehicleConditionSnapshot } from '../types/damage';
 import type { GameMap } from '../world/GameMap';
@@ -772,19 +773,21 @@ export class UpsellController {
   ): void {
     const v = this.vehicle;
     if (!v) return;
-    const def = upsellStore.getDef(v.id, pkgKey);
-    if (!def) return;
-    const res = upsellStore.collect(v, COVER_TOKEN_BASE + ++this.coverSeq, pkgKey);
+    const none = pkgKey === NO_PROTECTION_KEY;
+    const def = none ? null : upsellStore.getDef(v.id, pkgKey);
+    if (!none && !def) return;
+    // the road choice may also lower or remove the protection (unlike a pickup)
+    const res = upsellStore.setProtection(v, COVER_TOKEN_BASE + ++this.coverSeq, none ? null : pkgKey);
     const repaired = mode === 'repair' || (mode === 'checkpoint' && this.lastConditionPercent < 99.5);
     if (repaired) this.repair();
-    this.audio.pickup('protection');
-    const detail = repaired ? 'DAMAGE COVERED' : 'PROTECTION ACTIVE';
+    this.audio.pickup(none ? 'reject' : 'protection');
+    const detail = none ? 'PROTECTION REMOVED' : repaired ? 'DAMAGE COVERED' : 'PROTECTION ACTIVE';
     this.pushFeed({
-      icon: def.key,
+      icon: def ? def.key : 'none',
       kind: 'protection',
-      title: def.title,
-      detail: res?.ok ? detail : shortPrice(def).toUpperCase(),
-      tone: 'add',
+      title: def ? def.title : 'No protection',
+      detail: res?.ok ? detail : def ? shortPrice(def).toUpperCase() : detail,
+      tone: none ? 'drop' : 'add',
     });
     void rawDamageEur;
     this.declinedAt = null;
