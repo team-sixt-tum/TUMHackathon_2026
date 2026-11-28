@@ -1,6 +1,7 @@
 // Converts raw Overpass JSON (tools/<city>/raw/*.json) into a compact game map (public/data/<city>.json).
 // usage: node tools/munich/build-map.mjs [munich|berlin|paris]
 // usage: node tools/munich/build-map.mjs [munich|berlin|barcelona]
+// usage: node tools/munich/build-map.mjs [munich|berlin|hamburg]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -47,6 +48,11 @@ const CITIES = {
     dir: 'newyork', raw: 'newyork.json',
     bbox: { s: 40.7258, w: -74.0068, n: 40.7432, e: -73.9854 },
     lat0: 40.73116, lon0: -73.99707,
+  // Altstadt around the Rathaus and the Binnenalster (origin = the Rathaus tower's centre)
+  hamburg: {
+    dir: 'hamburg', raw: 'hamburg.json',
+    bbox: { s: 53.543, w: 9.976, n: 53.559, e: 10.008 },
+    lat0: 53.5505243, lon0: 9.9925989,
   },
 };
 const cfg = CITIES[CITY];
@@ -77,10 +83,13 @@ const gkey = (g) => g.lat.toFixed(7) + ',' + g.lon.toFixed(7);
  * `xSplit` they are merged into one wide two-way boulevard (like Munich's Ludwigstraße); east of
  * it both halves stay and split off the boulevard's end node. Nodes other ways share with the
  * removed carriageways are moved onto the new centre line, so the street network stays connected.
+ * `ids` optionally restricts the merge to these OSM ways (e.g. leave junction fragments alone).
  */
 function mergeDualCarriageway(elements, name, xSplit, box) {
   const inBox = (w) => !box || w.geometry.every((g) => { const x = (g.lon - LON0) * MX, z = -(g.lat - LAT0) * MZ; return x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ; });
   const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes' && inBox(e));
+function mergeDualCarriageway(elements, name, xSplit, ids) {
+  const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes' && (!ids || ids.has(e.id)));
   if (!ways.length) return;
   const toXZ = (g) => [(g.lon - LON0) * MX, -(g.lat - LAT0) * MZ];
   const dirOf = (w) => toXZ(w.geometry[w.geometry.length - 1])[0] - toXZ(w.geometry[0])[0];
@@ -355,6 +364,14 @@ if (CITY === 'rome') {
     [-243, -350], [-212, -329], [-181, -309], [-146, -280], [-118, -258], [-90, -236], [-58, -210],
     [-24, -186], [2, -176], [20, -168], [32, -156], [44, -136],
   ], { lanes: '6', width: '22' });
+// Hamburg: Ballindamm's two carriageways along the Binnenalster become one boulevard up to the
+// Glockengießerwall junction
+if (CITY === 'hamburg') {
+  mergeDualCarriageway(raw.elements, 'Ballindamm', 465, new Set([
+    // south-west bound (Alster side) and north-east bound carriageways
+    551284796, 551288836, 551288835, 487385465, 1358423845, 1358423846,
+    24407070, 863852249, 551288838, 551288837, 189775477, 186714394, 186714395,
+  ]));
 }
 
 const out = {

@@ -3,7 +3,7 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam' | 'newyork';
+export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam' | 'newyork' | 'hamburg';
 
 export const MAP_LABELS: Record<
   MapId,
@@ -72,6 +72,14 @@ export const MAP_LABELS: Record<
     runStreet: 'Fifth Avenue',
     finishGate: 'Washington Square Arch',
     outroRoute: 'FIFTH AVENUE → WASHINGTON SQUARE ARCH · NEW YORK',
+  },
+  hamburg: {
+    name: 'Hamburg',
+    city: 'Hamburg',
+    subtitle: 'HAMBURG ALTSTADT • OPEN WORLD',
+    runStreet: 'Ballindamm',
+    finishGate: 'Hamburger Rathaus',
+    outroRoute: 'BALLINDAMM → HAMBURGER RATHAUS · HAMBURG',
   },
 };
 
