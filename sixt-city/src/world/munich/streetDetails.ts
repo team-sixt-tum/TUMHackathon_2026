@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import { inBox } from './crop';
+import { buildChunkedInstances } from './chunkedInstances';
 import { Flat, Ring } from './geometry';
 import { Box, MunichRoad } from './types';
 
@@ -294,26 +295,25 @@ export function buildStreetFurniture(o: FurnitureOptions): THREE.Group {
     armG.translate(0, 5.25, 0.45);
     const headG = new THREE.CylinderGeometry(0.18, 0.28, 0.45, 6);
     headG.translate(0, 5.0, 0.9);
-    const poles = new THREE.InstancedMesh(poleG, poleMat, lamps.length);
-    const arms = new THREE.InstancedMesh(armG, poleMat, lamps.length);
-    const heads = new THREE.InstancedMesh(headG, glassMat, lamps.length);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
     const one = new THREE.Vector3(1, 1, 1);
+    const q = new THREE.Quaternion();
     const v = new THREE.Vector3();
-    lamps.forEach((l, i) => {
+    const instances = lamps.map((l) => {
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, l.yaw);
-      m.compose(v.set(l.x, 0, l.z), q, one);
-      poles.setMatrixAt(i, m);
-      arms.setMatrixAt(i, m);
-      heads.setMatrixAt(i, m);
+      const m = new THREE.Matrix4().compose(v.set(l.x, 0, l.z), q, one);
       o.physics.addStaticCylinder(l.x, 1.5, l.z, 1.5, 0.14);
+      return { matrices: [m, m, m] };
     });
-    for (const im of [poles, arms, heads]) {
-      im.castShadow = true;
-      im.frustumCulled = false;
-      g.add(im);
-    }
+    g.add(
+      buildChunkedInstances(
+        [
+          { geometry: poleG, material: poleMat },
+          { geometry: armG, material: poleMat },
+          { geometry: headG, material: glassMat, castShadow: false },
+        ],
+        instances
+      )
+    );
   }
 
   // ---------------------------------------------------------------- traffic lights

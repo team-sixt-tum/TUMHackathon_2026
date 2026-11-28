@@ -142,6 +142,8 @@ export class RendererManager {
   private atmosphere: Atmosphere = 'sunset';
   // dynamic resolution: render scale 0.55..1 of the preset's pixel ratio, adjusted to hold ~50+ fps
   private renderScale = 1;
+  /** Cockpit view: render at full device resolution (interior details are right in front of the camera) */
+  private detailBoost = false;
   private frameTimeAcc = 0;
   private frameCount = 0;
   private readonly sunDirection = SUN_DIRECTION.clone();
@@ -335,9 +337,19 @@ export class RendererManager {
     this.bloomPass.threshold = this.atmosphere === 'daylight' ? Math.max(0.92, preset.bloomThreshold) : preset.bloomThreshold;
     if (this.atmosphere === 'daylight') this.bloomPass.strength = preset.bloomStrength * 0.85;
     if (this.scene.fog instanceof THREE.Fog) {
-      // daylight: warm GTA-style haze that swallows the city backdrop before the far plane
-      this.scene.fog.near = this.atmosphere === 'daylight' ? preset.fogNear * 0.85 : preset.fogNear;
-      this.scene.fog.far = this.atmosphere === 'daylight' ? Math.min(this.camera.far - 40, preset.fogFar * 1.65) : preset.fogFar;
+      if (this.atmosphere === 'daylight') {
+        // Shorter draw distance on the big city map: everything beyond the far plane is not
+        // drawn at all, and the haze fades distant buildings out well before that.
+        const drawDistance = { low: 420, medium: 520, high: 620 }[this.quality];
+        this.camera.far = drawDistance;
+        this.camera.updateProjectionMatrix();
+        this.skyMesh.scale.setScalar((drawDistance * 0.9) / 560); // sky dome inside the far plane
+        this.scene.fog.near = drawDistance * 0.22;
+        this.scene.fog.far = drawDistance - 30;
+      } else {
+        this.scene.fog.near = preset.fogNear;
+        this.scene.fog.far = preset.fogFar;
+      }
     }
     this.resize();
   }
@@ -351,7 +363,8 @@ export class RendererManager {
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     let next = this.renderScale;
-    if (avg > 1 / 48) next = Math.max(0.55, this.renderScale - (avg > 1 / 30 ? 0.15 : 0.08));
+    const floor = this.detailBoost ? 0.85 : 0.55;
+    if (avg > 1 / 48) next = Math.max(floor, this.renderScale - (avg > 1 / 30 ? 0.15 : 0.08));
     else if (avg < 1 / 58) next = Math.min(1, this.renderScale + 0.05);
     if (Math.abs(next - this.renderScale) > 0.001) {
       this.renderScale = next;
@@ -359,9 +372,23 @@ export class RendererManager {
     }
   }
 
+  /** Higher resolution while sitting in the car (cockpit camera) */
+  public setDetailBoost(on: boolean): void {
+    if (on === this.detailBoost) return;
+    this.detailBoost = on;
+    if (on) this.renderScale = Math.max(this.renderScale, 0.85);
+    this.applyPixelRatio();
+  }
+
+  public getMaxAnisotropy(): number {
+    return this.renderer.capabilities.getMaxAnisotropy();
+  }
+
   private applyPixelRatio(): void {
     const preset = GRAPHICS_PRESETS[this.quality];
-    const ratio = Math.min(window.devicePixelRatio, preset.maxPixelRatio) * this.renderScale;
+    // cockpit: up to the full device pixel ratio (max 2) instead of the preset cap
+    const cap = this.detailBoost ? Math.max(preset.maxPixelRatio, 2) : preset.maxPixelRatio;
+    const ratio = Math.min(window.devicePixelRatio, cap) * this.renderScale;
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.resize();

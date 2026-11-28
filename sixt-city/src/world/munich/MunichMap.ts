@@ -18,6 +18,7 @@ import {
   triangulate,
 } from './geometry';
 import { cropToView, expandBox, inBox, repairBuildings, RepairedBuilding } from './crop';
+import { buildChunkedInstances } from './chunkedInstances';
 import { buildSixtPopup } from './SixtPopup';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
 import { Box, MunichData, MunichPoly, MunichRoad } from './types';
@@ -742,13 +743,10 @@ export class MunichMap implements GameMap {
       p.setXYZ(i, x * k, y * k * 0.92 - 0.05 * (1 - y), z * k);
     }
     crownG.computeVertexNormals();
-    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 }), n);
-    const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), n);
-    const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const v = new THREE.Vector3();
-    const col = new THREE.Color();
+    const instances: Array<{ matrices: THREE.Matrix4[]; color: THREE.Color }> = [];
     keep.forEach(([x, z], i) => {
       const r1 = hash(i * 13 + 5);
       const r2 = hash(i * 29 + 11);
@@ -756,27 +754,29 @@ export class MunichMap implements GameMap {
       const th = 2.4 + r1 * 2.2;
       const cr = 2.3 + r2 * 2.0;
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, r3 * 6.28);
-      m.compose(v.set(x, 0, z), q, s.set(1 + r2 * 0.6, th + cr * 0.4, 1 + r2 * 0.6));
-      trunks.setMatrixAt(i, m);
-      m.compose(v.set(x, th + cr * 0.75, z), q, s.set(cr, cr * (0.95 + r1 * 0.35), cr));
-      crowns.setMatrixAt(i, m);
-      col.setHSL(0.24 + r3 * 0.07 - (r1 > 0.86 ? 0.12 : 0), 0.42 + r2 * 0.2, 0.25 + r1 * 0.1);
-      crowns.setColorAt(i, col);
+      const trunk = new THREE.Matrix4().compose(v.set(x, 0, z), q, s.set(1 + r2 * 0.6, th + cr * 0.4, 1 + r2 * 0.6));
+      const crown = new THREE.Matrix4().compose(v.set(x, th + cr * 0.75, z), q, s.set(cr, cr * (0.95 + r1 * 0.35), cr));
+      const color = new THREE.Color().setHSL(0.24 + r3 * 0.07 - (r1 > 0.86 ? 0.12 : 0), 0.42 + r2 * 0.2, 0.25 + r1 * 0.1);
+      instances.push({ matrices: [trunk, crown], color });
       if (inBox(x, z, PLAY, 10)) this.physics.addStaticCylinder(x, 1.5, z, 1.5, 0.3);
     });
-    for (const im of [trunks, crowns]) {
-      im.castShadow = true;
-      im.receiveShadow = true;
-      im.frustumCulled = false;
-      this.group.add(im);
-    }
+    // split into 120 m cells so trees out of view / beyond the draw distance are culled
+    this.group.add(
+      buildChunkedInstances(
+        [
+          { geometry: trunkG, material: new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 }) },
+          { geometry: crownG, material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }) },
+        ],
+        instances
+      )
+    );
   }
 
   /* ================================================================ horizon */
 
   /** The Alps on the southern horizon (visible from Munich on clear "Föhn" days); follows the camera */
   private buildAlps(): void {
-    const R = 880;
+    const R = 360; // inside the shortest draw distance; drawn behind everything anyway
     const k = R / 7000;
     const seg = 220;
     const pos: number[] = [];
