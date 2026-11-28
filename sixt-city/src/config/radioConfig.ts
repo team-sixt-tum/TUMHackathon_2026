@@ -1,6 +1,6 @@
 /**
- * In-car radio. Tracks live in public/audio/ which is gitignored (licensed music
- * must not be committed). A missing file just means no music; the game runs normally.
+ * In-car radio. Tracks live in public/audio/ (licensed for this project).
+ * A missing file just means no music; the game runs normally.
  */
 export interface RadioTrack {
   title: string;
