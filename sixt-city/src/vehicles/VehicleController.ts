@@ -62,6 +62,7 @@ export class VehicleController {
   private settleStepsRemaining = 55;
   private currentSteer = 0;
   private visualSteeringWheelAngle = 0;
+  private driverDoorAngle = 0;
   private currentThrottle = 0;
   private isBrakingVisual = false;
   private isReversingVisual = false;
@@ -202,6 +203,7 @@ export class VehicleController {
     this.isDriven = driven;
     this.impact = 0;
     if (driven) {
+      this.setDriverDoorAngle(0);
       this.chassisBody.wakeUp();
       this.rpm = this.isElectric || this.damage.isWrecked() ? 0 : IDLE_RPM;
       this.gear = 0;
@@ -215,6 +217,46 @@ export class VehicleController {
       this.isBrakingVisual = false;
       this.isReversingVisual = false;
     }
+  }
+
+  /**
+   * Swings the front-left driver's door open by `angleRad` (0 = closed, ~1.08 rad ≈ 62° wide open).
+   * Hinge is at the front A-pillar (+Z edge), so negative rotation.y opens outward (+X).
+   */
+  public setDriverDoorAngle(angleRad: number): void {
+    this.driverDoorAngle = THREE.MathUtils.clamp(angleRad, 0, 1.35);
+    if (this.visuals.driverDoorPivot) {
+      this.visuals.driverDoorPivot.rotation.y = -this.driverDoorAngle;
+    }
+  }
+
+  public isDriverDoorOpen(): boolean {
+    return this.driverDoorAngle > 0.005;
+  }
+
+  public getDriverDoorBounds(): {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    minZ: number;
+    maxZ: number;
+    hingeX: number;
+    hingeY: number;
+    hingeZ: number;
+  } | null {
+    const b = this.visuals.driverDoorPivot?.userData?.doorBounds;
+    return b ? (b as {
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+      minZ: number;
+      maxZ: number;
+      hingeX: number;
+      hingeY: number;
+      hingeZ: number;
+    }) : null;
   }
 
   public getIsDriven(): boolean {

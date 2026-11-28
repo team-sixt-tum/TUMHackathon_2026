@@ -192,6 +192,15 @@ export const REFERENCE_LINEUP: ReadonlyArray<{ modelId: NpcModelId; outfitIndex:
   { modelId: 'man2', outfitIndex: 0 },
 ];
 
+/** Authentic Bavarian Trachten outfits across all 4 Munich NPC models (Lederhose, Dirndl, Trachtenhemd) */
+export const TRACHTEN_LINEUP: ReadonlyArray<{ modelId: NpcModelId; outfitIndex: number }> = [
+  { modelId: 'man1', outfitIndex: 0 },  // Loden-Janker, Trachtenhemd & Lederhose
+  { modelId: 'girl2', outfitIndex: 0 }, // Klassisches Dirndl & Trachtenjacke
+  { modelId: 'girl1', outfitIndex: 1 }, // Creme-Strick & Damen-Lederhose
+  { modelId: 'man2', outfitIndex: 1 },  // Blau-Weiß Trachtenhemd & Chino
+  { modelId: 'girl2', outfitIndex: 1 }, // Bordeaux-Strick & Grün-Weiß Karo
+];
+
 /* ------------------------------------------------------------------ texture repainting */
 
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();

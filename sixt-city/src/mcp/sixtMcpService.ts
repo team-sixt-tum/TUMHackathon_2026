@@ -92,12 +92,12 @@ async function sendRpcToUrl<T>(
   }
 
   if (data.error) {
-    throw new Error(data.error.message || `SIXT MCP JSON-RPC error (${data.error.code ?? 'unknown'})`);
+    throw new Error(data.error.message || 'SIXT booking service error');
   }
 
   const result = data.result;
   if (!result) {
-    throw new Error(`SIXT MCP returned empty result for ${toolName}`);
+    throw new Error('SIXT booking service returned an empty response');
   }
 
   if (result.isError) {
@@ -114,7 +114,7 @@ async function sendRpcToUrl<T>(
     return JSON.parse(text) as T;
   }
 
-  throw new Error(`SIXT MCP returned no parseable payload for ${toolName}`);
+  throw new Error('SIXT booking service returned an unexpected response');
 }
 
 function endpointForTransport(transport: McpTransportSource): string {
@@ -897,7 +897,7 @@ class SixtMcpFleetStore {
       console.warn('[SixtMcpFleetStore] Failed to fetch live offers:', err);
       this.emit({
         status: 'error',
-        error: err instanceof Error ? err.message : 'Failed to connect to SIXT MCP',
+        error: err instanceof Error ? err.message : 'Could not connect to SIXT booking service',
       });
     }
   }

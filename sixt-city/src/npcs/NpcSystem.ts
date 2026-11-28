@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { prefetchSharedGltf } from '../engine/gltfLoader';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
 import { makeRng } from '../police/policeConfig';
+import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
-import { GameMap, SpawnPose } from '../world/GameMap';
+import { GameMap, MAP_LABELS, SpawnPose } from '../world/GameMap';
+import { EjectedDriverBehavior, EjectedPhase, EjectedTarget } from './carNpcBehavior';
 import { NPC_EDGE_MARGIN, NPC_MODELS, NPC_PAIR_SHARE, npcSettings } from './npcConfig';
 import {
   applyBumpBonePose,
@@ -32,14 +34,23 @@ const LOD_FAR_M = 160;
 /** Hysteresis band (m) so NPCs never flicker at LOD boundaries */
 const LOD_HYSTERESIS = 3.5;
 
+/** Maximum number of carjacked ex-drivers kept alive simultaneously to protect FPS */
+const MAX_ADOPTED_DRIVERS = 12;
+
 interface ActiveNpc {
-  walker: PedestrianWalker;
+  walker: PedestrianWalker | null;
   avatar: NpcAvatar;
   bump: NpcBumpState;
   collider: NpcSolidCollider;
   groundY: number;
   groundTimer: number;
   simAccum: number;
+  /** Active post-carjack mood/rejoin controller (undefined once they become a normal passant) */
+  ejected?: EjectedDriverBehavior;
+  /** The stolen vehicle this ex-driver glares at while angry */
+  ejectedTargetVehicle?: VehicleController;
+  /** True for NPCs pulled out of traffic cars (capped at MAX_ADOPTED_DRIVERS) */
+  isAdoptedDriver?: boolean;
   partner?: {
     avatar: NpcAvatar;
     bump: NpcBumpState;
@@ -68,6 +79,7 @@ export class NpcSystem {
   private playerMotion: () => PlayerMotionSnapshot | null = () => null;
   private onBumpCallback: ((ev: NpcBumpEvent) => void) | null = null;
   private extraObstacles: () => DynamicObstacle[] = () => [];
+  private adoptedSeq = 0;
 
   // Optional debug-only 3D ground heatmap (?npcHeatmap=1 or __SIXT_CITY__.toggleNpcHeatmap())
   private heatmapMesh: THREE.Mesh | null = null;
@@ -130,12 +142,21 @@ export class NpcSystem {
     return out;
   }
 
+  /** Shared NPC model factory so TrafficSystem can dress car drivers with zero duplicate GLB loads */
+  public getFactory(): NpcFactory {
+    return this.factory;
+  }
+
   /** Positions of all walking NPCs so patrol cars brake cleanly for them */
   public getObstaclePositions(): Array<{ x: number; z: number }> {
     const out: Array<{ x: number; z: number }> = [];
     for (const n of this.npcs) {
-      const p = n.walker.getPose();
-      out.push({ x: p.x, z: p.z });
+      if (n.walker) {
+        const p = n.walker.getPose();
+        out.push({ x: p.x, z: p.z });
+      } else if (n.ejected) {
+        out.push({ x: n.ejected.x, z: n.ejected.z });
+      }
       if (n.partner) out.push({ x: n.partner.avatar.root.position.x, z: n.partner.avatar.root.position.z });
     }
     return out;
@@ -168,36 +189,166 @@ export class NpcSystem {
 
   public getNpcs(): Array<{ x: number; z: number; yaw: number; speed: number; model: string; outfit: string; kind: string; lod: number }> {
     return this.npcs.map((n) => {
-      const p = n.walker.getPose();
+      if (n.walker) {
+        const p = n.walker.getPose();
+        return {
+          x: +p.x.toFixed(1),
+          z: +p.z.toFixed(1),
+          yaw: +p.yaw.toFixed(2),
+          speed: +p.speed.toFixed(2),
+          model: n.avatar.modelId,
+          outfit: n.avatar.outfitId,
+          kind: p.edgeKind,
+          lod: n.avatar.lod,
+        };
+      }
+      const ej = n.ejected!;
       return {
-        x: +p.x.toFixed(1),
-        z: +p.z.toFixed(1),
-        yaw: +p.yaw.toFixed(2),
-        speed: +p.speed.toFixed(2),
+        x: +ej.x.toFixed(1),
+        z: +ej.z.toFixed(1),
+        yaw: +ej.yaw.toFixed(2),
+        speed: 0,
         model: n.avatar.modelId,
         outfit: n.avatar.outfitId,
-        kind: p.edgeKind,
+        kind: `ejected:${ej.phase}`,
         lod: n.avatar.lod,
       };
     });
   }
 
-  public async init(map: GameMap, playerSpawn: SpawnPose, onProgress?: (stage: string) => void): Promise<void> {
+  /** Diagnostics for carjacked Trachten drivers (tracks angry -> calming -> rejoining -> normal passant) */
+  public getAdoptedDrivers(): Array<{
+    model: string;
+    outfit: string;
+    phase: EjectedPhase | 'passant';
+    x: number;
+    z: number;
+    lod: number;
+  }> {
+    const out: Array<{
+      model: string;
+      outfit: string;
+      phase: EjectedPhase | 'passant';
+      x: number;
+      z: number;
+      lod: number;
+    }> = [];
+    for (const n of this.npcs) {
+      if (!n.isAdoptedDriver) continue;
+      const x = n.ejected ? n.ejected.x : n.walker?.getPose().x ?? n.avatar.root.position.x;
+      const z = n.ejected ? n.ejected.z : n.walker?.getPose().z ?? n.avatar.root.position.z;
+      out.push({
+        model: n.avatar.modelId,
+        outfit: n.avatar.outfitId,
+        phase: n.ejected ? n.ejected.phase : 'passant',
+        x: +x.toFixed(1),
+        z: +z.toFixed(1),
+        lod: n.avatar.lod,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Adopts a Trachten NPC pulled out of a traffic car: they stumble onto the street, react angrily
+   * toward the stolen vehicle, calm down after a few seconds, walk onto the nearest sidewalk, and
+   * seamlessly live on as a normal Munich pedestrian on the PedestrianNetwork.
+   */
+  public adoptEjectedDriver(params: {
+    avatar: NpcAvatar;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    pushVelX: number;
+    pushVelZ: number;
+    targetVehicle: VehicleController;
+  }): void {
+    // Cap adopted ex-drivers so performance stays bounded even after many carjackings
+    const adopted = this.npcs.filter((n) => n.isAdoptedDriver);
+    if (adopted.length >= MAX_ADOPTED_DRIVERS) {
+      const player = this.playerPos();
+      let victim = adopted.find((n) => n.avatar.lod === 3 && !n.ejected);
+      if (!victim) {
+        let bestDist = -1;
+        for (const cand of adopted) {
+          if (cand.ejected) continue;
+          const pos = cand.avatar.root.position;
+          const d = player ? Math.hypot(pos.x - player.x, pos.z - player.z) : 0;
+          if (d > bestDist) {
+            bestDist = d;
+            victim = cand;
+          }
+        }
+      }
+      victim ??= adopted[0];
+      if (victim) {
+        victim.collider.dispose();
+        this.scene.remove(victim.avatar.root);
+        const idx = this.npcs.indexOf(victim);
+        if (idx >= 0) this.npcs.splice(idx, 1);
+      }
+    }
+
+    const { avatar, x, y, z, yaw, pushVelX, pushVelZ, targetVehicle } = params;
+    avatar.root.scale.setScalar(1);
+    avatar.root.rotation.order = 'YXZ';
+    avatar.root.position.set(x, y, z);
+    avatar.root.rotation.set(0, yaw, 0);
+    avatar.root.visible = true;
+    avatar.lod = 0;
+    avatar.detailGroup.visible = true;
+    avatar.proxyGroup.visible = false;
+    for (const m of avatar.detailMeshes) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+    for (const acc of avatar.accessories) acc.visible = true;
+    if (avatar.root.parent !== this.scene) {
+      this.scene.add(avatar.root);
+    }
+
+    const rng = makeRng(7717 + ++this.adoptedSeq * 131);
+    const ejected = new EjectedDriverBehavior(x, z, yaw, pushVelX, pushVelZ, rng);
+    const entry: ActiveNpc = {
+      walker: null,
+      avatar,
+      bump: new NpcBumpState(),
+      collider: new NpcSolidCollider(this.physics, x, y, z),
+      groundY: y,
+      groundTimer: 0.1,
+      simAccum: 0,
+      ejected,
+      ejectedTargetVehicle: targetVehicle,
+      isAdoptedDriver: true,
+    };
+    this.npcs.push(entry);
+  }
+
+  public async init(
+    map: GameMap,
+    playerSpawn: SpawnPose,
+    onProgress?: (stage: string) => void,
+    ensureForCarNpcs = false
+  ): Promise<void> {
     if (!map.getPedestrianData) return;
     const { count, seed, heatmap } = npcSettings();
-    if (count <= 0) return;
+    if (count <= 0 && !ensureForCarNpcs) return;
 
-    onProgress?.('Building Munich walkways');
+    const city = MAP_LABELS[map.id].city;
+    onProgress?.(`Building ${city} walkways`);
     const pedData = map.getPedestrianData(NPC_EDGE_MARGIN);
     this.net = new PedestrianNetwork(pedData);
     if (this.net.edges.length === 0) return;
 
-    onProgress?.('Dressing Munich locals');
+    onProgress?.(`Dressing ${city} locals`);
     await this.factory.load();
     if (!this.factory.ready) return;
 
-    const rng = makeRng(seed);
-    this.spawnCrowd(count, playerSpawn, rng, seed);
+    if (count > 0) {
+      const rng = makeRng(seed);
+      this.spawnCrowd(count, playerSpawn, rng, seed);
+    }
 
     if (heatmap) this.setHeatmapVisible(true);
   }
@@ -407,11 +558,77 @@ export class NpcSystem {
     }
     for (const eo of this.extraObstacles()) obs.push(eo);
     for (const n of this.npcs) {
-      const p = n.walker.getPose();
-      obs.push({ x: p.x, z: p.z, r: 0.42, isVehicle: false });
+      if (n.walker) {
+        const p = n.walker.getPose();
+        obs.push({ x: p.x, z: p.z, r: 0.42, isVehicle: false });
+      } else if (n.ejected) {
+        obs.push({ x: n.ejected.x, z: n.ejected.z, r: 0.42, isVehicle: false });
+      }
     }
 
     for (const n of this.npcs) {
+      // Handle carjacked Trachten drivers in their angry -> calming -> rejoining sidewalk arc
+      if (n.ejected) {
+        const dist = refPos ? Math.hypot(n.ejected.x - refPos.x, n.ejected.z - refPos.z) : 0;
+        const nextLod = this.pickLod(dist, n.avatar.lod);
+        NpcFactory.setLod(n.avatar, nextLod);
+
+        let target: EjectedTarget | null = null;
+        if (n.ejectedTargetVehicle) {
+          const vp = n.ejectedTargetVehicle.getPosition(this.tmp);
+          target = { x: vp.x, z: vp.z, speedMs: n.ejectedTargetVehicle.getSpeedMs() };
+        } else if (player) {
+          target = { x: player.x, z: player.z, speedMs: 0 };
+        }
+
+        const res = n.ejected.step(dt, target, this.net, obs);
+        if (res.shoutNow && this.onBumpCallback) {
+          this.onBumpCallback({ speaker: 'PEDESTRIAN', line: pickBumpLine(), strength: 0.9 });
+        }
+
+        if (res.joinedSpot && this.net) {
+          // Seamlessly transition into a normal Munich passant strolling on the PedestrianNetwork!
+          const walker = new PedestrianWalker(
+            this.net,
+            makeRng(9187 + ++this.adoptedSeq * 257),
+            res.joinedSpot.edge,
+            res.joinedSpot.fraction
+          );
+          n.walker = walker;
+          n.ejected = undefined;
+          n.ejectedTargetVehicle = undefined;
+          n.bump.offsetX = 0;
+          n.bump.offsetZ = 0;
+          n.bump.velX = 0;
+          n.bump.velZ = 0;
+          n.bump.staggerTimer = 0;
+          n.bump.yawOffset = 0;
+        } else {
+          const solidActive = nextLod <= 1;
+          n.avatar.root.position.set(res.x, n.groundY, res.z);
+          n.avatar.root.rotation.order = 'YXZ';
+          n.avatar.root.rotation.set(0, res.yaw, 0);
+          n.collider.sync(res.x, n.groundY, res.z, solidActive);
+
+          if (nextLod === 0 || nextLod === 1) {
+            NpcFactory.setGait(n.avatar, res.gaitSpeed);
+            n.avatar.mixer.update(dt);
+            n.ejected.applyBonePose(n.avatar);
+            n.groundTimer -= dt;
+            if (n.groundTimer <= 0) {
+              n.groundTimer = 0.25;
+              this.tmp.set(res.x, 3, res.z);
+              const hit = this.physics.raycastWorld(this.tmp, this.down, 6);
+              if (hit && hit.point.y < 1.2) n.groundY = hit.point.y;
+            }
+          } else if (nextLod === 2) {
+            NpcFactory.updateProxyWalk(n.avatar, Math.abs(res.gaitSpeed), dt);
+          }
+          continue;
+        }
+      }
+
+      if (!n.walker) continue;
       const prevPose = n.walker.getPose();
       const dist = refPos ? Math.hypot(prevPose.x - refPos.x, prevPose.z - refPos.z) : 0;
       const nextLod = this.pickLod(dist, n.avatar.lod);
@@ -485,10 +702,12 @@ export class NpcSystem {
         const h = this.heatmapCanvas!.height;
         const ctx = this.heatmapCtx;
         for (const n of this.npcs) {
-          const p = n.walker.getPose();
-          const u = ((p.x - b.minX) / (b.maxX - b.minX)) * w;
-          const v = ((p.z - b.minZ) / (b.maxZ - b.minZ)) * h;
-          ctx.fillStyle = p.onCrosswalk ? 'rgba(0, 220, 255, 0.45)' : 'rgba(255, 95, 0, 0.35)';
+          const px = n.walker ? n.walker.getPose().x : n.ejected?.x ?? 0;
+          const pz = n.walker ? n.walker.getPose().z : n.ejected?.z ?? 0;
+          const onCrosswalk = n.walker ? n.walker.getPose().onCrosswalk : false;
+          const u = ((px - b.minX) / (b.maxX - b.minX)) * w;
+          const v = ((pz - b.minZ) / (b.maxZ - b.minZ)) * h;
+          ctx.fillStyle = onCrosswalk ? 'rgba(0, 220, 255, 0.45)' : 'rgba(255, 95, 0, 0.35)';
           ctx.beginPath();
           ctx.arc(u, v, 3.2, 0, Math.PI * 2);
           ctx.fill();

@@ -72,6 +72,7 @@ export class CharacterController {
   private readonly tmpSole = new THREE.Vector3();
 
   private active = true;
+  private scripted = false;
   private verticalVelocity = 0;
   private grounded = false;
   private facingYaw = 0;
@@ -539,8 +540,9 @@ export class CharacterController {
 
   public setActive(active: boolean, teleportPos?: THREE.Vector3): void {
     this.active = active;
+    if (!active) this.scripted = false;
     this.root.visible = active;
-    this.collider.setEnabled(active);
+    this.collider.setEnabled(active && !this.scripted);
 
     if (active && teleportPos) {
       this.verticalVelocity = 0;
@@ -581,8 +583,87 @@ export class CharacterController {
     this.prevPos.copy(this.currPos);
   }
 
+  /** Takes direct scripted control of Gavin's visual root (e.g. during GTA carjacking) */
+  public beginScriptedPose(): void {
+    this.scripted = true;
+    this.active = true;
+    this.root.visible = true;
+    this.collider.setEnabled(false);
+    this.horizontalSpeed = 0;
+    this.isSprinting = false;
+    this.desiredVelX = 0;
+    this.desiredVelZ = 0;
+  }
+
+  /** Drives Gavin's world position, yaw, animation clip, and optional Mixamo bone overlay during scripted actions */
+  public updateScriptedPose(
+    feetWorldPos: THREE.Vector3,
+    yaw: number,
+    animState: 'idle' | 'walk' | 'run',
+    speed: number,
+    dt: number,
+    boneOverlay?: (root: THREE.Group, bones: Map<string, THREE.Object3D>) => void
+  ): void {
+    if (!this.scripted) return;
+    this.facingYaw = yaw;
+    this.visualFeetY = feetWorldPos.y;
+    const centerY = feetWorldPos.y + this.feetOffset;
+    this.prevPos.set(feetWorldPos.x, centerY, feetWorldPos.z);
+    this.currPos.set(feetWorldPos.x, centerY, feetWorldPos.z);
+    this.interpPos.set(feetWorldPos.x, centerY, feetWorldPos.z);
+    this.root.position.copy(feetWorldPos);
+    this.root.rotation.y = yaw;
+    if (this.modelNode) this.modelNode.position.y = 0;
+
+    if (this.mixer && this.modelGroup) {
+      if (animState !== this.currentAnimState) {
+        const prevAction = this.animActions[this.currentAnimState];
+        const nextAction = this.animActions[animState];
+        if (nextAction) {
+          nextAction.reset().setEffectiveWeight(1).play();
+          if (prevAction && prevAction !== nextAction) {
+            prevAction.crossFadeTo(nextAction, 0.12, true);
+          }
+        }
+        this.currentAnimState = animState;
+      }
+      const activeAction = this.animActions[this.currentAnimState];
+      if (activeAction) {
+        if (this.currentAnimState === 'walk') {
+          activeAction.setEffectiveTimeScale(THREE.MathUtils.clamp(speed / 2.4, 0.75, 1.8));
+        } else if (this.currentAnimState === 'run') {
+          activeAction.setEffectiveTimeScale(THREE.MathUtils.clamp(speed / 5.2, 0.9, 1.6));
+        } else {
+          activeAction.setEffectiveTimeScale(1);
+        }
+      }
+      this.mixer.update(dt);
+      boneOverlay?.(this.root, this.phoneBones);
+      return;
+    }
+
+    // Procedural fallback animation while GLB is still loading
+    if (speed > 0.2) {
+      this.animPhase += dt * 9.0;
+      const swing = Math.sin(this.animPhase) * 0.45;
+      this.leftLegPivot.rotation.x = swing;
+      this.rightLegPivot.rotation.x = -swing;
+      this.leftArmPivot.rotation.x = -swing * 0.8;
+      this.rightArmPivot.rotation.x = swing * 0.8;
+    } else {
+      this.leftLegPivot.rotation.x = 0;
+      this.rightLegPivot.rotation.x = 0;
+      this.leftArmPivot.rotation.x = 0;
+      this.rightArmPivot.rotation.x = 0;
+    }
+  }
+
+  public endScriptedPose(): void {
+    this.scripted = false;
+  }
+
   public stepPhysics(dt: number, input: InputManager, cameraYaw: number): void {
-    if (!this.active) return;
+    if (!this.active || this.scripted) return;
 
     // Camera-relative horizontal movement vector (keyboard + optional mobile analog joystick)
     const analog = input.getAnalogMove();
@@ -707,7 +788,7 @@ export class CharacterController {
   }
 
   public updateVisuals(alpha: number, dt: number): void {
-    if (!this.active) return;
+    if (!this.active || this.scripted) return;
 
     this.interpPos.lerpVectors(this.prevPos, this.currPos, alpha);
 

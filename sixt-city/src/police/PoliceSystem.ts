@@ -24,7 +24,7 @@ import {
   PlayerMotionSnapshot,
 } from '../npcs/npcBump';
 import { OFFICER_MODELS, Officer, OfficerFactory } from './officers';
-import { Obstacle, PatrolDriver } from './PatrolDriver';
+import { Obstacle, PatrolDriver, WHEELBASE } from './PatrolDriver';
 import { applyPoliceLook } from './policeLivery';
 import { ParkedCarBatch, ParkedCarBuilder } from '../vehicles/ParkedCarBatch';
 import {
@@ -38,7 +38,12 @@ import {
   PULL_OVER_INTERVAL,
   START_PARKED_SHARE,
 } from './policeConfig';
-import { TrafficNetwork } from './TrafficNetwork';
+import { sampleLaneAtDistance, TrafficNetwork } from './TrafficNetwork';
+import {
+  AiCollisionAgent,
+  OBB_LENGTH_PAD,
+  OBB_WIDTH_PAD,
+} from '../traffic/vehicleCollision';
 import { restingRideHeight, staticSuspensionLength } from '../vehicles/rideHeight';
 
 /** Patrol cars only leave the kerb / officers only appear while the player is this far away */
@@ -79,8 +84,11 @@ export const POLICE_CAR_CONFIG: VehicleConfig = {
 
 /** Car body height above the road while an AI drives it (same as a settled physics car) */
 const ROOT_Y = restingRideHeight(POLICE_CAR_CONFIG);
+const POLICE_HALF_LENGTH = POLICE_CAR_CONFIG.chassisDimensions[2] * 0.5;
+const POLICE_HALF_WIDTH = POLICE_CAR_CONFIG.chassisDimensions[0] * 0.5;
 
 interface Patrol {
+  id: number;
   driver: PatrolDriver;
   visuals: BuiltVehicleVisuals;
   /** kinematic body while the AI drives */
@@ -112,6 +120,7 @@ interface Patrol {
   /** while the AI drives: the static body baked into one mesh per material (see ParkedCarBatch) */
   batch: ParkedCarBatch | null;
   baking: ParkedCarBuilder | null;
+  collisionDirty: boolean;
 }
 
 /** Time per frame spent baking a driving patrol car */
@@ -315,7 +324,11 @@ export class PoliceSystem {
       // hidden cabin triangles (shared geometry: culled once, cached per model)
       await this.vehicles.processVisuals(visuals, POLICE_CAR_CONFIG);
       this.scene.add(visuals.root);
+      const patrolId = 1 + idx;
       const driver = new PatrolDriver(this.net, makeRng(seed * 7919 + done + 1), s.lane, s.fraction, {
+        id: patrolId,
+        halfLength: POLICE_HALF_LENGTH,
+        halfWidth: POLICE_HALF_WIDTH,
         bypassWaitSeconds: 4.5,
         staticObstacles: this.physics.obstacleGrid,
       });
@@ -323,6 +336,7 @@ export class PoliceSystem {
       const { group: crew, officers: crewOfficers } = this.buildCrew(done);
       visuals.root.add(crew);
       const p: Patrol = {
+        id: patrolId,
         driver,
         visuals,
         body: null,
@@ -345,6 +359,7 @@ export class PoliceSystem {
         steer: 0,
         batch: null,
         baking: null,
+        collisionDirty: false,
       };
       for (let si = 0; si < p.standing.length; si++) {
         p.standing[si].visible = false;
@@ -462,9 +477,10 @@ export class PoliceSystem {
     for (let attempt = 0; attempt < 600 && out.length < n; attempt++) {
       const lane = pool[Math.floor(this.rng() * pool.length)];
       const fraction = 0.3 + this.rng() * 0.3;
-      const i = Math.floor((lane.pts.length / 2) * fraction) * 2;
-      const x = lane.pts[i];
-      const z = lane.pts[i + 1];
+      const startDist = Math.max(POLICE_HALF_LENGTH + 1, Math.min(lane.length - 10, lane.length * fraction)) + WHEELBASE;
+      const sample = sampleLaneAtDistance(lane, Math.min(lane.length - 1, startDist));
+      const x = sample.x;
+      const z = sample.z;
       const minSpread = attempt < 400 ? 160 : 60;
       if (Math.hypot(x - spawn.x, z - spawn.z) < 110) continue;
       if (out.some((o) => Math.hypot(o.x - x, o.z - z) < minSpread)) continue;
@@ -619,6 +635,7 @@ export class PoliceSystem {
       const exclude = new Set<THREE.Object3D>([job.crew, ...v.wheelNodes]);
       if (v.shadowProxy) exclude.add(v.shadowProxy);
       if (v.steeringWheelNode) exclude.add(v.steeringWheelNode);
+      if (v.driverDoorPivot) exclude.add(v.driverDoorPivot);
       job.baking = ParkedCarBatch.start(v.root, exclude, 'patrol');
     }
     const res = job.baking!.step(PATROL_BAKE_BUDGET_MS);
@@ -718,12 +735,90 @@ export class PoliceSystem {
   public getVehicleObstacles(): Obstacle[] {
     const out: Obstacle[] = [];
     for (const p of this.patrols) {
-      if (p.body) {
+      if (p.body && !p.controller && !p.stolen) {
         const pose = p.driver.getPose();
-        out.push({ x: pose.x, z: pose.z, r: 2.36, hw: 0.96, fx: Math.sin(pose.yaw), fz: Math.cos(pose.yaw) });
+        out.push({
+          id: p.id,
+          x: pose.x,
+          z: pose.z,
+          r: POLICE_HALF_LENGTH,
+          hw: POLICE_HALF_WIDTH,
+          fx: Math.sin(pose.yaw),
+          fz: Math.cos(pose.yaw),
+          speed: p.driver.getSpeed(),
+          isVehicle: true,
+        });
       }
     }
     return out;
+  }
+
+  /** Appends all active driving patrol cars into the shared AI OBB collision solver list */
+  public collectCollisionAgents(out: AiCollisionAgent[]): void {
+    for (let i = 0; i < this.patrols.length; i++) {
+      const p = this.patrols[i];
+      p.collisionDirty = false;
+      if (!p.body || p.controller || p.stolen) continue;
+      const fx = Math.sin(p.curr.yaw);
+      const fz = Math.cos(p.curr.yaw);
+      const vel = p.driver.getWorldVelocityXZ();
+      const speed = p.driver.getSpeed();
+      const agent: AiCollisionAgent = {
+        id: p.id,
+        x: p.curr.x,
+        z: p.curr.z,
+        yaw: p.curr.yaw,
+        fx,
+        fz,
+        hl: POLICE_HALF_LENGTH + OBB_LENGTH_PAD,
+        hw: POLICE_HALF_WIDTH + OBB_WIDTH_PAD,
+        holdForPlayer: false,
+        stationary: speed < 0.35,
+        speed,
+        vx: vel.vx,
+        vz: vel.vz,
+        dirty: false,
+        applySeparation(sx: number, sz: number, allowForwardS: boolean) {
+          p.driver.applySeparation(sx, sz, allowForwardS);
+          const pose = p.driver.getPose();
+          agent.x = pose.x;
+          agent.z = pose.z;
+          p.collisionDirty = true;
+        },
+        applyImpact(
+          dvx: number,
+          dvz: number,
+          closingSpeed: number,
+          hitFromFront: boolean,
+          pitchJolt: number,
+          rollJolt: number
+        ) {
+          p.driver.applyImpact(dvx, dvz, closingSpeed, hitFromFront);
+          const vNow = p.driver.getWorldVelocityXZ();
+          agent.speed = p.driver.getSpeed();
+          agent.vx = vNow.vx;
+          agent.vz = vNow.vz;
+          p.pitch = THREE.MathUtils.clamp(p.pitch + pitchJolt, -0.075, 0.075);
+          p.roll = THREE.MathUtils.clamp(p.roll + rollJolt, -0.07, 0.07);
+          p.collisionDirty = true;
+        },
+      };
+      out.push(agent);
+    }
+  }
+
+  /** Syncs any driving patrol car adjusted by the OBB collision solver back into curr & Rapier */
+  public syncAfterCollision(): void {
+    for (let i = 0; i < this.patrols.length; i++) {
+      const p = this.patrols[i];
+      if (!p.collisionDirty || !p.body || p.controller || p.stolen) continue;
+      p.collisionDirty = false;
+      const pose = p.driver.getPose();
+      p.curr = { x: pose.x, z: pose.z, yaw: pose.yaw };
+      const half = pose.yaw / 2;
+      p.body.setNextKinematicTranslation({ x: pose.x, y: ROOT_Y, z: pose.z });
+      p.body.setNextKinematicRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
+    }
   }
 
   /** Live patrol car & foot patrol positions for civilian NPC collision avoidance */
@@ -755,37 +850,41 @@ export class PoliceSystem {
     for (const v of this.vehicles.vehicles) {
       const pos = v.getPosition(this.tmp);
       const yaw = v.getYaw();
-      const moving = v.getSpeedMs() > 1.0;
       obstacles.push({
         x: pos.x,
         z: pos.z,
-        r: 2.3,
-        hw: 1.0,
-        fx: moving ? Math.sin(yaw) : undefined,
-        fz: moving ? Math.cos(yaw) : undefined,
+        r: v.config.chassisDimensions[2] * 0.5,
+        hw: v.config.chassisDimensions[0] * 0.5,
+        fx: Math.sin(yaw),
+        fz: Math.cos(yaw),
+        speed: Math.abs(v.getSpeedMs()),
+        isVehicle: true,
       });
     }
     const player = this.playerPos();
-    if (player) obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5 });
+    if (player) obstacles.push({ x: player.x, z: player.z, r: 0.5, hw: 0.5, isVehicle: false });
     for (const f of this.footPatrols) {
-      for (const r of f.roots) obstacles.push({ x: r.position.x, z: r.position.z, r: 0.5, hw: 0.5 });
+      for (const r of f.roots) obstacles.push({ x: r.position.x, z: r.position.z, r: 0.5, hw: 0.5, isVehicle: false });
     }
     for (const ped of this.extraPedestrians()) {
-      obstacles.push({ x: ped.x, z: ped.z, r: 0.5, hw: 0.5 });
+      obstacles.push({ x: ped.x, z: ped.z, r: 0.5, hw: 0.5, isVehicle: false });
     }
     for (const veh of this.extraVehicles()) {
       obstacles.push(veh);
     }
     for (const p of this.patrols) {
-      if (p.body) {
+      if (p.body && !p.controller && !p.stolen) {
         const pose = p.driver.getPose();
         obstacles.push({
+          id: p.id,
           x: pose.x,
           z: pose.z,
-          r: 2.3,
-          hw: 1.0,
+          r: POLICE_HALF_LENGTH,
+          hw: POLICE_HALF_WIDTH,
           fx: Math.sin(pose.yaw),
           fz: Math.cos(pose.yaw),
+          speed: p.driver.getSpeed(),
+          isVehicle: true,
         });
       }
     }
@@ -801,10 +900,8 @@ export class PoliceSystem {
         if (p.timer <= 0) this.tryResume(p);
         continue;
       }
-      // own position is in the list as well: skip anything right on top of us
-      const self = p.driver.getPose();
-      const others = obstacles.filter((o) => Math.hypot(o.x - self.x, o.z - self.z) > 0.5);
-      p.driver.update(dt, others);
+      // PatrolDriver skips self cleanly via exact numeric id (never blind-skipping overlapping neighbors)
+      p.driver.update(dt, obstacles);
       if (p.driver.state === 'parked') {
         this.park(p);
         continue;

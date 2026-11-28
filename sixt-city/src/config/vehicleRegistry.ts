@@ -480,7 +480,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
     rotation: [0, 0, 0],
     positionOffset: [0, 0, 0],
     cockpitEyeOffset: [0.34, 0.38, -0.08],
-    steeringWheelZone: { center: [0.341, 0.10, 0.35], radius: 0.185, maxZ: 0.47 },
+    steeringWheelZone: { center: [0.3415, 0.140, 0.356], radius: 0.195, maxZ: 0.465, tiltX: 0.47, maxColumnDepth: 0.062 },
     chassisDimensions: [1.78, 0.92, 4.11],
     wheelPositions: [[-0.80, -0.16, 1.26], [0.80, -0.16, 1.26], [-0.80, -0.16, -1.24], [0.80, -0.16, -1.24]],
     bodyStyle: 'compact',

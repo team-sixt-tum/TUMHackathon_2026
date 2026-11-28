@@ -2703,28 +2703,76 @@ body,
   min-width: 46px;
 }
 
-/* --- controls moved to the top right, under the toolbar */
+/* --- controls button & dropdown panel (top right) */
+.fx-controls-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.68), rgba(8, 10, 14, 0.5));
+  border: 1px solid var(--fx-line);
+  border-radius: 8px;
+  backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.84);
+  font-family: var(--fx-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.fx-controls-btn:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+
+.fx-controls-btn:focus {
+  outline: none;
+}
+
+.fx-controls-btn:focus-visible {
+  outline: 1.5px solid var(--fx-accent);
+  outline-offset: 2px;
+}
+
+.fx-controls-btn.active {
+  border-color: var(--fx-accent);
+  background: rgba(255, 95, 0, 0.22);
+  color: #fff;
+}
+
 .hud-top-right .fx-keys {
   align-self: flex-end;
-  align-items: flex-end;
-  margin-top: 8px;
-  padding: 0;
-  gap: 4px;
-  background: none;
-  border: none;
-  backdrop-filter: none;
-  opacity: 0.85;
+  align-items: stretch;
+  margin-top: 6px;
+  padding: 10px 12px;
+  gap: 6px;
+  min-width: 170px;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.74), rgba(8, 10, 14, 0.58));
+  border: 1px solid var(--fx-line);
+  border-top: 1.5px solid var(--fx-accent);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  opacity: 1;
 }
 
 .hud-top-right .fx-key {
-  flex-direction: row-reverse;
-  font-size: 10px;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-shadow: none;
 }
 
 .hud-top-right .fx-keys kbd {
-  min-width: 40px;
-  background: rgba(8, 10, 14, 0.45);
+  min-width: 44px;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.26);
 }
 
 /* --- always-on FPS counter */
@@ -5314,6 +5362,22 @@ body,
   flex-direction: column;
 }
 
+.outro-route-origin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.outro-route-origin::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 11px;
+  bottom: 0;
+  border-left: 1px dashed rgba(255, 95, 0, 0.55);
+  pointer-events: none;
+}
+
 .outro-route-stop {
   position: relative;
   display: grid;
@@ -5323,6 +5387,8 @@ body,
 }
 
 .outro-route-node {
+  position: relative;
+  z-index: 1;
   width: 9px;
   height: 9px;
   margin-top: 1px;
@@ -5390,14 +5456,12 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* the leg between the two stops: dashed rail under the nodes + duration / trip kind */
+/* the leg between the two stops: duration / trip kind aligned beside the dashed rail */
 .outro-route-leg {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-left: 5px;
-  padding: 9px 0 9px 15px;
-  border-left: 1px dashed rgba(255, 95, 0, 0.5);
+  padding: 9px 0 9px 21px;
 }
 
 .outro-route-days,

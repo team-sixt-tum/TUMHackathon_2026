@@ -11,7 +11,7 @@ import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
 import { StickerSystem } from '../stickers/StickerSystem';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
-import { getBumpLineIndex, NpcBumpEvent, PlayerMotionSnapshot } from '../npcs/npcBump';
+import { getBumpLineIndex, NpcBumpEvent, pickBumpLine, PlayerMotionSnapshot } from '../npcs/npcBump';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
@@ -19,7 +19,17 @@ import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
 import { DrivingTelemetryService } from '../telemetry/DrivingTelemetryService';
 import { NpcSystem } from '../npcs/NpcSystem';
 import { PoliceSystem } from '../police/PoliceSystem';
-import { TrafficSystem } from '../traffic/TrafficSystem';
+import { CarjackSequence } from '../traffic/CarjackSequence';
+import { resolveCarNpcsEnabled } from '../traffic/trafficConfig';
+import { TrafficCar, TrafficSystem } from '../traffic/TrafficSystem';
+import {
+  AiCollisionAgent,
+  ExternalVehicleBox,
+  OBB_LENGTH_PAD,
+  OBB_WIDTH_PAD,
+  resolveAiVehicleCollisions,
+  testObbOverlap,
+} from '../traffic/vehicleCollision';
 import { DamageEffects } from '../vehicles/DamageEffects';
 import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
 import { CabinMirrorRenderer, updateSharedCluster } from '../vehicles/CabinInstruments';
@@ -76,12 +86,16 @@ export class GameEngine {
   private tireEffects!: TireEffects;
   /** SIXT upgrade run (collectable booking options), maps with a suitable boulevard only */
   private upsell: UpsellController | null = null;
-  /** Police patrols (Munich only) */
+  /** Police patrols (every map that provides traffic roads) */
   private police: PoliceSystem | null = null;
-  /** Lightweight civilian ambient / oncoming traffic (Munich only) */
+  /** Lightweight civilian ambient / oncoming traffic (every map that provides traffic roads) */
   private traffic: TrafficSystem | null = null;
-  /** Civilian Munich NPCs strolling on pavements and pedestrian zones (Munich only) */
+  /** Civilian NPCs strolling on pavements and pedestrian zones (every map that provides pedestrian data) */
   private npcs: NpcSystem | null = null;
+  /** Feature flag (VITE_CAR_NPCS): seated Trachten NPC drivers in traffic cars + GTA carjacking */
+  private carNpcsEnabled = true;
+  /** Active GTA-style pull-out carjacking animation (null when not carjacking) */
+  private carjack: CarjackSequence | null = null;
   private damageEffects!: DamageEffects;
   private stickerSystem!: StickerSystem;
   private readonly drivingStyle = new DrivingStyleTracker();
@@ -157,6 +171,9 @@ export class GameEngine {
   private readonly tempImpactDelta = new THREE.Vector3();
   private readonly tempVehPos = new THREE.Vector3();
   private readonly tempVehQuat = new THREE.Quaternion();
+  private readonly aiCollisionAgents: AiCollisionAgent[] = [];
+  private readonly externalVehicleBoxes: ExternalVehicleBox[] = [];
+  private lastAiImpactSoundAt = -10;
   private readonly onResizeBound: () => void;
   private containerResizeObserver: ResizeObserver | null = null;
 
@@ -188,6 +205,7 @@ export class GameEngine {
     const mallorca = this.mapId === 'mallorca';
     const cityConfig = CITY_CONFIGS[this.mapId];
     const mapDataPromise: Promise<any> = mallorca || !cityConfig ? MallorcaMap.prefetchData() : MunichMap.prefetchData(cityConfig);
+    const carNpcsPromise = resolveCarNpcsEnabled();
     CharacterController.prefetchAssets();
 
     this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
@@ -196,6 +214,7 @@ export class GameEngine {
     this.watchViewportSize();
     this.physics = new PhysicsWorld();
     await this.physics.init();
+    this.carNpcsEnabled = await carNpcsPromise;
 
     if (this.disposed) return;
 
@@ -203,10 +222,10 @@ export class GameEngine {
 
     // Weighted progress across ALL real loading phases (strictly capped below 100% until ready):
     //   0.03 engine init
-    // + 0.18 Munich map build
+    // + 0.18 city map build
     // + 0.48 SIXT fleet models (all 15)
     // + 0.08 police patrols & officers
-    // + 0.08 Munich civilian NPCs
+    // + 0.08 civilian NPCs
     // + 0.05 player character & animation retargeting
     // + 0.08 physics warmup, stickers, GPU prewarm & intro staging
     // = 0.98 max while loading -> transitions directly to ready (BOOK MY CAR) when done.
@@ -265,7 +284,7 @@ export class GameEngine {
     this.rendererManager.setAtmosphere(this.gameMap.atmosphere);
     updateProgress('Preparing the SIXT fleet');
 
-    // Start police & Munich civilian NPC initialization concurrently with finishing the SIXT fleet
+    // Start police & civilian NPC initialization concurrently with finishing the SIXT fleet
     let policePromise: Promise<void> = Promise.resolve();
     if (this.gameMap.getTrafficRoads) {
       PoliceSystem.prefetchAssets();
@@ -288,10 +307,15 @@ export class GameEngine {
       NpcSystem.prefetchAssets();
       this.npcs = new NpcSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
       npcPromise = this.npcs
-        .init(this.gameMap, this.gameMap.playerSpawn, (stage) => {
-          npcFraction = Math.max(npcFraction, 0.45);
-          updateProgress(fleetFraction >= 1 && policeFraction >= 1 ? stage : undefined);
-        })
+        .init(
+          this.gameMap,
+          this.gameMap.playerSpawn,
+          (stage) => {
+            npcFraction = Math.max(npcFraction, 0.45);
+            updateProgress(fleetFraction >= 1 && policeFraction >= 1 ? stage : undefined);
+          },
+          this.carNpcsEnabled
+        )
         .then(() => {
           npcFraction = 1;
           updateProgress();
@@ -316,12 +340,19 @@ export class GameEngine {
 
     if (this.gameMap.getTrafficRoads) {
       this.traffic = new TrafficSystem(this.rendererManager.scene, this.physics, this.vehicleManager);
-      await this.traffic.init(this.gameMap, this.gameMap.playerSpawn, this.police?.getNetwork() ?? null);
+      // Wire police obstacles before init() so initial traffic spawns also clear police cars
+      this.traffic.setExtraVehiclesSource(() => this.police?.getVehicleObstacles() ?? []);
+      await this.traffic.init(
+        this.gameMap,
+        this.gameMap.playerSpawn,
+        this.police?.getNetwork() ?? null,
+        this.npcs?.getFactory() ?? null,
+        this.carNpcsEnabled
+      );
       if (this.disposed) return;
     }
 
     this.police?.setExtraVehiclesSource(() => this.traffic?.getVehicleObstacles() ?? []);
-    this.traffic?.setExtraVehiclesSource(() => this.police?.getVehicleObstacles() ?? []);
     if (this.npcs) {
       this.police?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
       this.traffic?.setExtraPedestriansSource(() => this.npcs?.getObstaclePositions() ?? []);
@@ -504,6 +535,29 @@ export class GameEngine {
       simulatePolice: (seconds?: number, cars?: number, seed?: number) => this.police?.simulate(seconds, cars, seed) ?? null,
       getTrafficInfo: () => this.traffic?.getInfo() ?? null,
       getTrafficCars: () => this.traffic?.getCars() ?? [],
+      /** lane graph shared by police and civilian traffic (ends, length, class, one-way) */
+      getTrafficLanes: () =>
+        (this.police?.getNetwork()?.lanes ?? []).map((l) => ({
+          x0: Math.round(l.pts[0]),
+          z0: Math.round(l.pts[1]),
+          x1: Math.round(l.pts[l.pts.length - 2]),
+          z1: Math.round(l.pts[l.pts.length - 1]),
+          length: Math.round(l.length),
+          roadClass: l.roadClass,
+          oneWay: l.reverse < 0,
+        })),
+      getTrafficOverlaps: () => this.countAiVehicleOverlaps(),
+      getCarNpcStatus: () => ({
+        enabled: this.carNpcsEnabled,
+        traffic: this.traffic?.getInfo() ?? null,
+        carjackActive: this.carjack !== null,
+        carjackPhase: this.carjack?.getPhase() ?? null,
+        adoptedDrivers: this.npcs?.getAdoptedDrivers() ?? [],
+        fleetDoorCoverage: {
+          withDoor: this.vehicleManager.vehicles.filter((v) => !!v.visuals.driverDoorPivot).length,
+          total: this.vehicleManager.vehicles.length,
+        },
+      }),
       getNpcInfo: () => this.npcs?.getInfo() ?? null,
       getNpcs: () => this.npcs?.getNpcs() ?? [],
       simulateNpcs: (seconds?: number, count?: number, seed?: number) => this.npcs?.simulate(seconds, count, seed) ?? null,
@@ -787,7 +841,7 @@ export class GameEngine {
         // static colliders around the cars / the character before anything ray-casts this step
         this.physics.updateStreaming();
 
-        if (this.mode === 'character') {
+        if (this.mode === 'character' && !this.carjack) {
           if (this.stickerWheelOpen) {
             const cy = this.cameraController.getYaw();
             this.character.aimYaw = Math.atan2(-Math.sin(cy), -Math.cos(cy));
@@ -797,6 +851,7 @@ export class GameEngine {
         this.vehicleManager.stepPhysics(fixedDt, this.input);
         this.police?.stepPhysics(fixedDt);
         this.traffic?.stepPhysics(fixedDt);
+        this.resolveAiVehicleCollisions();
         this.physics.step();
 
         this.vehicleManager.capturePostStep();
@@ -821,13 +876,17 @@ export class GameEngine {
       this.character.updateVisuals(alpha, frameDt);
 
       const charPos = this.character.getPosition(this.tempPlayerPos);
-      this.cameraController.update(
-        frameDt,
-        this.mode,
-        this.input,
-        charPos,
-        this.vehicleManager.getActiveVehicle()
-      );
+      if (this.carjack) {
+        this.carjack.update(frameDt);
+      } else {
+        this.cameraController.update(
+          frameDt,
+          this.mode,
+          this.input,
+          charPos,
+          this.vehicleManager.getActiveVehicle()
+        );
+      }
       if (this.stickerSystem) {
         this.stickerTargetLabel = this.stickerSystem.update(
           frameDt,
@@ -910,6 +969,99 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Unified 2D OBB non-penetration & ram/bump pass across all AI traffic cars,
+   * driving police patrols, and parked/player fleet vehicles. Runs every fixed
+   * physics step right before Rapier world.step() so kinematic AI cars can bump
+   * or ram into each other cleanly but never overlap or glitch inside each other.
+   */
+  private resolveAiVehicleCollisions(): void {
+    const agents = this.aiCollisionAgents;
+    agents.length = 0;
+    this.police?.collectCollisionAgents(agents);
+    this.traffic?.collectCollisionAgents(agents);
+    if (agents.length === 0) return;
+
+    const externals = this.externalVehicleBoxes;
+    const fleet = this.vehicleManager.vehicles;
+    while (externals.length < fleet.length) {
+      externals.push({ x: 0, z: 0, fx: 0, fz: 1, hl: 2.4, hw: 1.0, vx: 0, vz: 0, isMoving: false });
+    }
+    externals.length = fleet.length;
+    for (let i = 0; i < fleet.length; i++) {
+      const v = fleet[i];
+      const pos = v.getPosition(this.tempVehPos);
+      const yaw = v.getYaw();
+      const linvel = v.chassisBody.linvel();
+      const box = externals[i];
+      box.x = pos.x;
+      box.z = pos.z;
+      box.fx = Math.sin(yaw);
+      box.fz = Math.cos(yaw);
+      box.hl = v.config.chassisDimensions[2] * 0.5 + OBB_LENGTH_PAD;
+      box.hw = v.config.chassisDimensions[0] * 0.5 + OBB_WIDTH_PAD;
+      box.vx = linvel.x;
+      box.vz = linvel.z;
+      box.isMoving = Math.abs(v.getSpeedMs()) > 0.6;
+    }
+
+    const impact = resolveAiVehicleCollisions(agents, externals);
+    this.police?.syncAfterCollision();
+    this.traffic?.syncAfterCollision();
+
+    if (impact && this.elapsedTime - this.lastAiImpactSoundAt > 0.35) {
+      const active = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
+      const listener = active ? active.getPosition(this.tempPlayerPos) : this.character.getPosition(this.tempPlayerPos);
+      const dist = Math.hypot(impact.x - listener.x, impact.z - listener.z);
+      if (dist < 32) {
+        const atten = Math.max(0.15, 1 - dist / 32);
+        this.audio.thud(Math.min(5.0, impact.strength * 0.75 * atten));
+        this.lastAiImpactSoundAt = this.elapsedTime;
+      }
+    }
+  }
+
+  /** Diagnostic: counts any currently overlapping AI vehicle OBB pairs (should always be 0) */
+  private countAiVehicleOverlaps(): { aiPairs: number; aiVsFleet: number; maxDepth: number } {
+    const agents: AiCollisionAgent[] = [];
+    this.police?.collectCollisionAgents(agents);
+    this.traffic?.collectCollisionAgents(agents);
+    const hit = { nx: 0, nz: 0, depth: 0 };
+    let aiPairs = 0;
+    let aiVsFleet = 0;
+    let maxDepth = 0;
+    for (let i = 0; i < agents.length; i++) {
+      for (let j = i + 1; j < agents.length; j++) {
+        if (testObbOverlap(agents[i], agents[j], hit)) {
+          aiPairs++;
+          if (hit.depth > maxDepth) maxDepth = hit.depth;
+        }
+      }
+      for (const v of this.vehicleManager.vehicles) {
+        const pos = v.getPosition(this.tempVehPos);
+        const yaw = v.getYaw();
+        if (
+          testObbOverlap(
+            agents[i],
+            {
+              x: pos.x,
+              z: pos.z,
+              fx: Math.sin(yaw),
+              fz: Math.cos(yaw),
+              hl: v.config.chassisDimensions[2] * 0.5,
+              hw: v.config.chassisDimensions[0] * 0.5,
+            },
+            hit
+          )
+        ) {
+          aiVsFleet++;
+          if (hit.depth > maxDepth) maxDepth = hit.depth;
+        }
+      }
+    }
+    return { aiPairs, aiVsFleet, maxDepth: +maxDepth.toFixed(4) };
+  }
+
   private handleGlobalInputs(): void {
     // Wasted screen: the active car is a total loss; Enter = continue with SIXT Insurance
     const activeCar = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
@@ -925,6 +1077,18 @@ export class GameEngine {
         this.audio.setWasted(false);
         this.repairVehicleInstance(activeCar, false);
         this.showToast('SIXT Insurance', `Claim approved — ${activeCar.config.displayName} is back on the road.`, 3);
+        this.publishHudSnapshot(true);
+      }
+      return;
+    }
+    if (this.carjack) {
+      // Keep audio mute & debug toggle responsive, but let the GTA pull-out animation play out cleanly
+      if (this.input.consumePress('KeyM')) {
+        this.audio.setMuted(!this.audio.isMuted());
+        this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
+      }
+      if (this.input.consumePress('F3')) {
+        this.debugMode = !this.debugMode;
         this.publishHudSnapshot(true);
       }
       return;
@@ -947,7 +1111,7 @@ export class GameEngine {
     // R: in the car it opens / closes the radio wheel, on foot it turns the radio on / off
     if (!this.caraCallActive && this.input.consumePress('KeyR')) {
       if (!this.audio.hasRadio()) {
-        this.showToast('Radio', 'No music files (public/audio/)', 2);
+        this.showToast('Radio', 'Radio unavailable', 2);
       } else if (this.mode === 'vehicle') {
         this.setRadioWheelOpen(!this.radioWheelOpen);
       } else {
@@ -974,7 +1138,7 @@ export class GameEngine {
     // N: next song in the fixed playlist order
     if (!this.caraCallActive && this.input.consumePress('KeyN')) {
       if (!this.audio.hasRadio()) {
-        this.showToast('Radio', 'No music files (public/audio/)', 2);
+        this.showToast('Radio', 'Radio unavailable', 2);
       } else {
         const track = this.audio.nextTrack();
         this.radioWheelSelected = this.audio.getTrackIndex();
@@ -1093,6 +1257,7 @@ export class GameEngine {
   }
 
   public tryToggleVehicle(): boolean {
+    if (this.carjack) return false;
     if (this.mode === 'character') {
       const charPos = this.character.getPosition(this.tempPlayerPos);
       const nearestFleet = this.vehicleManager.findNearestInteractable(charPos);
@@ -1101,12 +1266,11 @@ export class GameEngine {
         nearestTraffic &&
         (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
       ) {
-        const controller = this.traffic!.claimVehicle(nearestTraffic.car);
-        this.enterVehicle(controller);
+        this.startTrafficVehicleEntry(nearestTraffic.car);
         return true;
       }
       if (nearestFleet) {
-        this.enterVehicle(nearestFleet.controller);
+        this.startVehicleEntrySequence(nearestFleet.controller, null);
         return true;
       }
       return false;
@@ -1129,11 +1293,53 @@ export class GameEngine {
     }
   }
 
-  private enterVehicle(vehicle: VehicleController): void {
+  /** Claims a civilian traffic car and runs the door-opening (+ NPC pull-out if occupied) entry animation */
+  private startTrafficVehicleEntry(car: TrafficCar): void {
+    const { controller, driverNpc } = this.traffic!.claimVehicleWithDriver(car);
+    this.startVehicleEntrySequence(controller, this.carNpcsEnabled ? driverNpc : null);
+  }
+
+  /**
+   * Launches the GTA-style door-opening entry animation for ANY vehicle (SIXT fleet, police, or traffic).
+   * Always opens the car's 3D driver door first; when `driverNpc` is present, pulls the Trachten NPC out
+   * before climbing in and closing the door.
+   */
+  private startVehicleEntrySequence(
+    controller: VehicleController,
+    driverNpc: import('../npcs/npcFactory').NpcAvatar | null
+  ): void {
+    this.setStickerWheelOpen(false);
+    this.vehicleManager.prepareVehicleForEntry(controller);
+
+    this.carjack = new CarjackSequence({
+      vehicle: controller,
+      driverNpc,
+      character: this.character,
+      camera: this.rendererManager.camera,
+      physics: this.physics,
+      audio: this.audio,
+      onTriggerAngryVoice: () => {
+        if (!this.audio.isMuted() && !this.caraCallActive) {
+          this.lastBumpSpeechAt = this.elapsedTime;
+          this.audio.playNpcBumpVoice('PEDESTRIAN', getBumpLineIndex(pickBumpLine()));
+        }
+      },
+      onEjectComplete: (handoff) => {
+        this.npcs?.adoptEjectedDriver(handoff);
+      },
+      onFinished: () => {
+        this.carjack = null;
+        this.enterVehicle(controller, true);
+      },
+    });
+    this.publishHudSnapshot(true);
+  }
+
+  private enterVehicle(vehicle: VehicleController, skipThud = false): void {
     this.setStickerWheelOpen(false);
     this.character.setActive(false);
     this.vehicleManager.enterVehicle(vehicle);
-    this.audio.thud(2.2);
+    if (!skipThud) this.audio.thud(2.2);
     this.rememberSafeSpot(vehicle, true);
     this.flipTimer = 0;
     this.mode = 'vehicle';
@@ -2215,7 +2421,7 @@ export class GameEngine {
     this.showToast(
       'VEHICLE WRECKED',
       isActive
-        ? `${vehicle.config.displayName} exploded! Press [F] or [X] for SIXT replacement, or [E] to exit.`
+        ? `${vehicle.config.displayName} exploded! Press [F] for SIXT replacement, or [E] to exit.`
         : `${vehicle.config.displayName} exploded!`,
       4.5
     );
@@ -2356,15 +2562,17 @@ export class GameEngine {
       px = this.tempPlayerPos.x;
       pz = this.tempPlayerPos.z;
       pyaw = this.character.getYaw();
-      const nearestFleet = this.vehicleManager.findNearestInteractable(this.tempPlayerPos);
-      const nearestTraffic = this.traffic?.findNearestInteractable(this.tempPlayerPos) ?? null;
-      if (
-        nearestTraffic &&
-        (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
-      ) {
-        nearbyVehicle = nearestTraffic.info;
-      } else {
-        nearbyVehicle = nearestFleet ? nearestFleet.info : null;
+      if (!this.carjack) {
+        const nearestFleet = this.vehicleManager.findNearestInteractable(this.tempPlayerPos);
+        const nearestTraffic = this.traffic?.findNearestInteractable(this.tempPlayerPos) ?? null;
+        if (
+          nearestTraffic &&
+          (!nearestFleet || nearestTraffic.info.distance < nearestFleet.info.distance)
+        ) {
+          nearbyVehicle = nearestTraffic.info;
+        } else {
+          nearbyVehicle = nearestFleet ? nearestFleet.info : null;
+        }
       }
     }
 
@@ -2430,6 +2638,8 @@ export class GameEngine {
     this.pendingTimeouts.clear();
     this.introCutscene?.dispose();
     this.introCutscene = null;
+    this.carjack?.dispose();
+    this.carjack = null;
     this.bookingShowroom?.dispose();
     this.bookingShowroom = null;
     this.driveOffCutscene?.dispose(false);

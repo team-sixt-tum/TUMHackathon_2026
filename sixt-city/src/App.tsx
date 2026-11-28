@@ -299,14 +299,6 @@ export const App: React.FC = () => {
     }
   }, [hasEnteredWorld, bookingVehicle, bookingSuccess, isMobile]);
 
-  const handleToggleDebug = useCallback(() => {
-    engineRef.current?.toggleDebugMode();
-  }, []);
-
-  const handleToggleCamera = useCallback(() => {
-    engineRef.current?.toggleCameraPerspective();
-  }, []);
-
   const handleDebugCrash = useCallback(() => {
     engineRef.current?.simulateCrashOnActiveVehicle(36);
   }, []);
@@ -384,10 +376,7 @@ export const App: React.FC = () => {
           mcpFleet={mcpFleet}
           isMobile={isMobile}
           onOpenBooking={handleOpenBooking}
-          onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
           finishing={finishing !== null}
-          onToggleDebug={handleToggleDebug}
-          onToggleCamera={handleToggleCamera}
           onEnterVehicle={handleEnterVehicle}
           onClaimWasted={handleClaimWasted}
           onDebugCrash={handleDebugCrash}
