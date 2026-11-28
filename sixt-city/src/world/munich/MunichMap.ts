@@ -4,7 +4,7 @@ import { PhysicsWorld } from '../../engine/PhysicsWorld';
 import type { KeepClearDisc, PedestrianMapInput, PedestrianRoad } from '../../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../../police/TrafficNetwork';
 import type { UpsellRunPath } from '../../upsell/UpsellRun';
-import { GameMap, MinimapSource, SpawnPose, StickerWallSpot } from '../GameMap';
+import { DonutPlaza, GameMap, MinimapSource, SpawnPose, StickerWallSpot } from '../GameMap';
 import { RoadRouter } from '../RoadRouter';
 import { createBuildingMaterial } from './buildingMaterial';
 import {
@@ -1845,6 +1845,34 @@ export class MunichMap implements GameMap {
 
   public getDriveOffRoute(): Array<{ x: number; z: number }> {
     return this.driveOffRoute;
+  }
+
+  public getDonutPlaza(x: number, z: number, maxDist: number): DonutPlaza | null {
+    let best: EdgePlaza | null = null;
+    let bestD = maxDist;
+    for (const p of this.edgePlazas) {
+      if (!p.rondell) continue;
+      const d = Math.hypot(p.rondell.x - x, p.rondell.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    if (!best || !best.rondell) return null;
+    const rd = best.rondell;
+    return {
+      x: rd.x,
+      z: rd.z,
+      islandRadius: rd.radius,
+      // edgeBuildings only places a rondell where this ring around it is free of buildings
+      clearRadius: rd.radius + 6.4,
+      obstacles: [
+        ...best.bollards.map((b) => ({ x: b.x, z: b.z, r: 0.25 })),
+        ...best.lamps.map((l) => ({ x: l.x, z: l.z, r: 0.3 })),
+        ...best.planters.map((pl) => ({ x: pl.x, z: pl.z, r: 1.2 })),
+        ...best.umbrellas.map((u) => ({ x: u.x, z: u.z, r: 1.5 })),
+      ],
+    };
   }
 
   /**

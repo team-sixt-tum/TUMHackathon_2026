@@ -89,6 +89,11 @@ export interface GameMap {
   landmarkNear(x: number, z: number): string | null;
   /** Optional clear scenic road polyline for the post-booking drive-off cutscene */
   getDriveOffRoute?(): Array<{ x: number; z: number }>;
+  /**
+   * Optional open turnaround plaza nearest to (x, z) with a round centre island a car can circle:
+   * the island, the clear asphalt around it and every solid prop standing on the plaza.
+   */
+  getDonutPlaza?(x: number, z: number, maxDist: number): DonutPlaza | null;
   /** Optional curated street-facing building wall spots for decorative stickers */
   getStickerWallSpots?(): StickerWallSpot[];
 
@@ -105,4 +110,15 @@ export function setActiveMinimapSource(source: MinimapSource | null): void {
 
 export function getActiveMinimapSource(): MinimapSource | null {
   return activeMinimap;
+}
+
+export interface DonutPlaza {
+  x: number;
+  z: number;
+  /** radius of the solid centre island */
+  islandRadius: number;
+  /** asphalt around the island is free of buildings out to this radius */
+  clearRadius: number;
+  /** solid props on the plaza (bollards, lanterns, planters …) as circles */
+  obstacles: Array<{ x: number; z: number; r: number }>;
 }
