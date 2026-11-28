@@ -4,7 +4,7 @@ import { InsuranceGateOption, InsuranceGateRequest } from './insuranceGateData';
 /** Metres between the centres of two neighbouring cards, and how far ahead of the car they hover */
 const SPACING = 6.0;
 const PANEL_W = 4.7;
-const PANEL_H = 6.3;
+const PANEL_H = 6.2;
 /** height of the card centre above the middle of the screen (metres at card distance) */
 const PANEL_Y = 0;
 const FADE_IN = 0.8;
@@ -75,12 +75,12 @@ function glass(ctx: CanvasRenderingContext2D, W: number, H: number, r: number): 
 function eyebrow(ctx: CanvasRenderingContext2D, label: string, x: number, y: number, color: string): void {
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(x + 9, y - 11, 9, 0, Math.PI * 2);
+  ctx.arc(x + 10, y - 13, 10, 0, Math.PI * 2);
   ctx.fill();
-  ctx.font = `600 38px ${BODY}`;
+  ctx.font = `600 44px ${BODY}`;
   spaced(ctx, 6);
   ctx.fillStyle = color;
-  ctx.fillText(label, x + 34, y);
+  ctx.fillText(label, x + 40, y);
   spaced(ctx, 0);
 }
 
@@ -120,54 +120,49 @@ function drawCard(opt: InsuranceGateOption, index: number, req: InsuranceGateReq
 
   // name + price
   const name = opt.title.toUpperCase();
-  fit(ctx, name, inner, 100, DISPLAY);
-  text(ctx, name, pad, 246, '#f3f5f2');
-  fit(ctx, opt.price, inner, 50, BODY, '500');
+  fit(ctx, name, inner, 116, DISPLAY);
+  text(ctx, name, pad, 256, '#f3f5f2');
+  fit(ctx, opt.price, inner, 60, BODY, '500');
   spaced(ctx, 3);
-  text(ctx, opt.price.toUpperCase(), pad, 314, GREY);
+  text(ctx, opt.price.toUpperCase(), pad, 332, GREY);
   spaced(ctx, 0);
 
   // the one number that matters
   const zero = opt.yourCost === 0;
-  ctx.font = `500 38px ${BODY}`;
-  spaced(ctx, 5);
-  text(ctx, req.hasRealDamage ? 'YOU WOULD PAY' : 'A CRASH COSTS YOU', pad, 460, GREY);
+  ctx.font = `500 46px ${BODY}`;
+  spaced(ctx, 4);
+  text(ctx, req.hasRealDamage ? 'YOU WOULD PAY' : 'A CRASH COSTS YOU', pad, 484, GREY);
   spaced(ctx, 0);
   const val = euro(opt.yourCost);
-  fit(ctx, val, inner, 190, DISPLAY);
-  text(ctx, val, pad, 628, zero ? GREEN : '#f3f5f2');
+  fit(ctx, val, inner, 224, DISPLAY);
+  text(ctx, val, pad, 676, zero ? GREEN : '#f3f5f2');
   if (opt.savings > 0) {
-    ctx.font = `600 44px ${BODY}`;
+    ctx.font = `600 52px ${BODY}`;
     spaced(ctx, 2);
-    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 694, GREEN);
+    text(ctx, `SAVES ${euro(opt.savings)}`, pad, 752, GREEN);
     spaced(ctx, 0);
   }
 
   // at most two useful points
-  let fy = 800;
+  let fy = 856;
   for (const f of opt.features.filter(Boolean).slice(0, 2)) {
     ctx.fillStyle = best ? ORANGE : 'rgba(255,255,255,0.55)';
     ctx.beginPath();
-    ctx.arc(pad + 7, fy - 11, 7, 0, Math.PI * 2);
+    ctx.arc(pad + 8, fy - 13, 8, 0, Math.PI * 2);
     ctx.fill();
     let t = f;
-    let size = fit(ctx, t, inner - 36, 38, BODY, '500');
-    while (size <= 26 && ctx.measureText(t).width > inner - 36 && t.length > 6) {
+    let size = fit(ctx, t, inner - 40, 44, BODY, '500');
+    while (size <= 26 && ctx.measureText(t).width > inner - 40 && t.length > 6) {
       t = t.slice(0, -2);
-      if (ctx.measureText(`${t}…`).width <= inner - 36) {
+      if (ctx.measureText(`${t}…`).width <= inner - 40) {
         t = `${t}…`;
         break;
       }
     }
-    text(ctx, t, pad + 30, fy, 'rgba(255,255,255,0.86)');
-    fy += 58;
+    text(ctx, t, pad + 34, fy, 'rgba(255,255,255,0.86)');
+    fy += 64;
   }
 
-  // what Enter does
-  ctx.font = `600 40px ${BODY}`;
-  spaced(ctx, 5);
-  text(ctx, opt.action, pad, H - 84, best ? ORANGE : 'rgba(255,255,255,0.78)');
-  spaced(ctx, 0);
   return canvas;
 }
 
