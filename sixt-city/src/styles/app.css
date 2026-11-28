@@ -626,6 +626,39 @@ body,
   pointer-events: none;
 }
 
+/* "Press any key" prompt while the browser blocks sound until the first gesture.
+   Covers the whole loading screen so the first click only starts the music. */
+.gta-press-any-key {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 4, 12, 0.72);
+  cursor: pointer;
+}
+
+.gta-press-any-key span {
+  font-family: 'Anton', 'Oswald', Impact, sans-serif;
+  font-size: clamp(22px, 3.4vw, 40px);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.8);
+  animation: gta-press-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes gta-press-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
 .gta-ambient-bg {
   position: absolute;
   inset: -40px;
