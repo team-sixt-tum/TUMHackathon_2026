@@ -637,6 +637,9 @@ export class GameEngine {
       },
     });
     this.vehicleManager.updateLod(vehicle.getPosition(new THREE.Vector3()));
+    // the booking page shows the car big: full resolution and crisp textures
+    this.sharpenVehicle(vehicle);
+    this.rendererManager.setShowroomQuality(true);
   }
 
   public setBookingCameraAngle(angle: BookingCameraAngle): void {
@@ -647,6 +650,7 @@ export class GameEngine {
     if (!this.bookingShowroom) return;
     this.bookingShowroom.dispose();
     this.bookingShowroom = null;
+    this.rendererManager.setShowroomQuality(false);
   }
 
   /** Launch the GTA-style drive-off finale cutscene with live engine audio & celebratory chord */
@@ -859,6 +863,25 @@ export class GameEngine {
     }
   }
 
+  /** Sharpest texture filtering for a car seen up close (cockpit, booking showroom) */
+  private sharpenVehicle(vehicle: VehicleController): void {
+    if (this.sharpenedVehicles.has(vehicle)) return;
+    this.sharpenedVehicles.add(vehicle);
+    const aniso = this.rendererManager.getMaxAnisotropy();
+    vehicle.visuals.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const) {
+          const tex = (m as THREE.MeshStandardMaterial)[key];
+          if (tex && tex.anisotropy < aniso) {
+            tex.anisotropy = aniso;
+            tex.needsUpdate = true;
+          }
+        }
+      }
+    });
+  }
+
   /** Sound, tyre effects, collision feedback and roadside rescue (per frame) */
   private updateDrivingFeedback(dt: number): void {
     const vehicle = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
@@ -866,23 +889,7 @@ export class GameEngine {
     // Cockpit: the roof shadows the whole cabin, so light it softly from above the driver's head
     const cockpit = vehicle !== null && this.cameraController.getPerspective() === 'cockpit';
     this.rendererManager.setDetailBoost(cockpit);
-    if (cockpit && vehicle && !this.sharpenedVehicles.has(vehicle)) {
-      // sharpest texture filtering for the car we sit in (dashboard, seats, steering wheel)
-      this.sharpenedVehicles.add(vehicle);
-      const aniso = this.rendererManager.getMaxAnisotropy();
-      vehicle.visuals.root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-          for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const) {
-            const tex = (m as THREE.MeshStandardMaterial)[key];
-            if (tex && tex.anisotropy < aniso) {
-              tex.anisotropy = aniso;
-              tex.needsUpdate = true;
-            }
-          }
-        }
-      });
-    }
+    if (cockpit && vehicle) this.sharpenVehicle(vehicle);
     const target = cockpit ? 0.8 : 0;
     this.cabinLight.intensity += (target - this.cabinLight.intensity) * Math.min(1, 6 * dt);
     if (vehicle && this.cabinLight.intensity > 0.01) {

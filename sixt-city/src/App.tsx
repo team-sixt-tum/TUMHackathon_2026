@@ -136,6 +136,27 @@ export const App: React.FC = () => {
     engineRef.current?.replayDriveOffCutscene();
   }, []);
 
+  // Upgrade run finish: the driving HUD (minimap first) fades out, letterbox bars slide in and the
+  // booking page opens for the car you crossed the line with
+  const [finishing, setFinishing] = useState<{ seq: number; count: number } | null>(null);
+  const lastFinishSeq = useRef(0);
+  const finishTimers = useRef<number[]>([]);
+  const finishSeq = hud.upsell?.finish?.seq ?? 0;
+  useEffect(() => {
+    const f = hud.upsell?.finish;
+    const vehicle = hud.activeVehicle;
+    if (!f || f.seq === lastFinishSeq.current) return;
+    lastFinishSeq.current = f.seq;
+    if (!vehicle || bookingVehicle || bookingSuccess) return;
+    setFinishing({ seq: f.seq, count: f.count });
+    finishTimers.current.push(
+      window.setTimeout(() => handleOpenBooking(vehicle), 1150),
+      window.setTimeout(() => setFinishing(null), 1900)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishSeq]);
+  useEffect(() => () => finishTimers.current.forEach((t) => window.clearTimeout(t)), []);
+
   const handleKeepCruising = useCallback(() => {
     setBookingSuccess(null);
     engineRef.current?.stopDriveOffCutscene(true);
@@ -260,6 +281,7 @@ export const App: React.FC = () => {
           mcpFleet={mcpFleet}
           onOpenBooking={handleOpenBooking}
           onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
+          finishing={finishing !== null}
           onChangeQuality={handleChangeQuality}
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
@@ -276,6 +298,22 @@ export const App: React.FC = () => {
           playingIndex={hud.radioTrackIndex}
           radioOn={hud.radioOn}
         />
+      )}
+
+      {finishing && (
+        <div className="finish-tx" key={finishing.seq}>
+          <div className="finish-tx-flash" />
+          <div className="finish-tx-bar top" />
+          <div className="finish-tx-bar bottom" />
+          <div className="finish-tx-text">
+            <span className="finish-tx-title">FINISH</span>
+            <span className="finish-tx-sub">
+              {finishing.count
+                ? `${finishing.count} upgrade${finishing.count === 1 ? '' : 's'} on your booking`
+                : 'Your booking is ready'}
+            </span>
+          </div>
+        </div>
       )}
 
       {bookingVehicle && (

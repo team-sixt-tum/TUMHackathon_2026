@@ -153,6 +153,8 @@ export interface UpsellHud {
   remaining: number;
   total: number;
   feed: UpsellFeedItem[];
+  /** set for a few seconds after crossing the finish line (seq changes per finish) */
+  finish: { seq: number; count: number } | null;
 }
 
 export interface HudToast {

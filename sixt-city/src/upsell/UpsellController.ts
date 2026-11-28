@@ -31,6 +31,10 @@ export class UpsellController {
   private approachCache: { key: string; pts: number[] | null } | null = null;
   private onRun = false;
   private finishedShown = false;
+  /** the car has really driven the run (not entered the finish from the far side) */
+  private armed = false;
+  private finishSeq = 0;
+  private finishInfo: { seq: number; count: number; until: number } | null = null;
   private markers: number[] = [];
   private readonly unsubscribe: () => void;
 
@@ -66,6 +70,7 @@ export class UpsellController {
     this.approachCache = null;
     this.routeTimer = ROUTE_INTERVAL;
     this.finishedShown = false;
+    this.armed = false;
     this.run.setActive(vehicle !== null);
     if (vehicle) {
       void upsellStore.prepare(vehicle.id);
@@ -125,13 +130,17 @@ export class UpsellController {
 
     const loc = this.run.locate(carPos.x, carPos.z);
     this.onRun = loc.onRun;
-    // crossed the finish line
-    if (loc.onRun && loc.s > this.run.endS && !this.finishedShown) {
+    if (loc.onRun && loc.s > this.run.startS && loc.s < this.run.endS - 30) this.armed = true;
+    // crossed the finish line: the HUD fades out and the booking opens (App)
+    if (loc.onRun && loc.s > this.run.endS && !this.finishedShown && this.armed) {
       this.finishedShown = true;
-      const n = upsellStore.getLoadout(v.id).entries.length;
-      this.toast('Upgrade run', n ? `${n} upgrade${n === 1 ? '' : 's'} on your ${v.displayName} booking` : 'No upgrades taken — your booking stays as it is', 3.5);
+      this.armed = false;
+      const count = upsellStore.getLoadout(v.id).entries.length;
+      this.finishInfo = { seq: ++this.finishSeq, count, until: this.time + 4 };
+      this.audio.pickup('protection');
     }
     if (loc.s < this.run.startS) this.finishedShown = false;
+    if (this.finishInfo && this.time > this.finishInfo.until) this.finishInfo = null;
 
     this.routeTimer += dt;
     if (this.routeTimer >= ROUTE_INTERVAL) {
@@ -180,6 +189,7 @@ export class UpsellController {
       remaining: this.markers.length / 3,
       total: this.run.tokens.filter((t) => !t.secret && upsellStore.getCatalog(this.vehicle!.id).has(t.key)).length,
       feed: this.feed.map(({ until: _u, ...f }) => f),
+      finish: this.finishInfo ? { seq: this.finishInfo.seq, count: this.finishInfo.count } : null,
     };
   }
 

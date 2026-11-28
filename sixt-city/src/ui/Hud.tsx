@@ -45,6 +45,8 @@ interface HudProps {
   onDebugCrash?: () => void;
   onDebugExplode?: () => void;
   onDebugRepair?: () => void;
+  /** crossed the upgrade-run finish: fade the driving HUD out before the booking opens */
+  finishing?: boolean;
 }
 
 function formatShortDateRange(pickupDate: string, returnDate: string): string {
@@ -68,6 +70,7 @@ export const Hud: React.FC<HudProps> = ({
   onDebugCrash,
   onDebugExplode,
   onDebugRepair,
+  finishing = false,
 }) => {
   const [controlsOpen, setControlsOpen] = useState(true);
   const [showCarInfo, setShowCarInfo] = useState(false);
@@ -182,7 +185,7 @@ export const Hud: React.FC<HudProps> = ({
         : 'critical';
 
   return (
-    <div className="hud-root">
+    <div className={`hud-root${finishing ? ' hud-finishing' : ''}`}>
       <div className={`screen-fade ${hud.fade ? 'on' : ''}`} />
       {hud.impactFlash > 0.02 && (
         <div
