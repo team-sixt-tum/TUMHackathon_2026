@@ -78,7 +78,6 @@ const ITEM_KEYS: Record<string, string> = {
   protection_all: 'pkg:3',
 };
 const CHECKOUT = 'checkout';
-const SEAT_ITEMS = new Set(['child_seat', 'baby_seat', 'booster_seat']);
 
 interface Pitch {
   /** item id (ITEM_KEYS) or CHECKOUT */
@@ -129,38 +128,67 @@ function pitchQueue(vehicle: VehicleConfig, hud: HudSnapshot, declined: Set<stri
     .map(({ rule }) => ({ id: rule.id, group: rule.group, ask: rule.ask(ctx) }));
 }
 
+/** When each option fits a trip: Cara picks the package from this (prices come from the MCP catalog) */
+const ITEM_FITS: Record<string, string> = {
+  pet: 'travelling with a dog or other pet',
+  extra_driver: 'someone else will drive too, long drives with a partner or friends',
+  child_seat: 'toddlers (about 1 to 4 years)',
+  baby_seat: 'babies under about 1 year',
+  booster_seat: 'bigger kids (about 4 to 12 years)',
+  gps: 'unknown area, long road trip, no phone navigation',
+  snow_chains: 'mountains or snow in winter',
+  ski_rack: 'skiing or snowboarding',
+  cross_border: 'leaving Germany (Austria, Italy, Switzerland ...)',
+  roadside_help: 'long distances, remote areas, peace of mind',
+  interior_cover: 'pets, sports gear, muddy or sandy stuff, moving things',
+  refuel_service: 'no time to refuel before returning, early flight',
+  priority_service: 'in a hurry at pickup, business trip',
+  terminal_dropoff: 'dropping the car at the airport terminal before a flight',
+  protection_basic: 'short, careful city trips',
+  protection_smart: 'normal trips, some risk, good default cover',
+  protection_all: 'long trips, kids, rough driving, damaged car, worry-free',
+};
+
+/** Trip facts from the SIXT MCP booking draft, for the voice model */
+function tripFacts(): string {
+  const m = sixtMcpStore.getState();
+  const from = m.station?.title ?? 'Munich';
+  const to = m.returnStation?.title;
+  return `Pickup ${from}${to ? `, return at ${to}` : ''}, ${m.pickupDate} to ${m.returnDate} (${m.rentalDays} day${m.rentalDays === 1 ? '' : 's'}).`;
+}
+
 function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' | 'outgoing'): string {
   const catalog = vehicle ? upsellStore.getCatalog(vehicle.id) : null;
   const items = catalog
     ? Object.entries(ITEM_KEYS)
         .map(([id, key]) => {
           const def = catalog.get(key);
-          return def ? `${id}: ${def.title}, ${def.priceLabel}` : null;
+          return def ? `${id} (${def.title}, ${def.priceLabel}): ${ITEM_FITS[id] ?? ''}` : null;
         })
         .filter(Boolean)
-        .join('; ')
+        .join('\n')
     : '';
   return [
-    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, teasing, always one step ahead. You are on a phone call with the player while they cruise a rental car through Munich.`,
-    `Voice: a confident young woman, warm with an edge, quick on the draw. Street slang, GTA style: "yo", "homie", "whip", "ride", "bet", "aight", "say less", "no cap". Mild swearing like "damn" is fine. Never corny, never salesy.`,
+    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, a little teasing. You are on a phone call with the player while they drive a rental car through Munich.`,
+    `Voice: a confident young woman, warm with an edge, quick. Light street slang ("yo", "homie", "ride", "bet", "aight"). Never corny, never pushy or salesy.`,
+    `ALWAYS speak English, the whole call, even if the player speaks another language.`,
+    `HARD LIMIT: every turn is at most 20 words and holds at most ONE question. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
     direction === 'incoming'
-      ? `You called the player. Your first turn is exactly "Yo, it's Cara from SIXT." followed by the first question.`
-      : `The player called you. Your first turn is exactly "Cara. Talk to me, homie." Then listen. If they have no request, ask the first question.`,
-    `HARD LIMIT: every turn is at most 14 words (20 when you answer a question about the car or their driving) and holds at most ONE question. No explanations, no lists, no emojis, no stage directions. Never mention rules, tools, item ids or formats. Speak English unless the player speaks another language, then switch to it and keep the attitude.`,
-    `Your job: get extras onto the player's booking by asking about their LIFE, never about products. Every question is a casual yes/no nudge where "yes" means they need the extra: "You bringing your dog?", never "Do you want the pet pass?". The question to ask comes from the context and from every tool result (next_question.ask). Say it in your own slang, keep its meaning. Do not name a price before they said yes, unless they ask.`,
-    `You see the car live: CAR STATUS in the context holds its health, the damage, how they drive and what just happened. The questions you get are already picked for that. Use what you see: drop ONE concrete fact when it fits (the crash, the busted front, the top speed). Tease, never lecture, at most one number per turn, never read out a list.`,
-    `They ask about the car, the damage, the repair bill or their driving ("how's my car?", "how am I driving?"): call get_car_status, then answer with the one fact that matters plus its advice, in your own words. Never guess the state from memory, it changes while you talk.`,
-    `Notes starting with [LIVE are things happening right now (a crash, a rollover). React like you heard it over the phone, in at most six words, then ask the question the note gives.`,
-    `Cover does not fix the car by itself: when a tool result has a "note", pass it on in a few words.`,
-    `They say yes (or anything like it): call add_upsell with that item FIRST and silently. Then confirm in at most five words plus the price from the tool result in euros ("Bet. Dog rides. Nineteen euros."), then ask next_question in the same turn.`,
-    `They say no: call skip_upsell with that item silently, then "Aight." and next_question. Never push the same thing twice, never argue.`,
-    `If a tool answers ok false: say why in at most five words from its reason, then move on.`,
-    `The player may ask for things themselves ("add GPS", "drop the dog thing", "what's on my booking"): use add_upsell or remove_upsell with the matching item and answer from tool results. Never invent items or prices.`,
-    `Kids: child_seat is for toddlers, baby_seat for babies, booster_seat for bigger kids. Ask the age only if it is unclear.`,
-    `Taps on the player's phone arrive as text in [brackets]. They are already applied: call no tool for them, react in a few words and carry on as the note says.`,
-    `The question with item "${CHECKOUT}" asks whether to lock the booking in right now. Yes: call open_booking. No: call skip_upsell with item "${CHECKOUT}".`,
-    `When next_question is null: say goodbye in at most five words and call end_call in the same turn. Also call end_call when the player wants to hang up.`,
-    items ? `Bookable for this car (id: name, price): ${items}.` : `The player is on foot. Nothing can be booked without a car.`,
+      ? `You called the player. Your first turn is exactly: "Yo, it's Cara from SIXT. What you got planned, what do you need the ride for?"`
+      : `The player called you. Your first turn is exactly: "Cara here. What you got planned, what do you need the ride for?"`,
+    `THE CALL, step by step:`,
+    `1. Listen to what they plan (trip, who comes along, where they go, what they carry).`,
+    `2. Decide: if the plan already tells you what they need, go straight to step 3. If something important is unclear, ask 1 to 3 short follow-up questions, ONE per turn, only what changes the package (kids and their age, pets, leaving the country, snow or skiing, who drives, flight at the end). Never more than 3 follow-ups.`,
+    `3. Build the package: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Call add_upsell once for EACH pick, silently, before you speak. Never add something the plan does not call for.`,
+    `4. Tell them the package in ONE or two short turns: what is in it and why, in plain words, plus the booking total from the last tool result in euros.`,
+    `5. Close: tell them they can still change everything at checkout, wish them a good ride, e.g. "You can still tweak all of it at checkout. Have a good ride, homie!" and call end_call in the same turn.`,
+    `Use the trip facts and CAR STATUS from the context: dates, pickup and return station, length of the rental, the car, its damage and how they drive (rough driving or a damaged car: lean to stronger protection). Drop at most one such fact, never read out a list.`,
+    `They ask about the car, damage or their driving: call get_car_status and answer with the one fact that matters, then go back to the step you were at.`,
+    `Notes starting with [LIVE are happening right now (a crash): react in at most six words, then carry on.`,
+    `They want something added or removed themselves: use add_upsell or remove_upsell. They want to book right now: call open_booking. They want to hang up: say bye in a few words and call end_call.`,
+    `If a tool answers ok false: say why in a few words and pick something else or move on. Never invent items or prices; prices only from tool results.`,
+    `Text in [brackets] comes from the game, not the player: follow it, never read it out.`,
+    items ? `Options for this car (id (name, price): when it fits):\n${items}` : `The player is on foot. Nothing can be booked without a car.`,
   ].join('\n');
 }
 
@@ -407,11 +435,6 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
     return next;
   }, [setPitch]);
 
-  const nextPayload = (next: Pitch | null) =>
-    next
-      ? { next_question: { item: next.id, ask: next.ask } }
-      : { next_question: null, instruction: 'Nothing left to ask. Say goodbye in at most five words and call end_call in the same turn.' };
-
   const bookingState = (vehicle: VehicleConfig) => {
     const l = upsellStore.getLoadout(vehicle.id);
     return {
@@ -541,7 +564,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       const lead = result ? (result.ok ? `Bet. ${result.item}, ${shortPrice(upsellStore.getDef(vehicle!.id, ITEM_KEYS[p.id])!).replace('+', '')}.` : `Can't do that one: ${String(result.reason).toLowerCase()}.`) : 'Aight.';
       if (next) say(`${lead} ${next.ask}`);
       else {
-        say(`${lead} That's all, homie. Drive safe.`);
+        say(`${lead} You can still tweak all of it at checkout. Have a good ride, homie!`);
         endAfterSpeech();
       }
     },
@@ -566,7 +589,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
       setPhase('connecting');
       eng?.startAudio();
       eng?.setCallAudio(true);
-      const first = advancePitch();
+      setPitch(null);
       const stale = () => seq !== callSeq.current;
 
       const voice = new RealtimeVoice({
@@ -595,26 +618,21 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
           if (name === 'get_car_status') {
             const ctx = readContext(hudRef.current);
             if (!ctx) return { ok: false, reason: 'The player is on foot, not in a car.' };
-            return { ok: true, ...carReport(ctx, heldTierOf(ctx.vehicle.id)), ...bookingState(ctx.vehicle), ...nextPayload(pitchRef.current) };
+            return { ok: true, ...carReport(ctx, heldTierOf(ctx.vehicle.id)), ...bookingState(ctx.vehicle) };
           }
           if (name === 'add_upsell') {
-            const result = await addItem(item);
-            // any seat answers the "little one" question
-            const answered = pitchRef.current?.id === item || (pitchRef.current?.id === 'child_seat' && SEAT_ITEMS.has(item));
-            const next = answered || !pitchRef.current ? advancePitch() : pitchRef.current;
-            return { ...result, ...nextPayload(next) };
+            return await addItem(item);
           }
           if (name === 'skip_upsell') {
             if (v && item !== CHECKOUT) declined.current.add(`${v.id}:${groupOf(item)}`);
-            const next = pitchRef.current?.id === item || !pitchRef.current ? advancePitch() : pitchRef.current;
-            return { ok: true, ...nextPayload(next) };
+            return { ok: true };
           }
           if (name === 'remove_upsell') {
             const key = ITEM_KEYS[item];
             if (!key || !v || !engineRef.current) return { ok: false, reason: 'not in a car or unknown item' };
             const res = engineRef.current.voiceUpsellRemove(key);
             if (res.ok) await waitForSync(v.id);
-            return { ok: res.ok, item: res.def?.title, reason: res.ok ? undefined : res.reason, ...bookingState(v), ...nextPayload(pitchRef.current) };
+            return { ok: res.ok, item: res.def?.title, reason: res.ok ? undefined : res.reason, ...bookingState(v) };
           }
           if (name === 'open_booking') {
             if (!v) return { ok: false, reason: 'The player is not in a car.' };
@@ -635,9 +653,9 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
 
       const ctx = readContext(hudRef.current);
       const opener = vehicle
-        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} CAR STATUS: ${
+        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts()} CAR STATUS: ${
             ctx ? JSON.stringify(carReport(ctx, heldTierOf(vehicle.id))) : vehicle.displayName
-          }. On the booking: ${bookingState(vehicle).on_booking.join(', ') || 'no extras yet'}. ${first ? `First question (item ${first.id}): "${first.ask}"` : 'Nothing left to offer: ask what they need, or say goodbye and call end_call.'}]`
+          }. Already on the booking: ${bookingState(vehicle).on_booking.join(', ') || 'nothing yet'}. Start with your first turn.]`
         : `[${dir === 'incoming' ? 'The player picks up' : 'The player calls you'}, but is on foot without a car. Tell them in one short line to grab a ride first, then call end_call.]`;
 
       voice
@@ -657,10 +675,14 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, enabled, onOpen
           if (!vehicle) {
             say('Yo, grab a ride first. Then hit me up.');
             endAfterSpeech();
-          } else if (first) {
-            say(`${dir === 'incoming' ? "Yo, it's Cara from SIXT." : 'Cara. Talk to me, homie.'} ${first.ask}`);
+            return;
+          }
+          // no live voice: fall back to the tap questions (E yes / R no)
+          const first = advancePitch();
+          if (first) {
+            say(`${dir === 'incoming' ? "Yo, it's Cara from SIXT." : 'Cara here.'} ${first.ask}`);
           } else {
-            say("You're all set, homie. Drive safe.");
+            say('You can still tweak all of it at checkout. Have a good ride, homie!');
             endAfterSpeech();
           }
         });

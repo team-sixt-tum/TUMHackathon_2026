@@ -42,6 +42,9 @@ export type HudListener = (snapshot: HudSnapshot) => void;
  * fleet vehicles, player character, camera, and input loop completely outside React
  * so UI updates never trigger 3D scene reconstruction.
  */
+/** top speed while Cara rings or is on the line */
+const CARA_CALL_SPEED_CAP_KMH = 25;
+
 export class GameEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: HudListener;
@@ -518,6 +521,8 @@ export class GameEngine {
       },
       /** per car: largest gap (m) between visible body top and what the player stands on */
       probeCarRoofs: () => this.debugProbeCarRoofs(),
+      /** simulate Cara being on the line (speed cap, radio off) */
+      simulateCaraCall: (on: boolean) => this.setCallKeys(on ? ['KeyE', 'KeyR'] : []),
       teleportPlayer: (x: number, y: number, z: number) => {
         if (this.mode === 'character') this.character.setActive(true, new THREE.Vector3(x, y, z));
       },
@@ -1273,6 +1278,8 @@ export class GameEngine {
       this.setRadioWheelOpen(false, true);
     }
     this.audio.setRadioCallShutoff(active);
+    // on the phone you only roll: every car is capped to walking-pace traffic speed
+    for (const v of this.vehicleManager.vehicles) v.speedCapKmh = active ? CARA_CALL_SPEED_CAP_KMH : null;
     if (changed && this.ready) {
       this.publishHudSnapshot(true);
     }

@@ -21,6 +21,8 @@ import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
 
 /** Optional user-supplied Wasted SFX drop-in; falls back to the procedural GTA-V-style synth if absent */
 const CUSTOM_WASTED_SFX_URL = '/audio/sfx/wasted.mp3';
+/** "Wasted." voice line (macOS TTS "Daniel"), pitched down in playWastedVoice */
+const WASTED_VOICE_URL = '/audio/sfx/wasted-voice.wav';
 
 /**
  * Procedural vehicle audio (Web Audio API, no sample files):
@@ -68,6 +70,7 @@ export class GameAudio {
   private wastedSfxOut: GainNode | null = null;
   private customWastedBuf: AudioBuffer | null = null;
   private customWastedChecked = false;
+  private wastedVoiceBuf: AudioBuffer | null = null;
   private engGain!: GainNode;
   private engFilter!: BiquadFilterNode;
   private engOsc: Array<{ osc: OscillatorNode; mult: number }> = [];
@@ -259,6 +262,7 @@ export class GameAudio {
     this.setupRadio(ctx);
     this.getWastedReverbBuffer(ctx);
     void this.preloadCustomWastedSfx(ctx);
+    void this.preloadWastedVoice(ctx);
     if (this.suspended) void ctx.suspend();
   }
 
@@ -423,6 +427,8 @@ export class GameAudio {
       this.wastedFilter.frequency.exponentialRampToValueAtTime(340, t + 0.65);
       this.applyDucking();
       this.playWastedSfx(ctx, t);
+      // a custom wasted.mp3 is the whole sound; the voice only goes on top of the synth version
+      if (!this.customWastedBuf) this.playWastedVoice(ctx, t + 0.5);
     } else {
       ramp(this.wastedGain.gain, 1, 0.55);
       this.wastedFilter.frequency.cancelScheduledValues(t);
@@ -439,6 +445,42 @@ export class GameAudio {
       }
       this.applyDucking();
     }
+  }
+
+  private async preloadWastedVoice(ctx: AudioContext): Promise<void> {
+    try {
+      const res = await fetch(WASTED_VOICE_URL);
+      if (!res.ok) return;
+      this.wastedVoiceBuf = await ctx.decodeAudioData(await res.arrayBuffer());
+    } catch {
+      this.wastedVoiceBuf = null;
+    }
+  }
+
+  /** deep, slowed "Wasted." through the wasted hall reverb; fades with the rest on respawn */
+  private playWastedVoice(ctx: AudioContext, when: number): void {
+    const out = this.wastedSfxOut;
+    if (!this.wastedVoiceBuf || !out) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.wastedVoiceBuf;
+    src.playbackRate.value = 0.68; // pitch and tempo down: the deep voice
+    const bass = ctx.createBiquadFilter();
+    bass.type = 'lowshelf';
+    bass.frequency.value = 180;
+    bass.gain.value = 7;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+    const dry = ctx.createGain();
+    dry.gain.value = 1.1;
+    const verb = ctx.createConvolver();
+    verb.buffer = this.getWastedReverbBuffer(ctx);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.45;
+    src.connect(bass).connect(lp);
+    lp.connect(dry).connect(out);
+    lp.connect(verb).connect(wet).connect(out);
+    src.start(Math.max(ctx.currentTime, when));
   }
 
   private async preloadCustomWastedSfx(ctx: AudioContext): Promise<void> {
