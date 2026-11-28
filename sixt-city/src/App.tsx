@@ -7,6 +7,7 @@ import { McpFleetState } from './types/mcp';
 import { BookingModal } from './ui/BookingModal';
 import { Hud } from './ui/Hud';
 import { LoadingScreen } from './ui/LoadingScreen';
+import { RadioWheel } from './ui/RadioWheel';
 import { getMapIdFromUrl } from './world/GameMap';
 
 /** Map chosen via ?map=munich|miami (Munich is the default) */
@@ -26,6 +27,9 @@ const INITIAL_HUD: HudSnapshot = {
   fade: false,
   audioMuted: false,
   radioOn: false,
+  radioTrackIndex: 0,
+  radioWheelOpen: false,
+  radioWheelSelected: 0,
   playerX: 10,
   playerZ: -43.5,
   playerYaw: 0,
@@ -190,6 +194,14 @@ export const App: React.FC = () => {
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
           onResetVehicle={handleResetVehicle}
+        />
+      )}
+
+      {hasEnteredWorld && hud.radioWheelOpen && hud.mode === 'vehicle' && (
+        <RadioWheel
+          selected={hud.radioWheelSelected}
+          playingIndex={hud.radioTrackIndex}
+          radioOn={hud.radioOn}
         />
       )}
 

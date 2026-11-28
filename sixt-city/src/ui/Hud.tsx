@@ -314,10 +314,11 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>Space</kbd> Handbrake / Drift</span>
                 <span><kbd>C</kbd> View: {hud.cameraPerspective.toUpperCase()}</span>
                 <span><kbd>E</kbd> Exit Car</span>
-                <span><kbd>R</kbd> Reset Car</span>
+                <span><kbd>X</kbd> Reset Car</span>
                 <span><kbd>B</kbd> Book in Munich</span>
                 <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
-                <span><kbd>N</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
+                <span><kbd>R</kbd> Radio Wheel</span>
+                <span><kbd>N</kbd> Next Song</span>
               </div>
             ) : (
               <div className="controls-grid">
@@ -328,7 +329,8 @@ export const Hud: React.FC<HudProps> = ({
                 <span><kbd>E</kbd> Enter Nearby Car</span>
                 <span><kbd>B</kbd> Live SIXT Details / Book</span>
                 <span><kbd>M</kbd> Sound {hud.audioMuted ? 'Off' : 'On'}</span>
-                <span><kbd>N</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
+                <span><kbd>R</kbd> Radio {hud.radioOn ? 'On' : 'Off'}</span>
+                <span><kbd>N</kbd> Next Song</span>
               </div>
             )}
           </div>
@@ -558,7 +560,7 @@ export const Hud: React.FC<HudProps> = ({
                   e.stopPropagation();
                   onResetVehicle();
                 }}
-                title="Reset Vehicle Upright (R)"
+                title="Reset Vehicle Upright (X)"
               >
                 <RotateCcw size={15} />
               </button>

@@ -3,6 +3,7 @@ import { GameAudio } from '../audio/GameAudio';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
+import { RADIO_TRACKS } from '../config/radioConfig';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
@@ -14,6 +15,9 @@ import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
 import { ProceduralTextures } from './ProceduralTextures';
 import { RendererManager } from './RendererManager';
+
+/** Keys the radio wheel takes over from steering while it is open */
+const RADIO_WHEEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 export type HudListener = (snapshot: HudSnapshot) => void;
 
@@ -57,6 +61,8 @@ export class GameEngine {
   private debugView: number[] | null = null;
 
   private mode: ControlMode = 'character';
+  private radioWheelOpen = false;
+  private radioWheelSelected = 0;
   private debugMode = false;
   private pausedForMenu = false;
   private ready = false;
@@ -282,18 +288,70 @@ export class GameEngine {
       this.audio.setMuted(!this.audio.isMuted());
       this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
     }
-    if (this.input.consumePress('KeyN')) {
+    // R: in the car it opens / closes the radio wheel, on foot it turns the radio on / off
+    if (this.input.consumePress('KeyR')) {
       if (!this.audio.hasRadio()) {
-        this.showToast('Radio', 'No music file (public/audio/radio.mp3)', 2);
+        this.showToast('Radio', 'No music files (public/audio/)', 2);
+      } else if (this.mode === 'vehicle') {
+        this.setRadioWheelOpen(!this.radioWheelOpen);
       } else {
         const track = this.audio.toggleRadio();
-        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (N)', 2.2);
+        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (R)', 2.2);
+      }
+      this.publishHudSnapshot(true);
+    }
+    if (this.radioWheelOpen) {
+      this.handleRadioWheelInput();
+    }
+    // N: next song in the fixed playlist order
+    if (this.input.consumePress('KeyN')) {
+      if (!this.audio.hasRadio()) {
+        this.showToast('Radio', 'No music files (public/audio/)', 2);
+      } else {
+        const track = this.audio.nextTrack();
+        this.radioWheelSelected = this.audio.getTrackIndex();
+        if (track && !this.radioWheelOpen) {
+          this.showToast('Radio', `⏭ ${track.title} — ${track.artist}`, 2.2);
+        }
       }
       this.publishHudSnapshot(true);
     }
     if (this.input.consumePress('F3')) {
       this.debugMode = !this.debugMode;
       this.publishHudSnapshot(true);
+    }
+  }
+
+  /**
+   * Radio wheel (in the car): arrow keys step around the circle and tune in live,
+   * one slot per song in RADIO_TRACKS. R, Enter or Esc close it.
+   */
+  private setRadioWheelOpen(open: boolean): void {
+    if (open === this.radioWheelOpen) return;
+    this.radioWheelOpen = open;
+    // the arrows steer the car otherwise; W/S/A/D keep driving while the wheel is open
+    this.input.setSuppressedKeys(open ? RADIO_WHEEL_KEYS : []);
+    if (open) {
+      this.radioWheelSelected = this.audio.getTrackIndex();
+    } else if (this.audio.isRadioOn()) {
+      const track = RADIO_TRACKS[this.audio.getTrackIndex()];
+      if (track) this.showToast('Radio', `♪ ${track.title} — ${track.artist}`, 2.2);
+    }
+    this.publishHudSnapshot(true);
+  }
+
+  private handleRadioWheelInput(): void {
+    const count = RADIO_TRACKS.length;
+    let step = 0;
+    if (this.input.consumePress('ArrowRight') || this.input.consumePress('ArrowDown')) step += 1;
+    if (this.input.consumePress('ArrowLeft') || this.input.consumePress('ArrowUp')) step -= 1;
+    if (step !== 0 && count > 0) {
+      this.radioWheelSelected = (((this.radioWheelSelected + step) % count) + count) % count;
+      this.audio.selectTrack(this.radioWheelSelected);
+      this.publishHudSnapshot(true);
+    }
+    if (this.input.consumePress('Enter') || this.input.consumePress('Escape')) {
+      this.setRadioWheelOpen(false);
     }
   }
 
@@ -307,6 +365,7 @@ export class GameEngine {
       }
       return false;
     } else {
+      this.setRadioWheelOpen(false);
       const exitPos = this.vehicleManager.exitActiveVehicle();
       this.audio.thud(2.2);
       this.rescueTimer = 0;
@@ -376,6 +435,9 @@ export class GameEngine {
       quality: 'high',
       debugMode: false,
       radioOn: false,
+      radioTrackIndex: 0,
+      radioWheelOpen: false,
+      radioWheelSelected: 0,
     };
   }
 
@@ -388,6 +450,7 @@ export class GameEngine {
   }
 
   public setPausedForMenu(paused: boolean): void {
+    if (paused) this.setRadioWheelOpen(false);
     this.pausedForMenu = paused;
     this.input?.setUiBlocked(paused);
     this.audio.setSuspended(paused);
@@ -611,6 +674,9 @@ export class GameEngine {
       fade: this.fade,
       audioMuted: this.audio.isMuted(),
       radioOn: this.audio.isRadioOn(),
+      radioTrackIndex: this.audio.getTrackIndex(),
+      radioWheelOpen: this.radioWheelOpen,
+      radioWheelSelected: this.radioWheelSelected,
     };
   }
 

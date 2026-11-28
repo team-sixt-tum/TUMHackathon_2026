@@ -12,7 +12,8 @@ import {
  * Procedural vehicle audio (Web Audio API, no sample files):
  * combustion engine (detuned oscillators -> waveshaper -> lowpass with idle "lope"),
  * electric motor whine, tyre squeal, wind/road noise and collision thuds.
- * Plus an in-car radio: a looping music file (see config/radioConfig.ts) on the same master bus.
+ * Plus a radio: a fixed-order playlist of music files (see config/radioConfig.ts) on the same
+ * master bus. It always plays (quiet on foot, louder in the car); R toggles it, N skips.
  * The AudioContext is created lazily on the first user gesture (browser autoplay policy).
  */
 export interface VehicleAudioState {
@@ -58,6 +59,8 @@ export class GameAudio {
   private radioOn = RADIO_ON_BY_DEFAULT;
   private radioAvailable = RADIO_TRACKS.length > 0;
   private radioTrackIndex = 0;
+  /** Consecutive tracks that failed to load; all failing = no radio */
+  private radioFailures = 0;
 
   /** Must be called from a user gesture (click / key press). Safe to call repeatedly. */
   public start(): void {
@@ -181,18 +184,38 @@ export class GameAudio {
     this.radioFilter.connect(this.radioGain);
     this.radioGain.connect(this.master);
 
-    const track = this.currentTrack();
-    if (!track) return;
-    const el = new Audio(track.url);
-    el.loop = true;
+    if (!this.currentTrack()) return;
+    const el = new Audio();
     el.preload = 'auto';
-    // Missing file (gitignored, not copied locally): stay silent, keep the game running
+    // Playlist: when a song ends, the next one in the fixed order starts (wraps around)
+    el.addEventListener('ended', () => this.loadTrack(this.radioTrackIndex + 1));
+    // Missing file: skip it; only when every track fails does the radio go silent
     el.addEventListener('error', () => {
-      this.radioAvailable = false;
-      console.info(`[radio] ${track.url} not found, playing without music`);
+      const failed = this.currentTrack();
+      console.info(`[radio] ${failed?.url} not found, skipping`);
+      this.radioFailures++;
+      if (this.radioFailures >= RADIO_TRACKS.length) {
+        this.radioAvailable = false;
+        console.info('[radio] no music files found, playing without music');
+        return;
+      }
+      this.loadTrack(this.radioTrackIndex + 1);
+    });
+    el.addEventListener('playing', () => {
+      this.radioFailures = 0;
     });
     ctx.createMediaElementSource(el).connect(this.radioFilter);
     this.radioEl = el;
+    this.loadTrack(0);
+  }
+
+  /** Switch the radio to a playlist entry (index wraps) and play it if the radio is on */
+  private loadTrack(index: number): void {
+    const el = this.radioEl;
+    if (!el || RADIO_TRACKS.length === 0) return;
+    this.radioTrackIndex = ((index % RADIO_TRACKS.length) + RADIO_TRACKS.length) % RADIO_TRACKS.length;
+    el.src = RADIO_TRACKS[this.radioTrackIndex].url;
+    el.load();
     this.syncRadioPlayback();
   }
 
@@ -221,6 +244,44 @@ export class GameAudio {
     this.radioOn = !this.radioOn;
     this.syncRadioPlayback();
     return this.isRadioOn() ? this.currentTrack() : null;
+  }
+
+  /**
+   * Skip to the next song in the fixed playlist order (wraps around).
+   * Also switches the radio on if it was off. Returns the now-playing track.
+   */
+  public nextTrack(): RadioTrack | null {
+    if (!this.radioAvailable) return null;
+    this.radioOn = true;
+    if (this.radioEl) {
+      this.loadTrack(this.radioTrackIndex + 1);
+    } else {
+      // audio not started yet (no user gesture so far): just advance the index
+      this.radioTrackIndex = (this.radioTrackIndex + 1) % RADIO_TRACKS.length;
+    }
+    return this.currentTrack();
+  }
+
+  /**
+   * Tune straight to a playlist entry (radio wheel). Switches the radio on;
+   * re-selecting the song that is already playing keeps it running.
+   */
+  public selectTrack(index: number): RadioTrack | null {
+    if (!this.radioAvailable || RADIO_TRACKS.length === 0) return null;
+    const wrapped = ((index % RADIO_TRACKS.length) + RADIO_TRACKS.length) % RADIO_TRACKS.length;
+    this.radioOn = true;
+    if (!this.radioEl) {
+      this.radioTrackIndex = wrapped;
+    } else if (wrapped !== this.radioTrackIndex) {
+      this.loadTrack(wrapped);
+    } else {
+      this.syncRadioPlayback();
+    }
+    return this.currentTrack();
+  }
+
+  public getTrackIndex(): number {
+    return this.radioTrackIndex;
   }
 
   public hasRadio(): boolean {
