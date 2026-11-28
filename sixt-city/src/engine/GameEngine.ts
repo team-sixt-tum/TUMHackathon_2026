@@ -209,12 +209,23 @@ export class GameEngine {
       this.audio.setMuted(!this.audio.isMuted());
       this.showToast('Sound', this.audio.isMuted() ? 'Muted (M)' : 'On (M)', 1.4);
     }
-    if (this.input.consumePress('KeyN')) {
+    // R: radio on / off
+    if (this.input.consumePress('KeyR')) {
       if (!this.audio.hasRadio()) {
-        this.showToast('Radio', 'No music file (public/audio/radio.mp3)', 2);
+        this.showToast('Radio', 'No music files (public/audio/)', 2);
       } else {
         const track = this.audio.toggleRadio();
-        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (N)', 2.2);
+        this.showToast('Radio', track ? `♪ ${track.title} — ${track.artist}` : 'Off (R)', 2.2);
+      }
+      this.publishHudSnapshot(true);
+    }
+    // N: next song in the fixed playlist order
+    if (this.input.consumePress('KeyN')) {
+      if (!this.audio.hasRadio()) {
+        this.showToast('Radio', 'No music files (public/audio/)', 2);
+      } else {
+        const track = this.audio.nextTrack();
+        if (track) this.showToast('Radio', `⏭ ${track.title} — ${track.artist}`, 2.2);
       }
       this.publishHudSnapshot(true);
     }

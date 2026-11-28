@@ -43,7 +43,7 @@ npm run preview
 | `A` `D` / `Left` `Right` | Steer (speed-sensitive) |
 | `Space` | Handbrake & controlled drifting |
 | `C` | Switch camera perspective (Chase / Cockpit) |
-| `R` | Reset vehicle upright |
+| `X` | Reset vehicle upright |
 | `E` | Exit vehicle safely |
 | `B` | Open "Book this car" overlay |
 
@@ -51,7 +51,8 @@ npm run preview
 | Key | Action |
 | --- | --- |
 | `M` | Mute / unmute all sound |
-| `N` | In-car radio on / off |
+| `R` | Radio on / off |
+| `N` | Next song (fixed playlist order) |
 | `F3` | Toggle FPS counter & debug telemetry |
 | `Esc` | Release pointer lock / close booking overlay |
 
@@ -103,11 +104,15 @@ src/
 
 ## In-Car Radio (Music)
 
-The radio track lives at `public/audio/radio.mp3` (licensed for this project; do not
-reuse it elsewhere). Title, artist, path and volumes are set in
-`src/config/radioConfig.ts`; add more tracks there. If a file is missing the game runs
-silently as before. The radio plays loud in the car, quiet and muffled on foot,
-pauses with the booking overlay and is muted by `M`.
+The radio tracks live in `public/audio/` (`radio.mp3`, `radio2.mp3`; licensed for this
+project, do not reuse them elsewhere). Title, artist, path, order and volumes are set in
+`src/config/radioConfig.ts`; add more tracks there. The playlist plays in that fixed
+order and starts over after the last song. A missing file is skipped; if all are
+missing the game runs silently as before.
+
+The music always plays: quieter on foot, louder in the car (full and unfiltered in the
+cockpit view). `R` turns the radio on / off, `N` skips to the next song. It pauses with
+the booking overlay and is muted by `M`.
 
 ---
 

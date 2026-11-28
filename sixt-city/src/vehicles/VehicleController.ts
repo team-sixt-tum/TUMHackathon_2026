@@ -237,7 +237,8 @@ export class VehicleController {
       const steerRight = input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0;
       handbrake = input.isDown('Space');
 
-      if (input.consumePress('KeyR')) {
+      // X resets the car upright (R is the radio)
+      if (input.consumePress('KeyX')) {
         this.resetUpright();
       }
 
