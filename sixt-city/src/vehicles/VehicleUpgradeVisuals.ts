@@ -656,6 +656,43 @@ function buildSkiRack(roofWidth: number): THREE.Group {
   return g;
 }
 
+/**
+ * Cockpit-only ski fronts: the roof skis can't really be seen from the driver's seat, so the tips
+ * are placed right behind the top edge of the windshield (`anchorY/anchorZ` = just under the
+ * driver's sightline over the windshield header), poking out a little into the view.
+ */
+function buildCockpitSkiTips(anchorY: number, anchorZ: number): THREE.Group {
+  const m = getMaterials();
+  const g = new THREE.Group();
+  g.name = 'Upgrade_SkiTipsCockpit';
+  const skiXs = [-0.26, -0.12, 0.12, 0.26];
+  for (let i = 0; i < skiXs.length; i++) {
+    const ski = new THREE.Group();
+    ski.position.set(skiXs[i], anchorY, anchorZ);
+    // plank running back over the roof, rising slightly so it disappears behind the header
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.018, 0.6), i < 2 ? m.skiWhite : m.darkMetal);
+    plank.position.set(0, 0.02, -0.3);
+    plank.rotation.x = 0.07;
+    ski.add(plank);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.021, 0.5), m.sixtOrange);
+    stripe.position.copy(plank.position);
+    stripe.position.z -= 0.08;
+    stripe.rotation.x = 0.07;
+    ski.add(stripe);
+    // upturned front tip
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.016, 0.2), m.sixtOrange);
+    tip.position.set(0, 0.04, 0.085);
+    tip.rotation.x = -0.44;
+    ski.add(tip);
+    g.add(ski);
+  }
+  g.traverse((o) => {
+    o.castShadow = false;
+    o.receiveShadow = false;
+  });
+  return g;
+}
+
 /** Metallic steel diamond snow chains mounted directly onto each wheel node */
 function buildWheelSnowChain(radius: number, width: number): THREE.Group {
   const m = getMaterials();
@@ -762,6 +799,10 @@ export class VehicleUpgradeVisuals {
 
   private lastSignature = '';
   private hideDriverForCockpit = false;
+  private hasDriver = false;
+  private skiTips: THREE.Group | null = null;
+  /** chassis-space point just under the driver's sightline over the windshield header (lazy) */
+  private skiTipAnchor: THREE.Vector2 | null | undefined = undefined;
   private animTime = 0;
   private readonly lookEuler = new THREE.Euler();
   private readonly lookQuat = new THREE.Quaternion();
@@ -822,6 +863,59 @@ export class VehicleUpgradeVisuals {
   public setHideDriverForCockpit(hide: boolean): void {
     this.hideDriverForCockpit = hide;
     if (this.driverObj) this.driverObj.group.visible = !hide;
+    this.updateSkiTipsVisibility();
+  }
+
+  private updateSkiTipsVisibility(): void {
+    if (this.skiTips) this.skiTips.visible = this.hideDriverForCockpit && this.hasDriver;
+  }
+
+  /**
+   * Where the windshield header cuts off the driver's straight-ahead view: the lowest opaque
+   * point above the eye in front of the driver (the rear-view mirror in the middle is ignored).
+   * The ski tips go 14 cm further out, 3.5 cm under that sightline.
+   */
+  private findSkiTipAnchor(): THREE.Vector2 | null {
+    const [ex, ey, ez] = this.config.cockpitEyeOffset;
+    const chassis = this.visuals.chassisMesh;
+    chassis.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
+    const toLocal = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    let best = Infinity;
+    let hy = 0;
+    let hz = 0;
+    const isGlass = (mm: THREE.Material) =>
+      /glass|window|windscreen|windshield/i.test(mm.name || '') || (mm.transparent && mm.opacity < 0.85);
+    const visit = (o: THREE.Object3D): void => {
+      if (o === this.root || o === this.visuals.shadowProxy || o.name === 'CabinInstruments' || o.name === 'DashboardItemDriveNavi') return;
+      if (o instanceof THREE.Mesh && o.geometry) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const pos = o.geometry.attributes.position as THREE.BufferAttribute | undefined;
+        if (pos && !mats.every(isGlass)) {
+          toLocal.multiplyMatrices(inv, o.matrixWorld);
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(toLocal);
+            if (Math.abs(v.x - ex) > 0.06 || Math.abs(v.x) < 0.16) continue;
+            const dy = v.y - ey;
+            const dz = v.z - ez;
+            if (dy < 0.05 || dz < 0.05 || dz > 1.6) continue;
+            const el = Math.atan2(dy, dz);
+            if (el < best) {
+              best = el;
+              hy = v.y;
+              hz = v.z;
+            }
+          }
+        }
+      }
+      for (const c of o.children) visit(c);
+    };
+    visit(chassis);
+    if (!Number.isFinite(best)) return null;
+    const z = hz + 0.14;
+    const y = ey + (hy - ey) * ((z - ez) / (hz - ez)) - 0.035;
+    return new THREE.Vector2(y, z);
   }
 
   /**
@@ -848,8 +942,11 @@ export class VehicleUpgradeVisuals {
    * Seats a person with their eyes at `eye` (chassis space): the player's character as the
    * driver, the woman as an additional driver; the simple figure stands in while a model loads.
    */
-  private seatPerson(role: SeatRole, fallbackStyle: 'driver' | 'copilot' | 'copilot2', eye: THREE.Vector3): Occupant {
+  private seatPerson(role: SeatRole, fallbackStyle: 'driver' | 'copilot' | 'copilot2', eye: THREE.Vector3): Occupant | null {
     const real = seatedOccupants.create(role);
+    // the additional driver is always the woman: until her model is in the seat stays empty
+    // (no stand-in figure that swaps to a different person a moment later)
+    if (!real && role === 'passenger' && !seatedOccupants.passengerFailed) return null;
     let occupant: Occupant;
     if (real?.head) {
       occupant = { group: real.group, headPivot: real.head, headRest: real.headRest, dispose: real.dispose };
@@ -886,17 +983,19 @@ export class VehicleUpgradeVisuals {
     this.copilotObj = null;
     this.copilot2Obj = null;
     this.petObj = null;
+    this.skiTips = null;
   }
 
   private rebuild(state: VehicleUpgradeVisualState): void {
     this.clear();
     const addons = state.addons;
     const adQty = addons.AD ?? 0;
+    this.hasDriver = state.hasDriver;
 
     // The player's character sits behind the wheel only while the car is being driven:
     // once the player gets out, the driver's seat is empty
     if (state.hasDriver) {
-      this.driverObj = this.seatPerson('driver', 'driver', this.driverPos.clone().add(EYE_ABOVE_SEAT));
+      this.driverObj = this.seatPerson('driver', 'driver', this.driverPos.clone().add(EYE_ABOVE_SEAT))!;
       this.driverObj.group.visible = !this.hideDriverForCockpit;
     }
 
@@ -968,6 +1067,14 @@ export class VehicleUpgradeVisuals {
       rack.position.copy(this.roofPos);
       if (this.config.bodyStyle === 'roadster') {
         rack.scale.setScalar(0.76);
+      } else {
+        // the tips over the windshield, for the cockpit view only
+        if (this.skiTipAnchor === undefined) this.skiTipAnchor = this.findSkiTipAnchor();
+        if (this.skiTipAnchor) {
+          this.skiTips = buildCockpitSkiTips(this.skiTipAnchor.x, this.skiTipAnchor.y);
+          this.root.add(this.skiTips);
+          this.updateSkiTipsVisibility();
+        }
       }
       this.root.add(rack);
     }

@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const VEHICLES_SRC = path.resolve(here, '../../models');
 const POLICE_SRC = path.resolve(here, '../public/models/police');
 const OUT = path.resolve(here, '../.model-cache');
-const VERSION = 'v12-m1-vram-and-poly-opt'; // bump to rebuild the cache when settings change
+const VERSION = 'v13-sharp-car-interiors'; // bump to rebuild the cache when settings change
 
 fs.mkdirSync(OUT, { recursive: true });
 const stampFile = path.join(OUT, '.version');
@@ -36,8 +36,10 @@ if (fs.existsSync(VEHICLES_SRC)) {
       src: path.join(VEHICLES_SRC, file),
       dst: path.join(OUT, file),
       weldAndDedup: true,
-      maxBaseTex: 512,
-      maxAuxTex: 256,
+      // full source resolution (max 1024) for colour textures: the cockpit view puts the
+      // steering wheel and dashboard right in front of the camera
+      maxBaseTex: 1024,
+      maxAuxTex: 512,
       targetTris: 180000,
       simplifyError: 0.002,
     });

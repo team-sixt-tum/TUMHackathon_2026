@@ -49,6 +49,7 @@ export class VehicleManager {
     this.unsubscribeUpgrades = upsellStore.subscribe(() => this.syncAllUpgradeVisuals());
     // a character model finished loading: swap the stand-in figures for it
     this.unsubscribeOccupants = seatedOccupants.onChange(() => this.syncAllUpgradeVisuals());
+    seatedOccupants.preloadPassenger();
   }
 
   public syncAllUpgradeVisuals(): void {

@@ -20,6 +20,7 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
     try {
       const gltf = await fetchAndParseGltf(config.modelPath);
       if (gltf) {
+        sharpenTextures(gltf.scene);
         return await wrapExternalGltf(gltf.scene, config);
       }
     } catch (err) {
@@ -28,6 +29,18 @@ export async function loadVehicleVisuals(config: VehicleConfig): Promise<BuiltVe
   }
 
   return buildProceduralVehicle(config);
+}
+
+/** Anisotropic filtering on the car's textures (crisp interior surfaces seen at grazing angles) */
+function sharpenTextures(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      for (const v of Object.values(m as unknown as Record<string, unknown>)) {
+        if (v instanceof THREE.Texture) v.anisotropy = 8;
+      }
+    }
+  });
 }
 
 const sharedBuiltTemplate = new Map<string, Promise<BuiltVehicleVisuals>>();
