@@ -20,22 +20,22 @@ interface LoadingSlide {
 const SLIDES: LoadingSlide[] = [
   {
     id: 'flughafen',
-    image: '/loading/slide-03-flughafen.jpg',
+    image: '/loading/slide-03-flughafen.webp',
     lines: ['Überflieger mit', 'Straßenzulassung.'],
   },
   {
     id: 'isar',
-    image: '/loading/slide-04-isar.jpg',
+    image: '/loading/slide-04-isar.webp',
     lines: [], // filled per city (its river or sea), see slideLines()
   },
   {
     id: 'odeonsplatz',
-    image: '/loading/slide-01-odeonsplatz.jpg',
+    image: '/loading/slide-01-odeonsplatz.webp',
     lines: ['Traum zu glauben.'],
   },
   {
     id: 'marienplatz',
-    image: '/loading/slide-02-marienplatz.jpg',
+    image: '/loading/slide-02-marienplatz.webp',
     lines: ['„Ich bin gleich da.“ sagen.', 'Und meinen.'],
   },
 ];
@@ -145,7 +145,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
 
       {/* Fixed GTA SIXT VI logo always locked at exact top-center across all slides */}
       <div className="gta-top-logo" aria-hidden="true">
-        <img src="/loading/gta-sixt-logo.png" alt="GTA SIXT VI" draggable={false} />
+        <img src="/loading/gta-sixt-logo.webp" alt="GTA SIXT VI" draggable={false} />
       </div>
 
       {/* Minimal loader when loading, SIXT orange PLAY button when ready */}
