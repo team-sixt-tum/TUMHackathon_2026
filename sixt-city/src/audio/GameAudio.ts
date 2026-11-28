@@ -21,7 +21,7 @@ import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
 
 /** Optional user-supplied Wasted SFX drop-in; falls back to the procedural GTA-V-style synth if absent */
 const CUSTOM_WASTED_SFX_URL = '/audio/sfx/wasted.mp3';
-/** "Wasted." voice line (macOS TTS "Daniel"), pitched down in playWastedVoice */
+/** "Wasted." voice line (macOS TTS "Daniel", en-GB, 44.1 kHz), lightly pitched down in playWastedVoice */
 const WASTED_VOICE_URL = '/audio/sfx/wasted-voice.wav';
 
 /**
@@ -433,7 +433,7 @@ export class GameAudio {
       this.applyDucking();
       this.playWastedSfx(ctx, t);
       // a custom wasted.mp3 is the whole sound; the voice only goes on top of the synth version
-      if (!this.customWastedBuf) this.playWastedVoice(ctx, t + 0.5);
+      if (!this.customWastedBuf) this.playWastedVoice(ctx, t + 0.62);
     } else {
       ramp(this.wastedGain.gain, 1, 0.55);
       this.wastedFilter.frequency.cancelScheduledValues(t);
@@ -462,30 +462,60 @@ export class GameAudio {
     }
   }
 
-  /** deep, slowed "Wasted." through the wasted hall reverb; fades with the rest on respawn */
+  /**
+   * Clear English "Wasted." (macOS TTS "Daniel", en-GB, 44.1 kHz) on top of the synth cue.
+   * Only lightly pitched down so the consonants stay crisp; a short dip of the boom/chord bus
+   * underneath keeps the word in front, and a little hall reverb gives it weight.
+   */
   private playWastedVoice(ctx: AudioContext, when: number): void {
     const out = this.wastedSfxOut;
     if (!this.wastedVoiceBuf || !out) return;
+    const start = Math.max(ctx.currentTime, when);
+    const rate = 0.93; // a touch deeper, still clearly articulated
+    const len = this.wastedVoiceBuf.duration / rate;
+
+    // duck the synth under the voice, then let the chord tail come back
+    out.gain.setValueAtTime(1.15, start - 0.04);
+    out.gain.linearRampToValueAtTime(0.55, start + 0.03);
+    out.gain.setValueAtTime(0.55, start + len - 0.05);
+    out.gain.linearRampToValueAtTime(1.0, start + len + 0.35);
+
     const src = ctx.createBufferSource();
     src.buffer = this.wastedVoiceBuf;
-    src.playbackRate.value = 0.68; // pitch and tempo down: the deep voice
-    const bass = ctx.createBiquadFilter();
-    bass.type = 'lowshelf';
-    bass.frequency.value = 180;
-    bass.gain.value = 7;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 2600;
+    src.playbackRate.value = rate;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 110;
+    const mud = ctx.createBiquadFilter();
+    mud.type = 'peaking';
+    mud.frequency.value = 320;
+    mud.Q.value = 1.0;
+    mud.gain.value = -3;
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 3200;
+    presence.Q.value = 0.9;
+    presence.gain.value = 4;
+    const air = ctx.createBiquadFilter();
+    air.type = 'highshelf';
+    air.frequency.value = 7000;
+    air.gain.value = 2;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20;
+    comp.knee.value = 6;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.12;
     const dry = ctx.createGain();
-    dry.gain.value = 1.1;
+    dry.gain.value = 1.9;
     const verb = ctx.createConvolver();
     verb.buffer = this.getWastedReverbBuffer(ctx);
     const wet = ctx.createGain();
-    wet.gain.value = 0.45;
-    src.connect(bass).connect(lp);
-    lp.connect(dry).connect(out);
-    lp.connect(verb).connect(wet).connect(out);
-    src.start(Math.max(ctx.currentTime, when));
+    wet.gain.value = 0.12;
+    src.connect(hp).connect(mud).connect(presence).connect(air).connect(comp);
+    comp.connect(dry).connect(out);
+    comp.connect(verb).connect(wet).connect(out);
+    src.start(start);
   }
 
   private async preloadCustomWastedSfx(ctx: AudioContext): Promise<void> {
