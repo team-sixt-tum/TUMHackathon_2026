@@ -1,57 +1,138 @@
-import React from 'react';
-import { Car, Compass, Play } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Map as MapIcon, Play } from 'lucide-react';
+import { MAP_IDS, MAP_LABELS, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
+  mapId: MapId;
+  /** 0..1 */
+  progress: number;
+  stage: string;
   onStart: () => void;
 }
 
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, onStart }) => {
+/** Switching maps reloads the page with ?map=… (the world is built once per page load) */
+function switchMap(id: MapId): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('map', id);
+  window.location.assign(url.toString());
+}
+
+interface LoadingSlide {
+  id: string;
+  image: string;
+}
+
+const SLIDES: LoadingSlide[] = [
+  { id: 'bmw-m850i-ad', image: '/loading/slide-01-bmw-m850i-ad.jpg' },
+  { id: 'hackatum-team', image: '/loading/slide-02-hackatum-team.jpg' },
+  { id: 'audi-ai-ad', image: '/loading/slide-03-audi-ai-ad.jpg' },
+  { id: 'amg-c63-ad', image: '/loading/slide-04-amg-c63-ad.jpg' },
+  { id: 'bmw-z4-ad', image: '/loading/slide-05-bmw-z4-ad.jpg' },
+  { id: 'maserati-ghibli-ad', image: '/loading/slide-06-maserati-ghibli-ad.jpg' },
+];
+
+const SLIDE_DURATION_MS = 5000;
+
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, mapId, progress, stage, onStart }) => {
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [exiting, setExiting] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % SLIDES.length);
+    }, SLIDE_DURATION_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handlePlay = useCallback(() => {
+    if (!ready || exiting) return;
+    setExiting(true);
+    window.setTimeout(() => {
+      onStart();
+    }, 300);
+  }, [ready, exiting, onStart]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        handlePlay();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [ready, handlePlay]);
+
   return (
-    <div className="splash-overlay">
-      <div className="splash-card">
-        <div className="splash-badge-row">
-          <span className="sixt-logo-hero">SIXT</span>
-          <span className="splash-tag">HACKATHON EDITION</span>
-        </div>
+    <div className={`gta-loader-root ${exiting ? 'gta-loader-exit' : ''}`}>
+      {/* Ambient color-matched backdrop for non-16:9 viewports */}
+      <div
+        className="gta-ambient-bg"
+        style={{ backgroundImage: `url(${SLIDES[activeSlide].image})` }}
+        aria-hidden="true"
+      />
 
-        <h1 className="splash-title">SIXT CITY</h1>
-        <p className="splash-subtitle">
-          Explore golden-hour Miami Beach, discover the SIXT premium fleet, test-drive with real physics, and book your favorite ride.
-        </p>
-
-        <div className="splash-highlights">
-          <div className="splash-highlight-item">
-            <Compass size={18} color="#ff5f00" />
-            <div>
-              <strong>Explore On Foot</strong>
-              <span>WASD + Mouse • Walk right up to any car</span>
+      {/* Responsive fullscreen slides: object-fit contain ensures 100% of image & text is always visible */}
+      <div className="gta-stage">
+        {SLIDES.map((slide, idx) => {
+          const isActive = idx === activeSlide;
+          return (
+            <div
+              key={slide.id}
+              className={`gta-slide ${isActive ? 'active' : ''}`}
+              aria-hidden={!isActive}
+            >
+              <img
+                src={slide.image}
+                alt=""
+                className="gta-slide-img"
+                draggable={false}
+              />
             </div>
-          </div>
-          <div className="splash-highlight-item">
-            <Car size={18} color="#ff5f00" />
-            <div>
-              <strong>Real Physics Driving</strong>
-              <span>Press E to drive • Space to drift • C for camera</span>
-            </div>
-          </div>
-        </div>
+          );
+        })}
+      </div>
 
-        <button
-          type="button"
-          className="splash-start-btn"
-          disabled={!ready}
-          onClick={onStart}
-        >
-          {ready ? (
-            <>
-              <Play size={18} fill="currentColor" />
-              <span>Enter SIXT City</span>
-            </>
-          ) : (
-            <span>Loading 3D SIXT Fleet & Miami Beach...</span>
-          )}
-        </button>
+      {/* Map choice */}
+      <div className="gta-map-switch" role="group" aria-label="Map">
+        <MapIcon size={14} color="#ff5f00" />
+        {MAP_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`splash-map-btn ${id === mapId ? 'active' : ''}`}
+            onClick={() => id !== mapId && switchMap(id)}
+          >
+            {MAP_LABELS[id].name}
+          </button>
+        ))}
+      </div>
+
+      {/* Minimal loader when loading, SIXT orange PLAY button when ready */}
+      <div className="gta-action-corner">
+        {ready ? (
+          <button
+            type="button"
+            className="gta-play-btn"
+            onClick={handlePlay}
+          >
+            <Play size={20} fill="currentColor" />
+            <span>PLAY</span>
+          </button>
+        ) : (
+          <div className="gta-loader-stack">
+            <div className="gta-minimal-loader" role="status" aria-label="Loading">
+              <span className="gta-spinner-ring" />
+              <span className="gta-loader-label">LOADING {Math.round(progress * 100)}%</span>
+            </div>
+            <div className="splash-progress-bar gta-progress">
+              <i style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+            <span className="gta-loader-stage">{stage}</span>
+          </div>
+        )}
       </div>
     </div>
   );

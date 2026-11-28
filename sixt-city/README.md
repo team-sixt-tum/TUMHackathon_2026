@@ -24,6 +24,15 @@ npm run preview
 
 ---
 
+## Maps
+
+| Map | URL | What it is |
+| --- | --- | --- |
+| **München Altstadt** (default) | `http://localhost:3000/` or `?map=munich` | Detailed playable Altstadt inside the Altstadtring (Stachus, Marienplatz, Frauenkirche, Odeonsplatz, Isartor, Sendlinger Tor, south end of Ludwigstraße; ~1.6 × 1.5 km) built from OpenStreetMap: every building with facades and roofs, lane markings that stop at junctions, edge and stop lines, zebra crossings, street lamps, traffic lights, tram tracks, trees. The surrounding city is a non-collidable backdrop fading into haze; barriers mark where the playable area ends. SIXT pop-up station with the fleet on Ludwigstraße. GTA-style afternoon sky and colour grade. |
+| **Miami Beach** | `?map=miami` | The original hand-built golden-hour Miami block with the SIXT flagship lot. |
+
+The start screen has a switch for both maps. Munich map data © OpenStreetMap contributors (ODbL); see `tools/munich/README.md` for how `public/data/munich.json` is generated.
+
 ## Controls
 
 ### On Foot

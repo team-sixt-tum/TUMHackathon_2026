@@ -7,10 +7,10 @@ import { BookingConfirmation, BookingExtra, BookingRequest } from '../types/game
  */
 
 export const SIXT_LOCATIONS = [
-  'SIXT Miami Beach — Ocean Drive Flagship',
-  'Miami International Airport (MIA)',
-  'SIXT Downtown Brickell Lounge',
-  'Fort Lauderdale-Hollywood Airport (FLL)',
+  'Munich Airport (MUC)',
+  'Munich Central Station (Hauptbahnhof)',
+  'Munich City Center — Stachus',
+  'Munich East — Berg am Laim',
 ] as const;
 
 export const BOOKING_EXTRAS: BookingExtra[] = [

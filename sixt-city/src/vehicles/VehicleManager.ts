@@ -3,6 +3,7 @@ import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import { InputManager } from '../engine/InputManager';
 import { PhysicsWorld } from '../engine/PhysicsWorld';
 import { MinimapVehicleMarker, NearbyVehicleInfo, VehicleConfig } from '../types/game';
+import { SpawnPose } from '../world/GameMap';
 import { loadVehicleVisuals } from './VehicleAssetLoader';
 import { VehicleController } from './VehicleController';
 
@@ -13,6 +14,13 @@ export class VehicleManager {
   public readonly vehicles: VehicleController[] = [];
   private activeVehicle: VehicleController | null = null;
   private disposed = false;
+  /** Parking spots of the active map, one per VEHICLE_REGISTRY entry */
+  private spawns: SpawnPose[] | null = null;
+  /** In-flight / finished model loads, so downloads can start before the world is built */
+  private readonly visualsCache = new Map<string, ReturnType<typeof loadVehicleVisuals>>();
+  /** Background streaming only parses a new car while this returns true (e.g. not driving fast) */
+  private streamGate: (() => boolean) | null = null;
+  private onHeroLoaded: ((loaded: number, total: number) => void) | null = null;
   private readonly scene: THREE.Scene;
   private readonly physics: PhysicsWorld;
   private readonly tempPos = new THREE.Vector3();
@@ -24,6 +32,32 @@ export class VehicleManager {
     this.physics = physics;
   }
 
+  /** Start downloading/parsing the showroom cars right away (e.g. while the city is being built) */
+  public prefetchHeroes(onLoaded?: (loaded: number, total: number) => void): void {
+    this.onHeroLoaded = onLoaded ?? null;
+    const heroes = VEHICLE_REGISTRY.slice(0, INITIAL_HERO_COUNT);
+    let loaded = 0;
+    for (const cfg of heroes) {
+      void this.visualsFor(cfg).then(() => {
+        loaded++;
+        this.onHeroLoaded?.(loaded, heroes.length);
+      });
+    }
+  }
+
+  public setStreamGate(gate: () => boolean): void {
+    this.streamGate = gate;
+  }
+
+  private visualsFor(cfg: VehicleConfig): ReturnType<typeof loadVehicleVisuals> {
+    let p = this.visualsCache.get(cfg.id);
+    if (!p) {
+      p = loadVehicleVisuals(cfg);
+      this.visualsCache.set(cfg.id, p);
+    }
+    return p;
+  }
+
   public getTotalFleetCount(): number {
     return VEHICLE_REGISTRY.length;
   }
@@ -32,12 +66,13 @@ export class VehicleManager {
     return this.vehicles.length;
   }
 
-  public async spawnFleet(onFleetCountChanged?: () => void): Promise<void> {
+  public async spawnFleet(onFleetCountChanged?: () => void, spawns?: SpawnPose[]): Promise<void> {
+    this.spawns = spawns ?? null;
     const heroBatch = VEHICLE_REGISTRY.slice(0, INITIAL_HERO_COUNT);
     const backgroundBatch = VEHICLE_REGISTRY.slice(INITIAL_HERO_COUNT);
 
     // Load the 6 showroom hero cars in parallel so the player can enter SIXT City quickly
-    const heroVisuals = await Promise.all(heroBatch.map((cfg) => loadVehicleVisuals(cfg)));
+    const heroVisuals = await Promise.all(heroBatch.map((cfg) => this.visualsFor(cfg)));
     if (this.disposed) return;
 
     for (let i = 0; i < heroBatch.length; i++) {
@@ -57,8 +92,18 @@ export class VehicleManager {
   ): Promise<void> {
     for (const cfg of configs) {
       if (this.disposed) return;
+      // smart streaming: never parse a big GLB while the player is driving fast (no hitches)
+      while (!this.disposed && this.streamGate && !this.streamGate()) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      await new Promise<void>((resolve) => {
+        const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+        if (ric) ric(() => resolve(), { timeout: 600 });
+        else setTimeout(resolve, 30);
+      });
+      if (this.disposed) return;
       try {
-        const visuals = await loadVehicleVisuals(cfg);
+        const visuals = await this.visualsFor(cfg);
         if (this.disposed) return;
         this.attachVehicle(cfg, visuals);
         onFleetCountChanged?.();
@@ -72,8 +117,47 @@ export class VehicleManager {
 
   private attachVehicle(cfg: VehicleConfig, visuals: Awaited<ReturnType<typeof loadVehicleVisuals>>): void {
     this.scene.add(visuals.root);
-    const controller = new VehicleController(cfg, visuals, this.physics);
+    const spot = this.spawns?.[VEHICLE_REGISTRY.indexOf(cfg)];
+    const placed: VehicleConfig = spot
+      ? {
+          ...cfg,
+          spawnPosition: [spot.x, cfg.spawnPosition[1], spot.z],
+          spawnYaw: spot.yaw,
+        }
+      : cfg;
+    const controller = new VehicleController(placed, visuals, this.physics);
     this.vehicles.push(controller);
+  }
+
+  private readonly lodMeshes = new Map<VehicleController, THREE.Mesh[]>();
+  private readonly lodState = new Map<VehicleController, { visible: boolean; shadow: boolean }>();
+
+  /**
+   * Level of detail for the fleet (call a few times per second): cars far away are hidden,
+   * and only nearby cars (plus the driven one) render into the shadow map. The GLB cars are
+   * very detailed, so this saves millions of triangles per frame around the SIXT station.
+   */
+  public updateLod(viewer: THREE.Vector3, shadowRadius = 30, visibleRadius = 260): void {
+    for (const v of this.vehicles) {
+      v.getPosition(this.tempPos);
+      const d = Math.hypot(this.tempPos.x - viewer.x, this.tempPos.z - viewer.z);
+      const driven = v === this.activeVehicle;
+      const visible = driven || d < visibleRadius;
+      const shadow = driven || d < shadowRadius;
+      const prev = this.lodState.get(v);
+      if (prev && prev.visible === visible && prev.shadow === shadow) continue;
+      this.lodState.set(v, { visible, shadow });
+      v.visuals.root.visible = visible;
+      let meshes = this.lodMeshes.get(v);
+      if (!meshes) {
+        meshes = [];
+        v.visuals.root.traverse((o) => {
+          if (o instanceof THREE.Mesh) meshes!.push(o);
+        });
+        this.lodMeshes.set(v, meshes);
+      }
+      for (const m of meshes) m.castShadow = shadow;
+    }
   }
 
   public getActiveVehicle(): VehicleController | null {

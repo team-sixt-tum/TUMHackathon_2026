@@ -607,129 +607,141 @@ body,
   font-weight: 900;
 }
 
-/* ==================== SPLASH / LOADING OVERLAY ==================== */
+/* ==================== FULLSCREEN GTA SIXT LOADING SCREEN ==================== */
 
-.splash-overlay {
+.gta-loader-root {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 40;
+  overflow: hidden;
+  background: #0a0712;
+  color: #ffffff;
+  opacity: 1;
+  transition: opacity 300ms ease, transform 300ms ease;
+}
+
+.gta-loader-root.gta-loader-exit {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+.gta-ambient-bg {
+  position: absolute;
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(44px) saturate(1.25) brightness(0.4);
+  transition: background-image 900ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.gta-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.gta-slide {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 35%, rgba(255, 95, 0, 0.18), rgba(11, 13, 19, 0.82) 65%);
-  backdrop-filter: blur(8px);
-  padding: 20px;
+  opacity: 0;
+  transition: opacity 1100ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
 }
 
-.splash-card {
+.gta-slide.active {
+  opacity: 1;
+}
+
+.gta-slide-img {
   width: 100%;
-  max-width: 500px;
-  background: rgba(15, 17, 23, 0.92);
-  border: 1px solid rgba(255, 95, 0, 0.45);
-  border-radius: 20px;
-  padding: 32px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
-  text-align: center;
+  height: 100%;
+  object-fit: contain;
+  object-position: center center;
 }
 
-.splash-badge-row {
+.gta-action-corner {
+  position: absolute;
+  left: clamp(22px, 2.8vw, 38px);
+  bottom: clamp(20px, 3vh, 34px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+}
+
+/* LOADER & SIXT ORANGE PLAY BUTTON */
+
+.gta-minimal-loader {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: 13px;
+  padding: 12px 24px;
+  border-radius: 999px;
+  background: rgba(10, 8, 16, 0.62);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 
-.sixt-logo-hero {
-  background: var(--sixt-orange);
-  color: #111216;
-  font-weight: 900;
-  font-size: 19px;
-  padding: 4px 12px;
-  border-radius: 7px;
-  letter-spacing: 0.05em;
+.gta-spinner-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-top-color: var(--sixt-orange);
+  animation: gtaSpin 0.8s linear infinite;
 }
 
-.splash-tag {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: var(--text-muted);
+@keyframes gtaSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.splash-title {
+.gta-loader-label {
   font-family: 'Rajdhani', 'Inter', sans-serif;
-  font-size: 46px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  line-height: 1;
-  margin-bottom: 10px;
-}
-
-.splash-subtitle {
   font-size: 14px;
-  line-height: 1.55;
-  color: #c2c8d6;
-  margin-bottom: 22px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: #f5f5f7;
 }
 
-.splash-highlights {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 24px;
-  text-align: left;
-}
-
-.splash-highlight-item {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 11px 12px;
-}
-
-.splash-highlight-item strong {
-  display: block;
-  font-size: 12.5px;
-  margin-bottom: 2px;
-}
-
-.splash-highlight-item span {
-  display: block;
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.35;
-}
-
-.splash-start-btn {
-  width: 100%;
+.gta-play-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 11px;
+  min-width: 196px;
+  padding: 15px 38px;
+  border-radius: 999px;
+  border: none;
   background: var(--sixt-orange);
   color: #111216;
-  border: none;
-  border-radius: 12px;
-  padding: 14px 20px;
-  font-size: 15px;
-  font-weight: 900;
-  letter-spacing: 0.04em;
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
   cursor: pointer;
-  transition: transform 140ms ease, background 140ms ease;
-  box-shadow: 0 10px 30px rgba(255, 95, 0, 0.36);
+  box-shadow:
+    0 12px 34px rgba(255, 95, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.22) inset;
+  transition: transform 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
 
-.splash-start-btn:hover:not(:disabled) {
+.gta-play-btn:hover {
   background: var(--sixt-orange-bright);
-  transform: translateY(-1px);
+  transform: translateY(-2px) scale(1.03);
+  box-shadow:
+    0 16px 42px rgba(255, 95, 0, 0.68),
+    0 0 0 1px rgba(255, 255, 255, 0.35) inset;
 }
 
-.splash-start-btn:disabled {
-  opacity: 0.65;
-  cursor: wait;
+.gta-play-btn:active {
+  transform: translateY(0) scale(0.99);
 }
 
 /* ==================== BOOKING MODAL ==================== */
@@ -1352,4 +1364,475 @@ body,
   font-family: inherit;
   font-size: 10px;
   color: var(--text-primary);
+
+
+/* ==================== LIVE SIXT MUNICH MCP HUD & MODAL ==================== */
+
+.hud-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.mcp-status-pill.live {
+  background: rgba(14, 34, 24, 0.82);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+
+.mcp-status-pill.loading {
+  background: rgba(24, 22, 16, 0.82);
+  border: 1px solid rgba(255, 168, 76, 0.45);
+  color: #fbbf24;
+  cursor: pointer;
+}
+
+.mcp-status-pill.offline {
+  background: rgba(42, 16, 18, 0.86);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fca5a5;
+  cursor: pointer;
+}
+
+.mcp-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  flex-shrink: 0;
+}
+
+.spin-icon {
+  animation: spin360 1s linear infinite;
+}
+
+@keyframes spin360 {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Enhanced live MCP vehicle inspection card when walking up to a car */
+.interaction-prompt.mcp-vehicle-card {
+  width: min(680px, calc(100vw - 44px));
+  padding: 13px 16px 14px;
+  text-align: left;
+  pointer-events: auto;
+}
+
+.mcp-card-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 10.5px;
+}
+
+.mcp-source-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+}
+
+.mcp-source-tag.live {
+  color: #6ee7b7;
+}
+
+.mcp-source-tag.loading {
+  color: #fbbf24;
+}
+
+.mcp-source-tag.fallback {
+  color: var(--text-muted);
+}
+
+.mcp-station-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #d0d6e4;
+  font-weight: 600;
+}
+
+.mcp-station-meta .meta-sep {
+  opacity: 0.45;
+}
+
+.mcp-card-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mcp-car-thumb {
+  width: 128px;
+  height: 76px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 60%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  padding: 4px;
+}
+
+.mcp-car-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.mcp-car-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.mcp-car-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mcp-acriss-pill {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e5e9f2;
+  letter-spacing: 0.06em;
+}
+
+.mcp-alt-count {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.mcp-vehicle-card .prompt-title {
+  margin: 2px 0 2px;
+  line-height: 1.1;
+}
+
+.mcp-car-subtitle {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcp-glb-note {
+  color: rgba(255, 168, 108, 0.85);
+}
+
+.mcp-specs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mcp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e7f2;
+}
+
+.mcp-chip.ev {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.mcp-chip.hybrid {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.mcp-chip.accent {
+  background: rgba(255, 95, 0, 0.18);
+  color: #ffb07c;
+}
+
+.mcp-chip.muted {
+  color: var(--text-muted);
+}
+
+.mcp-price-col {
+  text-align: right;
+  flex-shrink: 0;
+  padding-left: 8px;
+}
+
+.mcp-price-day {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--sixt-orange-bright);
+}
+
+.mcp-price-unit {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.mcp-price-total {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e5eaf4;
+  white-space: nowrap;
+}
+
+.mcp-card-actions {
+  justify-content: space-between;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.prompt-book-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 95, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.prompt-book-btn:hover {
+  background: rgba(255, 95, 0, 0.22);
+  border-color: var(--sixt-orange);
+}
+
+.prompt-book-btn kbd {
+  background: rgba(255, 95, 0, 0.25);
+  color: var(--sixt-orange-bright);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+/* Modal MCP enhancements */
+.modal-mcp-thumb {
+  width: 116px;
+  height: 70px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.modal-mcp-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.mcp-modal-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mcp-live-pill-inline {
+  font-size: 10px;
+  font-weight: 800;
+  color: #6ee7b7;
+  letter-spacing: 0.08em;
+}
+
+.form-field-wide {
+  grid-column: span 2;
+}
+
+.mcp-error-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(185, 28, 28, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 12px;
+  margin-bottom: 14px;
+}
+
+.mcp-loading-box {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mock-badge.live-mcp {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.vehicle-specs-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---------- Map switch (splash) & map data attribution ---------- */
+.splash-map-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.splash-map-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.splash-map-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.splash-map-btn.active {
+  background: var(--sixt-orange);
+  border-color: var(--sixt-orange);
+  color: #fff;
+  cursor: default;
+}
+
+.map-attribution {
+  position: fixed;
+  right: 10px;
+  bottom: 4px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* ---------- Loading progress (splash) ---------- */
+.splash-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 12px;
+}
+
+.splash-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.splash-progress-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--sixt-orange), var(--sixt-orange-bright));
+  border-radius: inherit;
+  transition: width 0.25s ease;
+}
+
+.splash-progress-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ---------- Map switch & progress on the slide-show loader ---------- */
+.gta-map-switch {
+  position: absolute;
+  left: 28px;
+  bottom: 28px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: rgba(10, 11, 14, 0.62);
+  backdrop-filter: blur(10px);
+}
+
+.gta-loader-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.gta-progress {
+  width: 220px;
+}
+
+.gta-loader-stage {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
