@@ -3,6 +3,7 @@ import { BookingCameraAngle } from './booking/BookingShowroomScene';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
 import { sixtMcpStore } from './mcp/sixtMcpService';
+import { useMobileMode } from './mobile/isMobileDevice';
 import { BookingSuccessPayload } from './types/booking';
 import { GraphicsQuality, HudSnapshot, VehicleConfig } from './types/game';
 import { McpFleetState } from './types/mcp';
@@ -12,6 +13,7 @@ import { CaraCall } from './ui/CaraCall';
 import { Hud } from './ui/Hud';
 import { IntroCutscene, IntroTrip } from './ui/IntroCutscene';
 import { LoadingScreen } from './ui/LoadingScreen';
+import { MobileControls } from './ui/MobileControls';
 import { RadioWheel } from './ui/RadioWheel';
 import { StickerWheel } from './ui/StickerWheel';
 
@@ -63,6 +65,7 @@ const INITIAL_HUD: HudSnapshot = {
 };
 
 export const App: React.FC = () => {
+  const { isMobile } = useMobileMode();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
 
@@ -95,7 +98,7 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     engine
-      .init('high')
+      .init(isMobile ? 'medium' : 'high')
       .then(() => {
         if (!cancelled) {
           engine.setPausedForMenu(true);
@@ -170,8 +173,10 @@ export const App: React.FC = () => {
   const handleBookAnother = useCallback(() => {
     setBookingSuccess(null);
     engineRef.current?.bookAnotherCar();
-    engineRef.current?.requestPointerLock();
-  }, []);
+    if (!isMobile) {
+      engineRef.current?.requestPointerLock();
+    }
+  }, [isMobile]);
 
   // Keyboard shortcuts: 'B' opens booking showroom, 'Esc' closes it
   useEffect(() => {
@@ -231,15 +236,19 @@ export const App: React.FC = () => {
     setHasEnteredWorld(true);
     engineRef.current?.setPausedForMenu(false);
     engineRef.current?.startAudio();
-    engineRef.current?.requestPointerLock();
-  }, []);
+    if (!isMobile) {
+      engineRef.current?.requestPointerLock();
+    }
+  }, [isMobile]);
 
   const handleCanvasClick = useCallback(() => {
     if (hasEnteredWorld && !bookingVehicle && !bookingSuccess) {
       engineRef.current?.startAudio();
-      engineRef.current?.requestPointerLock();
+      if (!isMobile) {
+        engineRef.current?.requestPointerLock();
+      }
     }
-  }, [hasEnteredWorld, bookingVehicle, bookingSuccess]);
+  }, [hasEnteredWorld, bookingVehicle, bookingSuccess, isMobile]);
 
   const handleChangeQuality = useCallback((quality: GraphicsQuality) => {
     engineRef.current?.setQuality(quality);
@@ -265,8 +274,37 @@ export const App: React.FC = () => {
     engineRef.current?.repairActiveOrNearestVehicle();
   }, []);
 
+  const handleEnterVehicle = useCallback(() => {
+    engineRef.current?.startAudio();
+    engineRef.current?.pressVirtualKey('KeyE');
+  }, []);
+
+  const handleClaimWasted = useCallback(() => {
+    engineRef.current?.claimWastedInsurance();
+  }, []);
+
+  const handleSelectRadioSlot = useCallback((slot: number) => {
+    engineRef.current?.selectRadioWheelSlot(slot);
+  }, []);
+
+  const handleCloseRadioWheel = useCallback(() => {
+    engineRef.current?.closeRadioWheel();
+  }, []);
+
+  const handleSelectStickerIndex = useCallback((index: number) => {
+    engineRef.current?.selectStickerWheelIndex(index);
+  }, []);
+
+  const handlePlaceSticker = useCallback(() => {
+    engineRef.current?.placeStickerFromUi();
+  }, []);
+
+  const handleCloseStickerWheel = useCallback(() => {
+    engineRef.current?.closeStickerWheel();
+  }, []);
+
   return (
-    <div className="app-viewport">
+    <div className={`app-viewport${isMobile ? ' mobile-mode' : ''}`}>
       <div
         ref={containerRef}
         className="webgl-canvas-container"
@@ -274,7 +312,12 @@ export const App: React.FC = () => {
       />
 
       {introActive && (
-        <IntroCutscene engine={engineRef.current} mcpFleet={mcpFleet} onComplete={handleIntroComplete} />
+        <IntroCutscene
+          engine={engineRef.current}
+          mcpFleet={mcpFleet}
+          isMobile={isMobile}
+          onComplete={handleIntroComplete}
+        />
       )}
 
       {!hasEnteredWorld && !introActive && (
@@ -286,16 +329,23 @@ export const App: React.FC = () => {
         />
       )}
 
+      {isMobile && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !finishing && !hud.wasted && (
+        <MobileControls engine={engineRef.current} hud={hud} />
+      )}
+
       {hasEnteredWorld && !bookingVehicle && !bookingSuccess && (
         <Hud
           hud={hud}
           mcpFleet={mcpFleet}
+          isMobile={isMobile}
           onOpenBooking={handleOpenBooking}
           onRetryMcp={() => void sixtMcpStore.loadMunichOffers()}
           finishing={finishing !== null}
           onChangeQuality={handleChangeQuality}
           onToggleDebug={handleToggleDebug}
           onToggleCamera={handleToggleCamera}
+          onEnterVehicle={handleEnterVehicle}
+          onClaimWasted={handleClaimWasted}
           onDebugCrash={handleDebugCrash}
           onDebugExplode={handleDebugExplode}
           onDebugRepair={handleDebugRepair}
@@ -307,6 +357,9 @@ export const App: React.FC = () => {
           selected={hud.radioWheelSelected}
           playingIndex={hud.radioTrackIndex}
           radioOn={hud.radioOn}
+          isMobile={isMobile}
+          onSelectSlot={handleSelectRadioSlot}
+          onClose={handleCloseRadioWheel}
         />
       )}
 
@@ -315,6 +368,10 @@ export const App: React.FC = () => {
           selected={hud.stickerWheelSelected}
           targetLabel={hud.stickerTargetLabel}
           fits={hud.stickerFits}
+          isMobile={isMobile}
+          onSelectIndex={handleSelectStickerIndex}
+          onPlace={handlePlaceSticker}
+          onClose={handleCloseStickerWheel}
         />
       )}
 
@@ -322,6 +379,7 @@ export const App: React.FC = () => {
         <CaraCall
           engine={engineRef.current}
           hud={hud}
+          isMobile={isMobile}
           enabled={!bookingVehicle && !bookingSuccess && !finishing && !hud.wasted}
           onOpenBooking={handleOpenBooking}
         />
