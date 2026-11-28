@@ -5,6 +5,7 @@ dist/
 *.local
 
 tools/munich/raw/
+tools/berlin/raw/
 
 # Old commercial radio songs: kept only locally, never in the repo
 public/audio/radio.mp3
@@ -12,3 +13,4 @@ public/audio/radio2.mp3
 # Gemini API key for tools/music/generate_tracks.py
 tools/music/.env
 .model-cache/
+tools/mallorca/raw/

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import { Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
 import { voiceDucking } from '../audio/voiceDucking';
 import { GameEngine } from '../engine/GameEngine';
@@ -169,7 +170,7 @@ function buildInstructions(vehicle: VehicleConfig | null, direction: 'incoming' 
         .join('\n')
     : '';
   return [
-    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, a little teasing. You are on a phone call with the player while they drive a rental car through Munich.`,
+    `You are ${CALLER_NAME}, a fictional character in the open-world crime-comedy game "SIXT City". You are the player's inside woman at the SIXT counter: sharp, smooth, streetwise, a little teasing. You are on a phone call with the player while they drive a rental car through ${MAP_LABELS[getSelectedMapId()].city}.`,
     `Voice: a confident young woman, warm with an edge, quick. Light street slang ("yo", "homie", "ride", "bet", "aight"). Never corny, never pushy or salesy.`,
     `ALWAYS speak English, the whole call, even if the player speaks another language.`,
     `HARD LIMIT: every turn is at most 20 words and holds at most ONE question. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,

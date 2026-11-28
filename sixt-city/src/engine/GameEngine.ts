@@ -27,9 +27,11 @@ import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { restingRideHeight } from '../vehicles/rideHeight';
-import { GameMap, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
+import { GameMap, getSelectedMapId, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
+import { CITY_CONFIGS } from '../world/cities';
 import { cullHiddenInterior, CullResult, setInteriorCullingEnabled } from '../vehicles/InteriorCulling';
 import { MunichMap } from '../world/munich/MunichMap';
+import { MallorcaMap } from '../world/mallorca/MallorcaMap';
 import { InputManager } from './InputManager';
 import { COLLISION_GROUP_PLAYER, COLLISION_GROUP_VEHICLE, makeCollisionGroups, PhysicsWorld } from './PhysicsWorld';
 import { RendererManager } from './RendererManager';
@@ -58,7 +60,7 @@ export class GameEngine {
   private rendererManager!: RendererManager;
   private physics!: PhysicsWorld;
   private gameMap!: GameMap;
-  private readonly mapId: MapId = 'munich';
+  private readonly mapId: MapId = getSelectedMapId();
   private landmarkTimer = 0;
   private lastLandmark: string | null = null;
   private vehicleManager!: VehicleManager;
@@ -156,7 +158,9 @@ export class GameEngine {
 
   public async init(initialQuality: GraphicsQuality = 'high'): Promise<void> {
     // Kick off independent network & WASM work immediately in parallel
-    const mapDataPromise = MunichMap.prefetchData();
+    const mallorca = this.mapId === 'mallorca';
+    const cityConfig = CITY_CONFIGS[this.mapId];
+    const mapDataPromise: Promise<any> = mallorca || !cityConfig ? MallorcaMap.prefetchData() : MunichMap.prefetchData(cityConfig);
     CharacterController.prefetchAssets();
 
     this.rendererManager = new RendererManager(this.container, initialQuality, 'daylight');
@@ -194,7 +198,7 @@ export class GameEngine {
         finalizeFraction * 0.08;
       this.setLoadProgress(total, stage);
     };
-    updateProgress('Loading Munich map data');
+    updateProgress(mallorca ? 'Loading Palma airport map data' : `Loading ${cityConfig!.cityName} map data`);
 
     // Start building player character & animation retargeting right away (in parallel with map & fleet)
     this.character = new CharacterController(this.rendererManager.scene, this.physics);
@@ -217,15 +221,14 @@ export class GameEngine {
       updateProgress(worldFraction >= 1 ? `Preparing the SIXT fleet ${loaded}/${total}` : undefined);
     }, 2);
 
-    this.gameMap = await MunichMap.load(
-      this.physics,
-      VEHICLE_REGISTRY.length,
-      (p, stage) => {
-        worldFraction = p;
-        updateProgress(stage);
-      },
-      mapDataPromise
-    );
+    const onWorldProgress = (p: number, stage: string) => {
+      worldFraction = p;
+      updateProgress(stage);
+    };
+    this.gameMap =
+      mallorca || !cityConfig
+        ? await MallorcaMap.load(this.physics, VEHICLE_REGISTRY.length, onWorldProgress, mapDataPromise)
+        : await MunichMap.load(this.physics, VEHICLE_REGISTRY.length, onWorldProgress, mapDataPromise, cityConfig);
     if (this.disposed) return;
     this.rendererManager.scene.add(this.gameMap.group);
     setActiveMinimapSource(this.gameMap.minimap);
@@ -449,6 +452,13 @@ export class GameEngine {
     // Expose a clean read-only debug handle on window for testing & diagnostics
     (window as unknown as Record<string, unknown>).__SIXT_CITY__ = {
       getSnapshot: () => this.buildHudSnapshot(),
+      getMapInfo: () => ({
+        id: this.gameMap.id,
+        playerSpawn: this.gameMap.playerSpawn,
+        vehicleSpawns: this.gameMap.vehicleSpawns,
+        upsellRun: this.gameMap.upsellRun ?? null,
+        driveOffRoute: this.gameMap.getDriveOffRoute?.() ?? [],
+      }),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
       getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
       stickerWhyNot: () => this.stickerSystem?.debugWhyNot(this.rendererManager.camera) ?? [],
@@ -477,6 +487,12 @@ export class GameEngine {
       getIntroTraffic: () => this.introCutscene?.getTrafficInfo() ?? [],
       enterNearestVehicle: () => this.tryToggleVehicle(),
       teleportToOceanDrive: () => this.debugTeleportOceanDrive(),
+      /** on foot only: put the player down at (x, z) facing yaw (map inspection) */
+      placePlayer: (x: number, z: number, yaw = 0) => {
+        if (this.mode !== 'character') return;
+        this.character.placeAt(x, z, yaw);
+        this.cameraController.snapBehindCharacter(new THREE.Vector3(x, 0, z), yaw);
+      },
       bookAnotherCar: () => this.bookAnotherCar(),
       getSkidSegmentCount: () => this.tireEffects.getSkidSegmentCount(),
       getLastSkidSample: () => this.tireEffects.getLastSkidSample(),

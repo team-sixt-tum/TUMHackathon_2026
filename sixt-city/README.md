@@ -82,6 +82,8 @@ Dev aids (browser console, during the call): `__INTRO_SHOT__ = 3` holds a camera
 `__SIXT_CITY__.introCity('berlin')` lights a sign, `__INTRO_SAY__('Berlin airport, tomorrow, a week')`
 sends a line to Rico as if spoken.
 
+**Berlin Mitte** (`?map=berlin`, or the MÜNCHEN / BERLIN switch on the loading screen) — a smaller bounded map (~1.4 × 0.9 km) built the same way: SIXT pop-up station on Straße des 17. Juni in the Tiergarten, the Item Drive east past the Sowjetisches Ehrenmal, finish line through the centre passage of the Brandenburger Tor (bespoke model with Quadriga and Torhäuser) onto Pariser Platz and Unter den Linden; Reichstag with Foster's glass dome and the "DEM DEUTSCHEN VOLKE" portico, the stelae field of the Holocaust memorial, Buddy Bears, U/S-Bahn signs, Fernsehturm and Siegessäule on the horizon. Data © OpenStreetMap contributors (ODbL); see `tools/berlin/README.md`.
+
 ## Controls
 
 ### On Foot

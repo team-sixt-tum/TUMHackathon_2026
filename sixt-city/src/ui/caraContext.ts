@@ -1,4 +1,5 @@
 import { DamageZone, DrivingTelemetryEvent } from '../types/damage';
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import { HudSnapshot, VehicleConfig } from '../types/game';
 
 /**
@@ -250,7 +251,7 @@ export function pitchRules(month: number): PitchRule[] {
     {
       id: 'gps',
       score: (c) => (c.offRoadSeconds >= 10 ? 100 : 65),
-      ask: (c) => (c.offRoadSeconds >= 10 ? 'You keep leaving the road, homie. Want GPS to find it again?' : 'First time in Munich? Want me to keep you from getting lost?'),
+      ask: (c) => (c.offRoadSeconds >= 10 ? 'You keep leaving the road, homie. Want GPS to find it again?' : `First time in ${MAP_LABELS[getSelectedMapId()].city}? Want me to keep you from getting lost?`),
     },
     {
       id: 'pet',

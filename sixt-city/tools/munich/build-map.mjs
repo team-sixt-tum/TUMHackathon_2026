@@ -1,17 +1,34 @@
-// Converts raw Overpass JSON (tools/raw/*.json) into a compact game map (public/data/munich.json).
+// Converts raw Overpass JSON (tools/<city>/raw/*.json) into a compact game map (public/data/<city>.json).
+// usage: node tools/munich/build-map.mjs [munich|berlin]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const raw = JSON.parse(fs.readFileSync(path.join(here, 'raw/munich.json'), 'utf8'));
-const rels = JSON.parse(fs.readFileSync(path.join(here, 'raw/rels.json'), 'utf8'));
+const CITY = process.argv[2] || 'munich';
+const CITIES = {
+  // Area covered by the raw download. The origin stays at the centre of the original
+  // 48.1285,11.563 - 48.1535,11.5985 box so game coordinates do not move when the box grows.
+  munich: {
+    dir: 'munich', raw: 'munich.json',
+    bbox: { s: 48.1285, w: 11.5555, n: 48.158, e: 11.5985 },
+    lat0: (48.1285 + 48.1535) / 2, lon0: (11.563 + 11.5985) / 2,
+  },
+  // Mitte / Tiergarten around the Brandenburger Tor (origin = the gate's centre)
+  berlin: {
+    dir: 'berlin', raw: 'berlin.json',
+    bbox: { s: 52.507, w: 13.359, n: 52.525, e: 13.394 },
+    lat0: 52.516275, lon0: 13.377704,
+  },
+};
+const cfg = CITIES[CITY];
+if (!cfg) throw new Error(`unknown city ${CITY}`);
+const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', cfg.dir);
+const raw = JSON.parse(fs.readFileSync(path.join(here, 'raw', cfg.raw), 'utf8'));
+const rels = JSON.parse(fs.readFileSync(process.env.RELS || path.join(here, 'raw/rels.json'), 'utf8'));
 
-// Area covered by the raw download. The origin stays at the centre of the original
-// 48.1285,11.563 - 48.1535,11.5985 box so game coordinates do not move when the box grows.
-const BBOX = { s: 48.1285, w: 11.5555, n: 48.158, e: 11.5985 };
-const LAT0 = (48.1285 + 48.1535) / 2;
-const LON0 = (11.563 + 11.5985) / 2;
+const BBOX = cfg.bbox;
+const LAT0 = cfg.lat0;
+const LON0 = cfg.lon0;
 const MX = 111320 * Math.cos((LAT0 * Math.PI) / 180);
 const MZ = 111132;
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -21,6 +38,104 @@ const MIN_X = px(BBOX.w), MAX_X = px(BBOX.e);
 const MIN_Z = pz(BBOX.n), MAX_Z = pz(BBOX.s);
 const HALF_W = Math.max(-MIN_X, MAX_X);
 const HALF_H = Math.max(-MIN_Z, MAX_Z);
+
+const unpx = (x) => x / MX + LON0;
+const unpz = (z) => -z / MZ + LAT0;
+const gkey = (g) => g.lat.toFixed(7) + ',' + g.lon.toFixed(7);
+
+/**
+ * Berlin: Straße des 17. Juni is mapped as two one-way carriageways a few metres apart. West of
+ * `xSplit` they are merged into one wide two-way boulevard (like Munich's Ludwigstraße); east of
+ * it both halves stay and split off the boulevard's end node. Nodes other ways share with the
+ * removed carriageways are moved onto the new centre line, so the street network stays connected.
+ */
+function mergeDualCarriageway(elements, name, xSplit) {
+  const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.tags?.name === name && e.tags.highway && e.tags.oneway === 'yes');
+  if (!ways.length) return;
+  const toXZ = (g) => [(g.lon - LON0) * MX, -(g.lat - LAT0) * MZ];
+  const dirOf = (w) => toXZ(w.geometry[w.geometry.length - 1])[0] - toXZ(w.geometry[0])[0];
+  const chain = (list) => {
+    const byStart = new Map(list.map((w) => [gkey(w.geometry[0]), w]));
+    const ends = new Set(list.map((w) => gkey(w.geometry[w.geometry.length - 1])));
+    let cur = list.find((w) => !ends.has(gkey(w.geometry[0])));
+    const pts = [];
+    const used = new Set();
+    while (cur && !used.has(cur)) {
+      used.add(cur);
+      for (const g of cur.geometry) if (!pts.length || gkey(pts[pts.length - 1]) !== gkey(g)) pts.push(g);
+      cur = byStart.get(gkey(cur.geometry[cur.geometry.length - 1]));
+    }
+    return pts;
+  };
+  const eastG = chain(ways.filter((w) => dirOf(w) > 0));
+  const westG = chain(ways.filter((w) => dirOf(w) < 0));
+  const east = eastG.map(toXZ);
+  const west = westG.map(toXZ);
+  const nearestOn = (p, line) => {
+    let best = null, bd = Infinity;
+    for (let i = 0; i < line.length - 1; i++) {
+      const [ax, az] = line[i], [bx, bz] = line[i + 1];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2)) : 0;
+      const q = [ax + dx * t, az + dz * t];
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return { q: best, d: bd };
+  };
+  // centre points for every vertex west of the split (both halves)
+  const mids = [];
+  const remap = new Map();
+  for (const [g, p, other] of [...eastG.map((g, i) => [g, east[i], west]), ...westG.map((g, i) => [g, west[i], east])]) {
+    if (p[0] >= xSplit) continue;
+    const { q, d } = nearestOn(p, other);
+    if (d > 30) continue;
+    const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    mids.push({ m, keys: [gkey(g)] });
+  }
+  // split node on the centre line at xSplit
+  const eSplit = nearestOn([xSplit, east.find((p) => p[0] >= xSplit)?.[1] ?? 0], east).q;
+  const wSplit = nearestOn(eSplit, west).q;
+  const M = [(eSplit[0] + wSplit[0]) / 2, (eSplit[1] + wSplit[1]) / 2];
+  mids.sort((a, b) => a.m[0] - b.m[0]);
+  const centre = [];
+  for (const mid of mids) {
+    const last = centre[centre.length - 1];
+    if (last && Math.hypot(last.m[0] - mid.m[0], last.m[1] - mid.m[1]) < 4) last.keys.push(...mid.keys);
+    else centre.push({ m: mid.m.slice(), keys: mid.keys.slice() });
+  }
+  if (centre.length && Math.hypot(centre[centre.length - 1].m[0] - M[0], centre[centre.length - 1].m[1] - M[1]) < 4) centre[centre.length - 1].m = M;
+  else centre.push({ m: M, keys: [] });
+  const geo = ([x, z]) => ({ lat: unpz(z), lon: unpx(x) });
+  for (const c of centre) for (const k of c.keys) remap.set(k, geo(c.m));
+  const Mg = geo(M);
+  const base = ways.find((w) => dirOf(w) > 0).tags;
+  const tags = { ...base, lanes: '6', width: '22' };
+  delete tags.oneway;
+  delete tags['lanes:forward'];
+  delete tags['turn:lanes'];
+  const newWays = [{ type: 'way', id: 9e12 + 1, tags, geometry: centre.map((c) => geo(c.m)) }];
+  // remaining halves east of the split, starting / ending at the boulevard's end node
+  const eastRest = [Mg, ...eastG.filter((g, i) => east[i][0] >= xSplit && Math.hypot(east[i][0] - M[0], east[i][1] - M[1]) > 3)];
+  const westRest = [...westG.filter((g, i) => west[i][0] >= xSplit && Math.hypot(west[i][0] - M[0], west[i][1] - M[1]) > 3), Mg];
+  newWays.push({ type: 'way', id: 9e12 + 2, tags: { ...base }, geometry: eastRest });
+  newWays.push({ type: 'way', id: 9e12 + 3, tags: { ...ways.find((w) => dirOf(w) < 0).tags }, geometry: westRest });
+  // the remaining halves keep their original nodes, so only nodes west of the split move
+  const removed = new Set(ways);
+  for (let i = elements.length - 1; i >= 0; i--) if (removed.has(elements[i])) elements.splice(i, 1);
+  let moved = 0;
+  for (const e of elements) {
+    if (e.type !== 'way' || !e.geometry || !e.tags?.highway) continue;
+    e.geometry = e.geometry.map((g) => {
+      if (!g) return g;
+      const r = remap.get(gkey(g));
+      if (r) moved++;
+      return r ?? g;
+    });
+  }
+  elements.push(...newWays);
+  console.log(`merged ${name}: ${ways.length} one-way pieces -> boulevard of ${centre.length} nodes, ${moved} shared nodes moved`);
+}
 
 function flat(geom) {
   const out = [];
@@ -151,6 +266,8 @@ function building(id, t, outer, holes) {
   return b;
 }
 
+if (CITY === 'berlin') mergeDualCarriageway(raw.elements, 'Straße des 17. Juni', -150);
+
 const out = {
   meta: {
     lat0: LAT0, lon0: LON0, halfW: r1(HALF_W), halfH: r1(HALF_H),
@@ -271,6 +388,9 @@ const OVERRIDE = [
   [/Feldherrnhalle/, '#d9cfb8', null], [/Siegestor/, '#ded7c8', null], [/Maximilianeum/, '#e0cfa8', null], [/Altes Rathaus/, '#f0ebe0', '#8c4433'],
   [/Sankt Michael|St\. Michael/, '#f1ece2', null], [/St\. Peter|Alter Peter/, '#f0ead8', null], [/Residenz/, '#d9c9a0', null],
   [/Nationaltheater|Staatsoper/, '#e6dfd0', null], [/Propyläen|Glyptothek|Antikensammlung/, '#e4dccb', null], [/Ludwigskirche/, '#e8e2d2', null],
+  // Berlin
+  [/^Brandenburger Tor$/, '#dccdaa', null], [/Reichstag/, '#cfc4ad', '#6d7476'], [/Hotel Adlon/, '#e6dcc6', '#5f6466'],
+  [/Haus Liebermann|Haus Sommer/, '#e8dfcc', '#62686a'], [/Akademie der Künste/, '#d6d2c8', null],
 ];
 const partInfo = partsRaw.map((p) => ({ p, c: centroid(p.o), a: Math.abs(area(p.o)) }));
 let replaced = 0;
@@ -327,7 +447,7 @@ out.buildings = outlines.concat(partsRaw, towers);
 console.log('church towers added', towers.length);
 
 fs.mkdirSync(path.join(here, '../../public/data'), { recursive: true });
-const file = path.join(here, '../../public/data/munich.json');
+const file = path.join(here, `../../public/data/${CITY}.json`);
 fs.writeFileSync(file, JSON.stringify(out));
 console.log('buildings', outlines.length, 'parts', partsRaw.length, 'replaced outlines', replaced);
 console.log('roads', out.roads.length, 'areas', out.areas.length, 'green', out.green.length, 'water', out.water.length, 'rails', out.rails.length, 'trees', out.trees.length / 2);

@@ -3,11 +3,65 @@ import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
 
-export type MapId = 'munich';
+export type MapId = 'munich' | 'berlin' | 'mallorca';
 
-export const MAP_LABELS: Record<MapId, { name: string; subtitle: string }> = {
-  munich: { name: 'München', subtitle: 'MÜNCHEN INNENSTADT • OPEN WORLD' },
+export const MAP_LABELS: Record<
+  MapId,
+  { name: string; city: string; subtitle: string; runStreet: string; finishGate: string; outroRoute: string }
+> = {
+  munich: {
+    name: 'München',
+    city: 'Munich',
+    subtitle: 'MÜNCHEN INNENSTADT • OPEN WORLD',
+    runStreet: 'Ludwigstraße',
+    finishGate: 'Siegestor',
+    outroRoute: 'LUDWIGSTRASSE → SIEGESTOR · MUNICH',
+  },
+  berlin: {
+    name: 'Berlin',
+    city: 'Berlin',
+    subtitle: 'BERLIN MITTE • OPEN WORLD',
+    runStreet: 'Straße des 17. Juni',
+    finishGate: 'Brandenburger Tor',
+    outroRoute: 'STRASSE DES 17. JUNI → BRANDENBURGER TOR · BERLIN',
+  },
+  mallorca: {
+    name: 'Mallorca',
+    city: 'Palma',
+    subtitle: 'AEROPORT DE PALMA • MALLORCA • OPEN WORLD',
+    runStreet: 'Aeroport de Palma',
+    finishGate: 'Porta de Mallorca',
+    outroRoute: 'AEROPORT DE PALMA → PORTA DE MALLORCA',
+  },
 };
+
+const MAP_IDS = Object.keys(MAP_LABELS) as MapId[];
+
+/** City picked via ?map=berlin (or the city switch on the loading screen, remembered locally) */
+export function getSelectedMapId(): MapId {
+  if (typeof window === 'undefined') return 'munich';
+  const q = new URLSearchParams(window.location.search).get('map');
+  if (q && (MAP_IDS as string[]).includes(q)) return q as MapId;
+  try {
+    const stored = window.localStorage.getItem('sixtcity.map');
+    if (stored && (MAP_IDS as string[]).includes(stored)) return stored as MapId;
+  } catch {
+    /* storage blocked */
+  }
+  return 'munich';
+}
+
+/** Reloads the game in another city */
+export function switchMap(id: MapId): void {
+  try {
+    window.localStorage.setItem('sixtcity.map', id);
+  } catch {
+    /* storage blocked */
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('map', id);
+  window.location.href = url.toString();
+}
 
 export interface SpawnPose {
   x: number;

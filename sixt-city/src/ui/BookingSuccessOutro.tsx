@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import {
   Baby,
   Briefcase,
@@ -204,7 +205,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
       <div className={`outro-caption ${bannerSettled ? 'visible' : ''}`}>
         <div className="outro-caption-route">
           <MapPin size={12} />
-          <span>LUDWIGSTRASSE → SIEGESTOR · MUNICH</span>
+          <span>{MAP_LABELS[getSelectedMapId()].outroRoute}</span>
         </div>
         <p className="outro-caption-line">
           {payload.driverName} is rolling out in the {payload.vehicleTitle}.

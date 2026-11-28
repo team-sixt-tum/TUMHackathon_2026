@@ -47,7 +47,7 @@ export const CITIES: CityConfig[] = [
     aliases: [],
     mcpQueries: ['Berlin'],
     km: 585,
-    mapId: null,
+    mapId: 'berlin',
     fallbackStations: [{ locationId: 'BRANCH:8', title: 'Berlin Brandenburg Airport', type: 'airport' }],
   },
   {

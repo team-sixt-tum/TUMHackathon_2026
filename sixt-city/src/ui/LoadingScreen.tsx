@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
+import { getSelectedMapId, MAP_LABELS, MapId, switchMap } from '../world/GameMap';
 
 interface LoadingScreenProps {
   ready: boolean;
@@ -125,6 +126,27 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ ready, progress, o
       {/* Fixed GTA SIXT VI logo always locked at exact top-center across all slides */}
       <div className="gta-top-logo" aria-hidden="true">
         <img src="/loading/gta-sixt-logo.png" alt="GTA SIXT VI" draggable={false} />
+      </div>
+
+      {/* City switch: reloads the game in the other city */}
+      <div className="gta-city-switch" role="radiogroup" aria-label="City">
+        {(Object.keys(MAP_LABELS) as MapId[]).map((id) => {
+          const active = id === getSelectedMapId();
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              className={`gta-city-btn${active ? ' active' : ''}`}
+              onClick={() => {
+                if (!active) switchMap(id);
+              }}
+            >
+              {MAP_LABELS[id].name.toUpperCase()}
+            </button>
+          );
+        })}
       </div>
 
       {/* Minimal loader when loading, SIXT orange PLAY button when ready */}

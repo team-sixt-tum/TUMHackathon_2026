@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getSelectedMapId } from './world/GameMap';
 import { BookingCameraAngle } from './booking/BookingShowroomScene';
 import { VEHICLE_REGISTRY } from './config/vehicleRegistry';
 import { GameEngine } from './engine/GameEngine';
@@ -52,7 +53,7 @@ const INITIAL_HUD: HudSnapshot = {
   vehicles: [],
   loadProgress: 0,
   loadStage: 'Starting engine',
-  mapId: 'munich',
+  mapId: getSelectedMapId(),
   mapSubtitle: '',
   mapAttribution: null,
   fleetLoadedCount: 0,
