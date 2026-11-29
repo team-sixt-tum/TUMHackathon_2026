@@ -8,6 +8,7 @@ import {
   MUSIC_DUCK_SPEAKING,
 } from '../config/radioConfig';
 import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
+import { volumeSettings } from './volumeSettings';
 
 function duckMultiplier(level: VoiceDuckLevel): number {
   if (level === 'speaking') return MUSIC_DUCK_SPEAKING;
@@ -39,7 +40,10 @@ export function useLoadingMusic(fadingOut: boolean): boolean {
     if (!audio) return;
     audio.volume = Math.max(
       0,
-      Math.min(1, LOADING_MUSIC_VOLUME * fadeFactorRef.current * duckMultiplier(voiceDucking.getLevel()))
+      Math.min(1, LOADING_MUSIC_VOLUME *
+          volumeSettings.get().music *
+          fadeFactorRef.current *
+          duckMultiplier(voiceDucking.getLevel()))
     );
   };
 
@@ -81,10 +85,12 @@ export function useLoadingMusic(fadingOut: boolean): boolean {
       console.info(`[loading music] ${LOADING_MUSIC_URL} not found, loading screen stays silent`);
     });
     const unsubscribeDuck = voiceDucking.subscribe(() => applyVolume());
+    const unsubscribeVolume = volumeSettings.subscribe(() => applyVolume());
     tryPlay();
 
     return () => {
       unsubscribeDuck();
+      unsubscribeVolume();
       removeGestureListeners();
       removeGestureRef.current = null;
       if (fadeTimerRef.current !== null) window.clearInterval(fadeTimerRef.current);

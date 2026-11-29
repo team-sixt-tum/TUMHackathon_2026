@@ -21,6 +21,7 @@ import {
   SFX_DUCK_SPEAKING,
 } from '../config/radioConfig';
 import { voiceDucking, VoiceDuckLevel } from './voiceDucking';
+import { volumeSettings, VolumeSettings } from './volumeSettings';
 
 /** Optional user-supplied Wasted SFX drop-in; falls back to the procedural GTA-V-style synth if absent */
 const CUSTOM_WASTED_SFX_URL = '/audio/sfx/wasted.mp3';
@@ -93,6 +94,10 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private sfxBus!: GainNode;
+  /** Player's volume sliders (settings): after ducking, before master */
+  private musicUserGain!: GainNode;
+  private sfxUserGain!: GainNode;
+  private unsubscribeVolume: (() => void) | null = null;
   private musicDuckGain!: GainNode;
   private wastedFilter!: BiquadFilterNode;
   private wastedGain!: GainNode;
@@ -215,9 +220,19 @@ export class GameAudio {
 
     this.duckLevel = voiceDucking.getLevel();
 
+    const volume = volumeSettings.get();
+    this.musicUserGain = ctx.createGain();
+    this.musicUserGain.gain.value = volume.music;
+    this.musicUserGain.connect(this.master);
+    this.sfxUserGain = ctx.createGain();
+    this.sfxUserGain.gain.value = volume.sfx;
+    this.sfxUserGain.connect(this.master);
+    this.unsubscribeVolume?.();
+    this.unsubscribeVolume = volumeSettings.subscribe((v) => this.applyUserVolume(v));
+
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = this.getSfxDuckMultiplier();
-    this.sfxBus.connect(this.master);
+    this.sfxBus.connect(this.sfxUserGain);
 
     this.musicDuckGain = ctx.createGain();
     this.musicDuckGain.gain.value = this.getMusicDuckMultiplier();
@@ -229,7 +244,7 @@ export class GameAudio {
     this.wastedGain.gain.value = 1;
     this.musicDuckGain.connect(this.wastedFilter);
     this.wastedFilter.connect(this.wastedGain);
-    this.wastedGain.connect(this.master);
+    this.wastedGain.connect(this.musicUserGain);
 
     // --- combustion engine (warm saturation & controlled lowpass so it never overpowers radio/voice)
     this.engGain = ctx.createGain();
@@ -698,7 +713,7 @@ export class GameAudio {
 
     const out = ctx.createGain();
     out.gain.setValueAtTime(1.15, t);
-    out.connect(this.master);
+    out.connect(this.sfxUserGain);
     this.wastedSfxOut = out;
 
     // If the user placed a custom public/audio/sfx/wasted.mp3, play it directly
@@ -932,7 +947,7 @@ export class GameAudio {
         g.gain.exponentialRampToValueAtTime(0.2, t + 0.008);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
         osc.connect(g);
-        g.connect(this.master);
+        g.connect(this.sfxUserGain);
         osc.start(t);
         osc.stop(t + 0.06);
       }
@@ -1005,6 +1020,13 @@ export class GameAudio {
     } else {
       this.master.gain.value = target;
     }
+  }
+
+  private applyUserVolume(v: VolumeSettings): void {
+    if (!this.ctx || !this.musicUserGain || !this.sfxUserGain) return;
+    const t = this.ctx.currentTime;
+    this.musicUserGain.gain.setTargetAtTime(v.music, t, 0.03);
+    this.sfxUserGain.gain.setTargetAtTime(v.sfx, t, 0.03);
   }
 
   private applyDucking(): void {
@@ -1770,6 +1792,8 @@ export class GameAudio {
   public dispose(): void {
     this.unsubscribeDuck?.();
     this.unsubscribeDuck = null;
+    this.unsubscribeVolume?.();
+    this.unsubscribeVolume = null;
     if (this.ducked) {
       this.ducked = false;
       voiceDucking.release(CARA_CALL_TOKEN);
