@@ -274,6 +274,8 @@ export interface HudSnapshot {
   radioWheelOpen: boolean;
   /** Highlighted song in the radio wheel */
   radioWheelSelected: number;
+  /** Bumped every time the player dials Cara from the radio wheel */
+  caraDialSeq: number;
   /** On-foot sticker wheel (K while walking) is open */
   stickerWheelOpen: boolean;
   /** Highlighted sticker index in STICKER_CATALOG */
