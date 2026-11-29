@@ -1,6 +1,6 @@
 import React from 'react';
-import { Ban } from 'lucide-react';
-import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
+import { Ban, Phone } from 'lucide-react';
+import { RADIO_CARA, RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 
 interface RadioWheelProps {
   /** Highlighted slot: a RADIO_TRACKS index, or RADIO_OFF */
@@ -31,13 +31,14 @@ export const RadioWheel: React.FC<RadioWheelProps> = ({
 }) => {
   const count = RADIO_TRACKS.length;
   if (count === 0) return null;
-  const slots = count + 1;
+  const slots = count + 2;
   const place = (pos: number) => {
     const angle = Math.PI / 2 + (pos / slots) * Math.PI * 2;
     return `translate(${Math.cos(angle) * RADIUS}px, ${Math.sin(angle) * RADIUS}px) translate(-50%, -50%)`;
   };
   const offSelected = selected === RADIO_OFF;
-  const current = offSelected ? null : (RADIO_TRACKS[selected] ?? RADIO_TRACKS[0]);
+  const caraSelected = selected === RADIO_CARA;
+  const current = offSelected || caraSelected ? null : (RADIO_TRACKS[selected] ?? RADIO_TRACKS[0]);
 
   return (
     <div
@@ -74,6 +75,16 @@ export const RadioWheel: React.FC<RadioWheelProps> = ({
           );
         })}
 
+        <div
+          className={`radio-slot radio-slot-cara${caraSelected ? ' selected' : ''}`}
+          style={{ transform: place(count + 1) }}
+          title="Call Cara"
+          onClick={() => onSelectSlot?.(RADIO_CARA)}
+        >
+          <Phone className="radio-cara-icon" strokeWidth={2.4} />
+          <span className="radio-cara-label">CARA</span>
+        </div>
+
         <div className="radio-wheel-center" onClick={isMobile ? () => onClose?.() : undefined}>
           {current ? (
             <>
@@ -84,6 +95,11 @@ export const RadioWheel: React.FC<RadioWheelProps> = ({
               <div className="radio-wheel-title">{current.title}</div>
               <div className="radio-wheel-artist">{current.artist}</div>
             </>
+          ) : caraSelected ? (
+            <div className="radio-wheel-off-text radio-wheel-cara-text">
+              Call Cara
+              <small>Trip tips &amp; extras · Enter to dial</small>
+            </div>
           ) : (
             <div className="radio-wheel-off-text">Radio off</div>
           )}

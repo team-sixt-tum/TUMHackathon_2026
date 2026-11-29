@@ -33,12 +33,21 @@ interface SavedMaterialState {
   color: THREE.Color;
   emissive: THREE.Color;
   emissiveIntensity: number;
+  emissiveMap: THREE.Texture | null;
   roughness: number;
   metalness: number;
   clearcoat: number;
   opacity: number;
   transparent: boolean;
   map: THREE.Texture | null;
+  isGlass: boolean;
+}
+
+interface SavedBasicMaterialState {
+  material: THREE.MeshBasicMaterial;
+  color: THREE.Color;
+  opacity: number;
+  transparent: boolean;
   isGlass: boolean;
 }
 
@@ -165,10 +174,11 @@ export class VehicleDamage {
   /** Cooldown between expensive mesh vertex deformations so wall grinding stays 60 FPS */
   private lastDeformTimeMs = 0;
 
-  // Lazily captured exterior meshes & materials (zero startup memory/CPU cost)
+  // Lazily captured exterior/interior meshes & materials (zero startup memory/CPU cost)
   private captured = false;
   private readonly deformables: DeformableMeshRecord[] = [];
   private readonly savedMaterials: SavedMaterialState[] = [];
+  private readonly savedBasicMaterials: SavedBasicMaterialState[] = [];
 
   // Reusable scratch math objects
   private readonly tempPt = new THREE.Vector3();
@@ -454,11 +464,36 @@ export class VehicleDamage {
       this.postExplosionAge += dt;
     }
 
-    if (this.captured && (Math.abs(this.charFactor - this.targetCharFactor) > 0.002 || this.stage === 'wrecked')) {
+    if (
+      this.captured &&
+      (Math.abs(this.charFactor - this.targetCharFactor) > 0.002 ||
+        this.stage === 'wrecked' ||
+        this.stage === 'critical_fire')
+    ) {
       this.updateScuffAndChar(dt);
     }
 
     return explodedNow;
+  }
+
+  /** Current scorch & glowing ember intensity for syncing shared cabin overlays (cluster / navi) */
+  public getVisualHeatState(): { scorch: number; emberGlow: number; isWrecked: boolean } {
+    return {
+      scorch: this.charFactor,
+      emberGlow: this.computeEmberGlow(),
+      isWrecked: this.stage === 'wrecked',
+    };
+  }
+
+  private computeEmberGlow(): number {
+    if (this.stage === 'wrecked' && this.postExplosionAge < 13) {
+      const cool = Math.max(0, 1 - this.postExplosionAge / 13);
+      return cool * cool * (1.35 + 0.45 * Math.sin(this.postExplosionAge * 9.5));
+    }
+    if (this.stage === 'critical_fire') {
+      return 0.25 + 0.15 * Math.sin(performance.now() * 0.015);
+    }
+    return 0;
   }
 
   /** Full SIXT Roadside Assistance repair — restores vertices, glass, paint, wheels & 100% condition */
@@ -494,6 +529,7 @@ export class VehicleDamage {
       s.material.color.copy(s.color);
       s.material.emissive.copy(s.emissive);
       s.material.emissiveIntensity = s.emissiveIntensity;
+      s.material.emissiveMap = s.emissiveMap;
       s.material.roughness = s.roughness;
       s.material.metalness = s.metalness;
       s.material.opacity = s.opacity;
@@ -502,6 +538,13 @@ export class VehicleDamage {
       if (s.material instanceof THREE.MeshPhysicalMaterial) {
         s.material.clearcoat = s.clearcoat;
       }
+      s.material.needsUpdate = true;
+    }
+
+    for (const s of this.savedBasicMaterials) {
+      s.material.color.copy(s.color);
+      s.material.opacity = s.opacity;
+      s.material.transparent = s.transparent;
       s.material.needsUpdate = true;
     }
   }
@@ -549,7 +592,7 @@ export class VehicleDamage {
     return hitLocal.x < 0 ? 'leftSide' : 'rightSide';
   }
 
-  /** Lazily snapshots all exterior body meshes and materials on the first impact */
+  /** Lazily snapshots all exterior body meshes (for deformation) and car-owned exterior + interior materials (for charring/ember glow) on the first impact */
   private ensureCaptured(): void {
     if (this.captured) return;
     this.captured = true;
@@ -558,20 +601,42 @@ export class VehicleDamage {
     root.updateMatrixWorld(true);
     const invRoot = root.matrixWorld.clone().invert();
 
-    const excludedSet = new Set<THREE.Object3D>();
-    for (const w of this.visuals.wheelNodes) excludedSet.add(w);
-    if (this.visuals.steeringWheelNode) excludedSet.add(this.visuals.steeringWheelNode);
-    for (const p of this.visuals.interiorParts ?? []) excludedSet.add(p);
-    if (this.visuals.shadowProxy) excludedSet.add(this.visuals.shadowProxy);
+    const wheelSet = new Set<THREE.Object3D>();
+    for (const w of this.visuals.wheelNodes) wheelSet.add(w);
+    const interiorSet = new Set<THREE.Object3D>();
+    if (this.visuals.steeringWheelNode) interiorSet.add(this.visuals.steeringWheelNode);
+    for (const p of this.visuals.interiorParts ?? []) interiorSet.add(p);
 
-    const isExcluded = (obj: THREE.Object3D): boolean => {
+    /** Parts excluded from BOTH vertex deformation and material charring (wheels, shadow proxy, shared overlays, passengers, stickers) */
+    const isExcludedFromDamage = (obj: THREE.Object3D): boolean => {
       for (let p: THREE.Object3D | null = obj; p && p !== root; p = p.parent) {
-        if (excludedSet.has(p) || p.userData.interior) return true;
+        if (wheelSet.has(p) || p === this.visuals.shadowProxy) return true;
+        if (p.userData.isSticker) return true;
         if (
           p.name.startsWith('WheelPivot_') ||
           p.name.startsWith('WheelSpin_') ||
+          p.name === 'ShadowProxy' ||
+          p.name === 'CabinInstruments' ||
+          p.name === 'DashboardItemDriveNavi' ||
+          p.name.startsWith('VehicleUpgrades_') ||
+          p.name === 'VehicleStickers' ||
+          p.name === 'PoliceCrew' ||
+          p.name === 'TrafficDriverSeat'
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    /** Car-owned cabin/steering parts: excluded from vertex crumpling so cockpit stays intact, but STILL captured for charring & red ember glow */
+    const isExcludedFromDeform = (obj: THREE.Object3D): boolean => {
+      for (let p: THREE.Object3D | null = obj; p && p !== root; p = p.parent) {
+        if (interiorSet.has(p) || p.userData.interior) return true;
+        if (
           p.name.includes('SteeringWheel') ||
-          p.name === 'ShadowProxy'
+          p.name === 'RealSteeringColumnTilt' ||
+          p.name === 'RealSteeringWheelPivot'
         ) {
           return true;
         }
@@ -582,8 +647,54 @@ export class VehicleDamage {
     const seenMaterials = new Set<THREE.Material>();
 
     root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh || !obj.visible) return;
-      if (isExcluded(obj)) return;
+      if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.SkinnedMesh) return;
+      if (isExcludedFromDamage(obj)) return;
+
+      const skipDeform = isExcludedFromDeform(obj);
+      // Skip hidden non-interior helper/leftover meshes, but always capture car-owned interior & steering-wheel materials even if LOD-hidden while parked
+      if (!obj.visible && !skipDeform) return;
+
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      let isGlass = false;
+      for (const m of mats) {
+        if (!m) continue;
+        const mName = (m.name || '').toLowerCase();
+        const matGlass =
+          m.transparent ||
+          mName.includes('glass') ||
+          mName.includes('window') ||
+          mName.includes('windshield');
+        if (matGlass) isGlass = true;
+
+        if (m instanceof THREE.MeshStandardMaterial && !seenMaterials.has(m)) {
+          seenMaterials.add(m);
+          this.savedMaterials.push({
+            material: m,
+            color: m.color.clone(),
+            emissive: m.emissive.clone(),
+            emissiveIntensity: m.emissiveIntensity,
+            emissiveMap: m.emissiveMap,
+            roughness: m.roughness,
+            metalness: m.metalness,
+            clearcoat: m instanceof THREE.MeshPhysicalMaterial ? m.clearcoat : 0,
+            opacity: m.opacity,
+            transparent: m.transparent,
+            map: m.map,
+            isGlass: matGlass,
+          });
+        } else if (m instanceof THREE.MeshBasicMaterial && !seenMaterials.has(m)) {
+          seenMaterials.add(m);
+          this.savedBasicMaterials.push({
+            material: m,
+            color: m.color.clone(),
+            opacity: m.opacity,
+            transparent: m.transparent,
+            isGlass: matGlass,
+          });
+        }
+      }
+
+      if (skipDeform) return;
 
       if (obj.userData.sharedGeometry && obj.geometry) {
         obj.geometry = (obj.geometry as THREE.BufferGeometry).clone();
@@ -635,35 +746,6 @@ export class VehicleDamage {
 
       const meshToChassis = new THREE.Matrix4().multiplyMatrices(invRoot, obj.matrixWorld);
       const chassisToMesh = meshToChassis.clone().invert();
-
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      let isGlass = false;
-      for (const m of mats) {
-        const mName = (m.name || '').toLowerCase();
-        const matGlass =
-          m.transparent ||
-          mName.includes('glass') ||
-          mName.includes('window') ||
-          mName.includes('windshield');
-        if (matGlass) isGlass = true;
-
-        if (m instanceof THREE.MeshStandardMaterial && !seenMaterials.has(m)) {
-          seenMaterials.add(m);
-          this.savedMaterials.push({
-            material: m,
-            color: m.color.clone(),
-            emissive: m.emissive.clone(),
-            emissiveIntensity: m.emissiveIntensity,
-            roughness: m.roughness,
-            metalness: m.metalness,
-            clearcoat: m instanceof THREE.MeshPhysicalMaterial ? m.clearcoat : 0,
-            opacity: m.opacity,
-            transparent: m.transparent,
-            map: m.map,
-            isGlass: matGlass,
-          });
-        }
-      }
 
       this.deformables.push({
         mesh: obj,
@@ -899,13 +981,7 @@ export class VehicleDamage {
     const scorch = this.charFactor;
 
     // Hot glowing ember pulse right after explosion (cools down over ~12s)
-    let emberGlow = 0;
-    if (this.stage === 'wrecked' && this.postExplosionAge < 13) {
-      const cool = Math.max(0, 1 - this.postExplosionAge / 13);
-      emberGlow = cool * cool * (1.35 + 0.45 * Math.sin(this.postExplosionAge * 9.5));
-    } else if (this.stage === 'critical_fire') {
-      emberGlow = 0.25 + 0.15 * Math.sin(performance.now() * 0.015);
-    }
+    const emberGlow = this.computeEmberGlow();
 
     for (const s of this.savedMaterials) {
       if (s.isGlass) {
@@ -926,11 +1002,34 @@ export class VehicleDamage {
       }
 
       if (emberGlow > 0.01) {
+        // Clear dark button/dashboard emissiveMaps during ember glow so the whole surface glows uniformly red
+        if (s.emissiveMap && s.material.emissiveMap !== null) {
+          s.material.emissiveMap = null;
+          s.material.needsUpdate = true;
+        }
         s.material.emissive.copy(s.emissive).lerp(EMBER_COLOR, Math.min(1, emberGlow));
         s.material.emissiveIntensity = Math.max(s.emissiveIntensity, emberGlow * 0.65);
       } else {
+        if (s.emissiveMap && s.material.emissiveMap !== s.emissiveMap) {
+          s.material.emissiveMap = s.emissiveMap;
+          s.material.needsUpdate = true;
+        }
         s.material.emissive.copy(s.emissive);
         s.material.emissiveIntensity = scorch > 0.7 ? 0 : s.emissiveIntensity;
+      }
+    }
+
+    for (const s of this.savedBasicMaterials) {
+      if (s.isGlass) {
+        if (scorch > 0.5) {
+          s.material.color.copy(s.color).lerp(CHARRED_COLOR, scorch * 0.85);
+          s.material.opacity = Math.max(s.material.opacity, 0.68);
+        }
+        continue;
+      }
+      s.material.color.copy(s.color).lerp(SCUFF_COLOR, wear * 0.22).lerp(CHARRED_COLOR, scorch * 0.9);
+      if (emberGlow > 0.01) {
+        s.material.color.lerp(EMBER_COLOR, Math.min(0.85, emberGlow * 0.55));
       }
     }
   }

@@ -693,7 +693,11 @@ export class UpsellController {
     const currentCost = crashCostWithProtection(rawDamageEur, held?.deductibleText, heldTier);
 
     if (currentCost > 0) {
-      const hasBetter = [1, 2, 3].some((t) => t > heldTier && cat.has(`pkg:${t}`));
+      const hasBetter = [1, 2, 3].some((t) => {
+        if (t <= heldTier) return false;
+        const pkg = cat.get(`pkg:${t}`);
+        return pkg ? crashCostWithProtection(rawDamageEur, pkg.deductibleText, t) < currentCost : false;
+      });
       if (hasBetter) {
         const iconDef = cat.get('pkg:3') ?? cat.get('pkg:2') ?? cat.get('pkg:1') ?? fallbackCatalog().get('pkg:2')!;
         return {
@@ -742,7 +746,6 @@ export class UpsellController {
     }
 
     if (offer.mode === 'repair') this.repair();
-    this.pushFeed({ icon: offer.def.key, kind: 'protection', title: 'Free repair', detail: 'REPAIRED · €0', tone: 'add' });
     if (offer.mode === 'nextTime') this.nextTime = null;
     this.coverOffer = null;
     this.coverPlaced = false;
@@ -777,18 +780,10 @@ export class UpsellController {
     const def = none ? null : upsellStore.getDef(v.id, pkgKey);
     if (!none && !def) return;
     // the road choice may also lower or remove the protection (unlike a pickup)
-    const res = upsellStore.setProtection(v, COVER_TOKEN_BASE + ++this.coverSeq, none ? null : pkgKey);
+    upsellStore.setProtection(v, COVER_TOKEN_BASE + ++this.coverSeq, none ? null : pkgKey);
     const repaired = mode === 'repair' || (mode === 'checkpoint' && this.lastConditionPercent < 99.5);
     if (repaired) this.repair();
     this.audio.pickup(none ? 'reject' : 'protection');
-    const detail = none ? 'PROTECTION REMOVED' : repaired ? 'DAMAGE COVERED' : 'PROTECTION ACTIVE';
-    this.pushFeed({
-      icon: def ? def.key : 'none',
-      kind: 'protection',
-      title: def ? def.title : 'No protection',
-      detail: res?.ok ? detail : def ? shortPrice(def).toUpperCase() : detail,
-      tone: none ? 'drop' : 'add',
-    });
     void rawDamageEur;
     this.declinedAt = null;
     this.nextTime = null;

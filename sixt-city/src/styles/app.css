@@ -824,94 +824,49 @@ body,
 /* LOADER & NEON PINK BOOK MY CAR BUTTON */
 
 .gta-minimal-loader {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 268px;
-  padding: 15px 40px;
-  border-radius: 999px;
-  border: 5px solid #000000;
-  background: rgba(18, 9, 32, 0.9);
-  overflow: hidden;
-  box-shadow:
-    0 12px 34px rgba(229, 25, 155, 0.44),
-    0 0 26px rgba(255, 58, 168, 0.34);
-}
-
-.gta-minimal-loader::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 3px #f62ab3;
+  gap: 6px;
+  min-height: 62px;
   pointer-events: none;
-  z-index: 2;
+  user-select: none;
 }
 
-.gta-loader-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: linear-gradient(180deg, #43129a 0%, #d9149c 58%, #ff668c 100%);
-  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 0;
-}
-
-.gta-loader-fill::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.28) 50%,
-    transparent 80%
-  );
-  transform: translateX(-100%);
-  animation: gtaShimmer 1.8s ease-in-out infinite;
-}
-
-@keyframes gtaShimmer {
-  to {
-    transform: translateX(180%);
-  }
-}
-
-.gta-loader-content {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.gta-spinner-ring {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #ffffff;
-  animation: gtaSpin 0.75s linear infinite;
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.5));
-}
-
-@keyframes gtaSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.gta-loader-label {
+.gta-loader-dot {
   font-family: 'SixtCondensedBlack', 'Helvetica Neue', 'Anton', 'Oswald', sans-serif;
   font-stretch: condensed;
-  font-size: clamp(19px, 1.9vw, 24px);
+  font-size: clamp(44px, 4.4vw, 62px);
   font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  line-height: 1;
   color: #ffffff;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  -webkit-text-stroke: 4px #000000;
+  paint-order: stroke fill;
+  text-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.78),
+    0 0 18px rgba(255, 58, 168, 0.45);
+  animation: gtaDotPulse 1.2s ease-in-out infinite;
+}
+
+.gta-loader-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.gta-loader-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes gtaDotPulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.28;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
 }
 
 .gta-play-btn {
@@ -1664,6 +1619,42 @@ body,
 .radio-slot-off.selected {
   border-color: #e5262b;
   box-shadow: 0 0 0 4px rgba(229, 38, 43, 0.25), 0 0 32px rgba(229, 38, 43, 0.5);
+}
+
+.radio-slot-cara {
+  background: linear-gradient(160deg, #ff6a00, #c43d00);
+  opacity: 0.92;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.radio-cara-icon {
+  width: 34%;
+  height: 34%;
+  color: #fff;
+}
+
+.radio-cara-label {
+  font-family: 'Anton', 'Rajdhani', sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: #fff;
+}
+
+.radio-slot-cara.selected {
+  border-color: #fff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.25), 0 0 32px rgba(255, 106, 0, 0.7);
+}
+
+.radio-wheel-cara-text small {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  opacity: 0.75;
 }
 
 .radio-wheel-cover {
@@ -2579,10 +2570,84 @@ body,
 }
 
 .minimap-frame {
+  position: relative;
   border-radius: 50% !important;
   overflow: hidden;
   border: 1px solid var(--fx-line) !important;
   box-shadow: 0 0 0 4px rgba(8, 10, 14, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35) !important;
+}
+
+.minimap-landmark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 24px 12px;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 12, 18, 0) 0%,
+    rgba(10, 12, 18, 0.74) 36%,
+    rgba(10, 12, 18, 0.94) 100%
+  );
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+
+.minimap-landmark.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.minimap-landmark-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 118px;
+}
+
+.minimap-landmark-icon {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  color: #ffd166;
+  filter: drop-shadow(0 0 4px rgba(255, 209, 102, 0.55));
+}
+
+.minimap-landmark-name {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: #fbf8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.minimap-landmark-sub {
+  margin-top: 2px;
+  max-width: 82px;
+  font-family: var(--fx-mono);
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 209, 102, 0.84);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
 .minimap-street-bar {
@@ -3236,6 +3301,60 @@ body,
 
 .intro-chip-num { font-size: 9.5px; letter-spacing: 0.12em; }
 .intro-chip-num b { font: 400 15px/1 var(--fx-display); letter-spacing: 0.01em; }
+
+.intro-chip-other.editing {
+  align-items: center;
+  gap: 5px;
+  padding: 4px 5px 4px 8px;
+  background: rgba(255, 95, 0, 0.14);
+  border-color: var(--fx-accent);
+  box-shadow: 0 0 12px rgba(255, 95, 0, 0.25);
+  cursor: text;
+}
+
+.intro-chip-other input {
+  width: 28px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #ffffff;
+  font: 400 15px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  text-align: center;
+  outline: none;
+}
+
+.intro-chip-other input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.intro-chip-other .intro-chip-unit {
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.intro-chip-ok {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: var(--fx-accent);
+  color: #111216;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: filter 120ms ease;
+}
+
+.intro-chip-ok:hover {
+  filter: brightness(1.12);
+}
 
 .intro-chip-date input {
   position: absolute;
@@ -8434,7 +8553,8 @@ body,
 }
 
 /* insurance offer: the level card's glass, two lines */
-.ux-cover-card { overflow: hidden; }
+.ux-cover-card { overflow: hidden; max-width: calc(100vw - 32px); }
+.ux-cover-card .fx-level-title { white-space: normal; }
 .ux-cover-card .ux-cover-amount { color: #ff6b76; }
 .ux-cover-card .ux-cover-ok { color: #7ef2b0; }
 .ux-cover-card .ux-cover-timer { color: #ff6b76; font-weight: 700; }

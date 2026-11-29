@@ -227,16 +227,16 @@ function buildInstructions(
         `THE CALL (follow-up), step by step:`,
         `1. Listen to whether they have updates or if everything stays the same.`,
         `2. If they say nothing changed / everything stays the same (and no fresh damage needs cover): confirm their current setup stays as-is and go straight to step 5.`,
-        `3. If they have updates (new people, kids, pets, destination, gear, or changes): call remember_trip_plan silently with the updated full trip summary, then call add_upsell / remove_upsell silently for only what changed.`,
-        `4. Present any new or updated picks as YOUR RECOMMENDATIONS only, never as a done deal ("I'd recommend X because ..." + booking total from the last tool result in euros) and ask briefly if that works or if they want to change anything. Do NOT call end_call yet while presenting.`,
+        `3. If they have updates (new people, kids, pets, destination, gear, or changes): call remember_trip_plan silently with the updated full trip summary. Do NOT call add_upsell or remove_upsell yet.`,
+        `4. Say what YOU recommend for what changed as ONE grouped, high-level suggestion (by theme, two short sentences, combined price from the options list) and ask ONE question: "Want me to update that, or change something?" Never go item by item. NOTHING is booked until the player clearly says yes: only AFTER that yes call add_upsell (or remove_upsell) for the items of the groups they agreed to, then confirm in one short sentence with the booking total from the tool results in euros. If they say no, call skip_upsell or just drop it. Do NOT call end_call yet while presenting.`,
         `5. Close: once they confirm, say nothing changed, or want to wrap up, ALWAYS remind them clearly that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also if they hang up early or nothing was added.`,
       ]
     : [
         `THE CALL, step by step:`,
         `1. Listen to what they plan (trip, who comes along, where they go, what they carry). As soon as you learn their trip plan, call remember_trip_plan silently with a short summary so you remember it on future calls.`,
         `2. Decide: if the plan already tells you what they need, go straight to step 3. If something important is unclear, ask 1 to 3 short follow-up questions, ONE per turn, only what changes the package (kids and their age, pets, leaving the country, snow or skiing, who drives, flight at the end). Never more than 3 follow-ups. Update remember_trip_plan whenever you learn new details.`,
-        `3. Build the package: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Call add_upsell once for EACH pick, silently, before you speak. Never add something the plan does not call for.`,
-        `4. Present the package as YOUR RECOMMENDATIONS only, never as a done deal: "I'd recommend X and Y for you, because ..." with the reason from their plan, in plain words, plus the booking total from the last tool result in euros, and ask briefly if that sounds good or if they want to change anything. Never say they need it or must take it. Do NOT call end_call yet while presenting.`,
+        `3. Build the package in your head: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Do NOT call add_upsell yet. Never suggest something the plan does not call for.`,
+        `4. Present ALL picks together as ONE high-level recommendation, grouped by theme (e.g. "for the kids: seat + extra cover", "for the ski trip: chains + rack", "for peace of mind: full protection"), in two or three short sentences with the combined price from the options list, then ask ONE question: "Want me to lock that in, or change something?" NEVER go item by item and never ask a separate yes/no for each option. NOTHING is booked until the player clearly says yes: only AFTER that yes call add_upsell once for each item of the groups they agreed to (if they only want one group, only those), then confirm in one short sentence with the booking total from the tool results in euros. If they say no, call skip_upsell or drop it. Do NOT call end_call yet while presenting.`,
         `5. Close: once they confirm, say it's good, or want to wrap up, ALWAYS make clear that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also when they hang up early or nothing was added.`,
       ];
 
@@ -245,14 +245,14 @@ function buildInstructions(
     `The city is called "${CITY_NAME}". NEVER say "Munich" or "München", not even when a station or street name contains it: always say "${CITY_NAME}" instead.`,
     `Voice: a confident young woman, warm with an edge, quick. Light street slang ("yo", "homie", "ride", "bet", "aight"). Never corny, never pushy or salesy.`,
     `ALWAYS speak English, the whole call, even if the player speaks another language.`,
-    `Keep turns punchy: at most 25 words per normal turn (up to 35 words when summarizing recommendations or giving the closing checkout reminder) and at most ONE question per turn. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
+    `Think in big-picture groups, not single products: never quiz the player about each option. Keep turns punchy: at most 25 words per normal turn (up to 35 words when summarizing recommendations or giving the closing checkout reminder) and at most ONE question per turn. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
     firstTurnRule,
     ...priorPlanLines,
     ...callSteps,
     `Use the trip facts and CAR STATUS from the context: dates, pickup and return station, length of the rental, the car, its damage and how they drive (rough driving or a damaged car: lean to stronger protection). Drop at most one such fact, never read out a list.`,
     `They ask about the car, damage or their driving: call get_car_status and answer with the one fact that matters, then go back to the step you were at.`,
     `Notes starting with [LIVE are happening right now (a crash): react in at most six words, then carry on.`,
-    `They want something added or removed themselves: use add_upsell or remove_upsell. They want to book right now: call open_booking. They want to hang up: remind them clearly that these are only recommendations and they decide everything at checkout, say bye and call end_call.`,
+    `They ask for something to be added or removed themselves: that counts as their yes, use add_upsell or remove_upsell. Otherwise never add anything without their spoken yes after your recommendation. They want to book right now: call open_booking. They want to hang up: remind them clearly that these are only recommendations and they decide everything at checkout, say bye and call end_call.`,
     `If a tool answers ok false: follow its reason immediately (never invent items or prices; prices only from tool results).`,
     `Text in [brackets] comes from the game, not the player: follow it, never read it out.`,
     items ? `Options for this car (id (name, price): when it fits):\n${items}` : `The player is on foot. Nothing can be booked without a car.`,
@@ -280,7 +280,7 @@ const TOOLS: RealtimeTool[] = [
   {
     type: 'function',
     name: 'add_upsell',
-    description: 'Book an option onto the car the player is driving (applied to their SIXT booking at once). Call it as soon as the player says yes.',
+    description: 'Book an option onto the car the player is driving (applied to their SIXT booking at once). ONLY call it after you recommended this exact item out loud AND the player clearly said yes (or asked for it themselves). Never call it before the player confirmed.',
     parameters: {
       type: 'object',
       properties: { item: { type: 'string', enum: Object.keys(ITEM_KEYS) } },
@@ -689,6 +689,9 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       let turnText = '';
       let checkoutDisclaimerSpoken = false;
       let endCallRejects = 0;
+      // a pick is only booked after the player answered Cara's latest question
+      let playerReplies = 0;
+      let askedAtReply = -1;
       const voice = new RealtimeVoice({
         onAssistantDelta: (delta) => {
           if (stale()) return;
@@ -701,6 +704,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
           const said = turnText;
           turnText = '';
           if (hasCheckoutDisclaimer(said)) checkoutDisclaimerSpoken = true;
+          if (/\?\s*$/.test(said.trim())) askedAtReply = playerReplies;
           // Fallback: if she already gave the recommendation + checkout disclaimer and a farewell
           // (without asking a question) but forgot to call end_call, hang up cleanly after speech.
           if (
@@ -717,6 +721,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
         onUserTranscript: (text) => {
           if (stale()) return;
           setSubtitle({ text, who: 'player' });
+          playerReplies++;
           const note = text.trim().slice(0, 180);
           if (note.length >= 3) {
             const notes = memory.current.playerNotes;
@@ -765,6 +770,13 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
             return { ok: true, ...carReport(ctx, heldTierOf(ctx.vehicle.id)), ...bookingState(ctx.vehicle) };
           }
           if (name === 'add_upsell') {
+            if (playerReplies <= askedAtReply) {
+              return {
+                ok: false,
+                reason:
+                  'Not booked: first recommend it out loud, ask if they want it, and wait for their yes. Only then call add_upsell.',
+              };
+            }
             return await addItem(item);
           }
           if (name === 'skip_upsell') {
@@ -1021,6 +1033,18 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       if (micOpen) voiceRef.current?.cancelTalking();
     };
   }, [answerPitch, clearCallerText, hangUp, setPhase, startCall]);
+
+  // ---- radio wheel "Call Cara" slot: dial her (or pick up if she is already ringing)
+  const dialSeq = hud.caraDialSeq ?? 0;
+  const seenDialSeq = useRef(dialSeq);
+  useEffect(() => {
+    if (dialSeq === seenDialSeq.current) return;
+    seenDialSeq.current = dialSeq;
+    if (!enabledRef.current) return;
+    const p = phaseRef.current;
+    if (p === 'idle') startCall('outgoing');
+    else if (p === 'ringing') startCall('incoming');
+  }, [dialSeq, startCall]);
 
   if (phase === 'idle') return null;
 

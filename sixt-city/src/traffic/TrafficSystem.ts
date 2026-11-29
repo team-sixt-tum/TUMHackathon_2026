@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TrafficAudioSource } from '../audio/trafficEngineVoices';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { VEHICLE_REGISTRY } from '../config/vehicleRegistry';
 import {
@@ -215,6 +216,24 @@ export class TrafficSystem {
         driverOutfit: c.driverNpc?.outfitId ?? null,
       };
     });
+  }
+
+  /** Position and speed of every traffic car, for the engine sounds of passing traffic */
+  public collectAudioSources(out: TrafficAudioSource[]): void {
+    out.length = 0;
+    for (const c of this.cars) {
+      const pose = c.driver.getPose();
+      out.push({
+        key: c.id,
+        vehicleId: c.config.id,
+        horsepower: c.config.specs.horsepower,
+        redlineRpm: c.config.physics.redlineRpm ?? 6800,
+        topSpeed: c.config.physics.maxSpeedKmh / 3.6,
+        x: pose.x,
+        z: pose.z,
+        speed: pose.speed,
+      });
+    }
   }
 
   /** Nearest ambient traffic car the player on foot can board with F */

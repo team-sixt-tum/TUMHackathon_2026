@@ -312,8 +312,8 @@ export class RendererManager {
     this.sunLight.shadow.camera.right = shadowExtent;
     this.sunLight.shadow.camera.top = shadowExtent;
     this.sunLight.shadow.camera.bottom = -shadowExtent;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.normalBias = 0.11;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
     // shadow-only proxies (cars) live on layer 1, which only the shadow camera renders
@@ -341,9 +341,12 @@ export class RendererManager {
     if (!this.directRender) {
       const width = Math.max(1, container.clientWidth || window.innerWidth);
       const height = Math.max(1, container.clientHeight || window.innerHeight);
-      // half-float target for the post chain (MSAA here costs ~40 % frame time, so lines are made
-      // wide enough instead, see streetDetails / SixtPopup)
-      this.composerTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
+      // half-float target for the post chain. 4x MSAA smooths car bodies / wheel arches / trims
+      // (FXAA alone leaves them lumpy); costs some frame time, the adaptive scale absorbs it
+      this.composerTarget = new THREE.WebGLRenderTarget(width, height, {
+        type: THREE.HalfFloatType,
+        samples: this.mobileMode ? 0 : 4,
+      });
       this.composer = new EffectComposer(this.renderer, this.composerTarget);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       // Half-resolution bloom cuts blur VRAM & Metal fill-rate by 75% with identical soft glow
@@ -547,7 +550,7 @@ export class RendererManager {
     this.frameTimeAcc = 0;
     this.frameCount = 0;
     if (this.showroom) return;
-    const floor = this.mobileMode ? 0.65 : this.detailBoost ? 0.85 : 0.65;
+    const floor = this.mobileMode ? 0.65 : this.detailBoost ? 1 : 0.82;
     let next = this.renderScale;
     // wide dead band so the resolution does not oscillate
     const slowThreshold = this.mobileMode ? 1 / 32 : 1 / 45;
@@ -564,7 +567,7 @@ export class RendererManager {
   public setDetailBoost(on: boolean): void {
     if (on === this.detailBoost) return;
     this.detailBoost = on;
-    if (on && !this.mobileMode) this.renderScale = Math.max(this.renderScale, 0.85);
+    if (on && !this.mobileMode) this.renderScale = 1;
     this.applyPixelRatio();
   }
 
@@ -616,7 +619,7 @@ export class RendererManager {
       : this.showroom
         ? Math.max(preset.maxPixelRatio, 1.75)
         : this.detailBoost
-          ? Math.max(preset.maxPixelRatio, 1.5)
+          ? Math.max(preset.maxPixelRatio, 2)
           : preset.maxPixelRatio;
     const ratio = Math.min(window.devicePixelRatio || 1, cap) * this.renderScale;
     this.renderer.setPixelRatio(ratio);

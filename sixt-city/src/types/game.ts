@@ -81,6 +81,8 @@ export interface VehicleSpecs {
 
 export interface VehicleConfig {
   id: string;
+  /** rebuild the body-paint vertex normals (models whose factory normals show creases / dents) */
+  smoothBodyNormals?: boolean;
   displayName: string;
   brand: string;
   category: VehicleCategory;
@@ -272,6 +274,8 @@ export interface HudSnapshot {
   radioWheelOpen: boolean;
   /** Highlighted song in the radio wheel */
   radioWheelSelected: number;
+  /** Bumped every time the player dials Cara from the radio wheel */
+  caraDialSeq: number;
   /** On-foot sticker wheel (K while walking) is open */
   stickerWheelOpen: boolean;
   /** Highlighted sticker index in STICKER_CATALOG */
@@ -285,6 +289,8 @@ export interface HudSnapshot {
   playerYaw: number;
   cameraYaw: number;
   currentStreet: string;
+  /** Nearby named landmark (Sehenswürdigkeit), shown integrated inside the minimap */
+  currentLandmark: string | null;
   /** 0..1 loading progress and the current loading step (start screen) */
   loadProgress: number;
   loadStage: string;

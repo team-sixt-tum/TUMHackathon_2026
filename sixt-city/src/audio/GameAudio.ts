@@ -1,3 +1,6 @@
+import { enginePowerNorm, preloadEngineSamples, type EngineSoundProfile } from './engineSoundProfiles';
+import { EngineCharacter, EngineSynth, getCachedEngineSample, loadEngineSample } from './engineSynth';
+import { TrafficEngineVoices, type TrafficAudioSource, type TrafficListener } from './trafficEngineVoices';
 import {
   MUSIC_DUCK_CALL,
   MUSIC_DUCK_RINGING,
@@ -28,6 +31,8 @@ const WASTED_VOICE_URL = '/audio/sfx/wasted-voice.wav';
  * Procedural vehicle audio (Web Audio API, no sample files):
  * combustion engine (detuned oscillators -> waveshaper -> lowpass with idle "lope"),
  * electric motor whine, tyre squeal, wind/road noise and collision thuds.
+ * The driven car's engine is a per-car synth (engineSynth.ts, engineSoundProfiles.ts) with its own
+ * gearbox, turbo, start-up and overrun behaviour; nearby traffic gets engines too.
  * Plus a radio: a fixed-order playlist of music files (see config/radioConfig.ts) on its own
  * music ducking bus alongside the SFX bus, feeding a limited master bus.
  * The AudioContext is created lazily on the first user gesture (browser autoplay policy).
@@ -39,6 +44,16 @@ export interface VehicleAudioState {
   inside: boolean;
   electric: boolean;
   cylinders: number;
+  /** The driven car's engine voice (see engineSoundProfiles.ts); a generic synth engine without it */
+  sound?: EngineSoundProfile;
+  /** Scales loudness and bite; defaults to a mid-range car */
+  horsepower?: number;
+  /** Defaults to 6800 */
+  redlineRpm?: number;
+  /** Top speed in m/s. With it the engine sound runs its own slower gearbox (see soundRpm) */
+  topSpeed?: number;
+  /** 1 healthy .. 0.62 badly damaged engine: a hurt engine misfires and hunts */
+  engineHealth?: number;
   rpm: number;
   /** 0..1 */
   throttle: number;
@@ -54,6 +69,22 @@ export interface VehicleAudioState {
   radioScale?: number;
 }
 
+/** Tickover speed of the engine sound (matches VehicleController's idle) */
+const SOUND_IDLE_RPM = 850;
+/**
+ * The engine sound's gears, relative to top gear (top gear reaches the redline at top speed).
+ * Paced after an onboard recording of a sports car accelerating through the gears: each upshift
+ * drops the revs by about a quarter (ratios 1.45 apart, a little wider than the recording's 1.36
+ * because the smoothed revs lag the gearing), after a smooth climb of a couple of seconds.
+ */
+const SOUND_GEAR_RATIOS = [3.05, 2.1, 1.45, 1.0];
+/** Seconds a sound gear is held before the next shift may come */
+const SOUND_SHIFT_HOLD = 1.1;
+/** Seconds the revs stay raised after the engine fires up */
+const START_FLARE_TIME = 1.3;
+/** Level of the car engine synth in the mix, and how much of it is left at tickover */
+const CAR_ENGINE_LEVEL = 1;
+const CAR_ENGINE_IDLE_LEVEL = 0.28;
 const MASTER_VOLUME = 0.5;
 const LEGACY_CALL_TOKEN = 'game-audio-call';
 const CARA_CALL_TOKEN = 'game-audio-cara-call';
@@ -74,6 +105,46 @@ export class GameAudio {
   private engGain!: GainNode;
   private engFilter!: BiquadFilterNode;
   private engOsc: Array<{ osc: OscillatorNode; mult: number }> = [];
+  /** Generic fallback engine output; silenced while a car's own engine synth plays */
+  private synthGain!: GainNode;
+  // --- the driven car's engine: a firing-order-aware synth (engineSynth.ts) built per car
+  private carEngine: {
+    profile: EngineSoundProfile;
+    redline: number;
+    synth: EngineSynth;
+    character: EngineCharacter;
+  } | null = null;
+  private carEngineFilter!: BiquadFilterNode;
+  private carEngineGain!: GainNode;
+  // --- turbocharger of the driven car: whistle under boost, hiss when the throttle snaps shut
+  private turboOsc!: OscillatorNode;
+  private turboGain!: GainNode;
+  private turboHissFilter!: BiquadFilterNode;
+  private turboHissGain!: GainNode;
+  private blowOffGain!: GainNode;
+  private boost = 0;
+  private turboNoiseTargets: BiquadFilterNode[] = [];
+  private prevEngineThrottle = 0;
+  // --- the sound's own gearbox: fewer, longer gears than the physics so shifts are unhurried
+  private soundGear = 0;
+  private soundRpmValue = SOUND_IDLE_RPM;
+  private soundShiftHold = 0;
+  /** Seconds left of the current shift's interruption, and its direction (1 up, -1 down) */
+  private soundShiftLeft = 0;
+  private soundShiftDir = 0;
+  /** An upshift happened this frame (for the exhaust crack) */
+  private soundUpshifted = false;
+  // --- start-up: starter motor, then the revs flare and settle
+  private engineRunning = false;
+  private crankUntil = 0;
+  private startFlare = 0;
+  private startFlareRpm = 0;
+  private smoothedThrottle = 0;
+  private roadGain!: GainNode;
+  private roadFilter!: BiquadFilterNode;
+  private trafficVoices: TrafficEngineVoices | null = null;
+  private trafficUpdatedAt = -1;
+  private lastUpdateTime = 0;
   private lfo!: OscillatorNode;
   private lfoGain!: GainNode;
   private evOsc!: OscillatorNode;
@@ -198,9 +269,46 @@ export class GameAudio {
     this.lfoGain.connect(pre.gain);
     this.lfo.start();
     pre.connect(shaper);
-    shaper.connect(this.engFilter);
+    this.synthGain = ctx.createGain();
+    shaper.connect(this.synthGain);
+    this.synthGain.connect(this.engFilter);
     this.engFilter.connect(this.engGain);
     this.engGain.connect(this.sfxBus);
+    // the car engine synth plugs in here: cabin/voice muffling, then its level in the mix
+    this.carEngineFilter = ctx.createBiquadFilter();
+    this.carEngineFilter.type = 'lowpass';
+    this.carEngineFilter.frequency.value = 20000;
+    this.carEngineFilter.Q.value = 0.5;
+    this.carEngineGain = ctx.createGain();
+    this.carEngineGain.gain.value = 0;
+    this.carEngineFilter.connect(this.carEngineGain);
+    this.carEngineGain.connect(this.sfxBus);
+    // turbo layers share the engine's cabin filter and level
+    this.turboOsc = ctx.createOscillator();
+    this.turboOsc.type = 'sine';
+    this.turboOsc.frequency.value = 2500;
+    this.turboGain = ctx.createGain();
+    this.turboGain.gain.value = 0;
+    this.turboOsc.connect(this.turboGain);
+    this.turboGain.connect(this.carEngineFilter);
+    this.turboOsc.start();
+    this.turboHissFilter = ctx.createBiquadFilter();
+    this.turboHissFilter.type = 'bandpass';
+    this.turboHissFilter.frequency.value = 5000;
+    this.turboHissFilter.Q.value = 1.5;
+    this.turboHissGain = ctx.createGain();
+    this.turboHissGain.gain.value = 0;
+    this.turboHissFilter.connect(this.turboHissGain);
+    this.turboHissGain.connect(this.carEngineFilter);
+    const blowOffFilter = ctx.createBiquadFilter();
+    blowOffFilter.type = 'bandpass';
+    blowOffFilter.frequency.value = 2600;
+    blowOffFilter.Q.value = 0.9;
+    this.blowOffGain = ctx.createGain();
+    this.blowOffGain.gain.value = 0;
+    blowOffFilter.connect(this.blowOffGain);
+    this.blowOffGain.connect(this.carEngineFilter);
+    this.turboNoiseTargets = [this.turboHissFilter, blowOffFilter];
 
     // --- electric motor whine
     this.evGain = ctx.createGain();
@@ -231,6 +339,8 @@ export class GameAudio {
       return src;
     };
 
+    for (const target of this.turboNoiseTargets) noise().connect(target);
+
     // tyre squeal
     this.tyreGain = ctx.createGain();
     this.tyreGain.gain.value = 0;
@@ -252,6 +362,19 @@ export class GameAudio {
     this.windFilter.connect(this.windGain);
     this.windGain.connect(this.sfxBus);
 
+    // tyre roll: the steady roar of rubber on tarmac, separate from squeal
+    this.roadGain = ctx.createGain();
+    this.roadGain.gain.value = 0;
+    this.roadFilter = ctx.createBiquadFilter();
+    this.roadFilter.type = 'bandpass';
+    this.roadFilter.frequency.value = 500;
+    this.roadFilter.Q.value = 0.6;
+    noise().connect(this.roadFilter);
+    this.roadFilter.connect(this.roadGain);
+    this.roadGain.connect(this.sfxBus);
+
+    this.trafficVoices = new TrafficEngineVoices(ctx, this.sfxBus);
+
     // ambient vehicle fire crackle/roar
     this.fireGain = ctx.createGain();
     this.fireGain.gain.value = 0;
@@ -268,6 +391,7 @@ export class GameAudio {
     void this.preloadCustomWastedSfx(ctx);
     void this.preloadWastedVoice(ctx);
     this.preloadNpcBumpVoices(ctx);
+    preloadEngineSamples(ctx);
     if (this.suspended) void ctx.suspend();
   }
 
@@ -905,6 +1029,159 @@ export class GameAudio {
     this.syncRadioPlayback();
   }
 
+  /**
+   * Out of the car: the next engine must start from tickover, not from wherever the last drive
+   * left the revs, gear and boost (that glide down was audible on getting into a car).
+   */
+  private resetCarEngineState(t: number): void {
+    this.soundGear = 0;
+    this.soundShiftHold = 0;
+    this.soundShiftLeft = 0;
+    this.soundRpmValue = SOUND_IDLE_RPM;
+    this.engineRunning = false;
+    this.crankUntil = 0;
+    this.startFlare = 0;
+    this.smoothedThrottle = 0;
+    this.boost = 0;
+    this.prevEngineThrottle = 0;
+    this.lastUpdateTime = t;
+    this.turboGain.gain.setTargetAtTime(0, t, 0.05);
+    this.turboHissGain.gain.setTargetAtTime(0, t, 0.05);
+  }
+
+  private carIdleRpm(sound?: EngineSoundProfile): number {
+    return sound?.preset.physical.idleRpm ?? SOUND_IDLE_RPM;
+  }
+
+  /** The synth for this car's engine, rebuilt when the driven car (or its rev range) changes */
+  private useCarEngine(ctx: AudioContext, profile: EngineSoundProfile, redline: number): NonNullable<GameAudio['carEngine']> {
+    const current = this.carEngine;
+    if (current && current.profile === profile && current.redline === redline) return current;
+    current?.synth.dispose();
+    const idleRpm = this.carIdleRpm(profile);
+    const preset = { ...profile.preset, physical: { idleRpm, maxRpm: redline } };
+    const sampleUrl = preset.sample?.url;
+    const loadUrl = preset.sample?.loadUrl;
+    const cachedSample = sampleUrl ? getCachedEngineSample(ctx, sampleUrl) : null;
+    const cachedLoad = loadUrl ? getCachedEngineSample(ctx, loadUrl) : null;
+    const synth = new EngineSynth(ctx, preset, cachedSample, cachedLoad);
+    if (sampleUrl && !cachedSample) {
+      void loadEngineSample(ctx, sampleUrl).then((buf) => {
+        if (buf) synth.attachSample(buf);
+      });
+    }
+    if (loadUrl && !cachedLoad) {
+      void loadEngineSample(ctx, loadUrl).then((buf) => {
+        if (buf) synth.attachLoadSample(buf);
+      });
+    }
+    synth.output.connect(this.carEngineFilter);
+    if (!this.engineRunning) this.soundRpmValue = idleRpm;
+    // a new engine fades in from silence while its filters and compressor settle
+    this.carEngineGain.gain.cancelScheduledValues(ctx.currentTime);
+    this.carEngineGain.gain.setValueAtTime(0, ctx.currentTime);
+    this.carEngine = { profile, redline, synth, character: new EngineCharacter(preset) };
+    return this.carEngine;
+  }
+
+  /**
+   * Revs the engine sound follows. The physics gearbox has up to eight short gears and an arcade
+   * car runs through them in a couple of seconds, which sounds frantic. The sound has its own four
+   * long gears instead: revs climb smoothly through each one and drop by a quarter at a shift.
+   */
+  private soundRpm(s: VehicleAudioState, redline: number, dt: number): number {
+    const gearbox = s.sound?.gearbox;
+    const idleRpm = this.carIdleRpm(s.sound);
+    this.soundUpshifted = false;
+    if (this.soundShiftLeft > 0) this.soundShiftLeft -= dt;
+    let target: number;
+    if (!s.active) {
+      this.soundGear = 0;
+      this.soundShiftHold = 0;
+      target = idleRpm;
+    } else if (!s.topSpeed || !gearbox) {
+      target = s.rpm;
+    } else {
+      const speedShare = Math.min(1.05, Math.abs(s.speed) / s.topSpeed);
+      const rpmIn = (gear: number): number => redline * 0.95 * speedShare * SOUND_GEAR_RATIOS[gear];
+      // each gearbox has its own shift points: comfort cars shift early, sporty ones hold the gear
+      const upshiftAt = redline * (gearbox.revs[0] + (gearbox.revs[1] - gearbox.revs[0]) * s.throttle);
+      this.soundShiftHold -= dt;
+      if (this.soundShiftHold <= 0) {
+        if (rpmIn(this.soundGear) > upshiftAt && this.soundGear < SOUND_GEAR_RATIOS.length - 1) {
+          this.soundGear++;
+          this.soundShiftHold = SOUND_SHIFT_HOLD;
+          this.soundShiftLeft = gearbox.shiftTime;
+          this.soundShiftDir = 1;
+          this.soundUpshifted = true;
+        } else if (this.soundGear > 0 && rpmIn(this.soundGear - 1) < upshiftAt * 0.55) {
+          this.soundGear--;
+          this.soundShiftHold = SOUND_SHIFT_HOLD;
+          this.soundShiftLeft = gearbox.shiftTime;
+          this.soundShiftDir = -1;
+        }
+      }
+      target = rpmIn(this.soundGear);
+      // pulling away: revs rise before the car moves
+      if (this.soundGear === 0) target = Math.max(target, idleRpm + s.throttle * 900);
+      // spinning or sliding driven wheels let the engine rev away from the road speed
+      if (this.soundGear <= 1) target += Math.min(1, s.slip) * s.throttle * redline * 0.24;
+      target = Math.min(redline * 1.02, Math.max(idleRpm, target));
+    }
+    // just started: the revs flare, then settle to tickover
+    if (this.startFlare > 0) {
+      this.startFlare -= dt;
+      const left = Math.max(0, this.startFlare / START_FLARE_TIME);
+      target = Math.max(target, idleRpm + this.startFlareRpm * left * left);
+    }
+    // revs follow the car closely on the way up; at a shift they fall as fast as that gearbox shifts
+    const fall = gearbox ? Math.min(14, Math.max(5, 2.6 / gearbox.shiftTime)) : 9;
+    const rate = target > this.soundRpmValue ? 7 : fall;
+    this.soundRpmValue += (target - this.soundRpmValue) * Math.min(1, rate * dt);
+    return this.soundRpmValue;
+  }
+
+  /** Starter motor: a whirr chopped by the compression strokes of this engine */
+  private playStarter(ctx: AudioContext, t: number, duration: number, cylinders: number, level: number): void {
+    const whirr = ctx.createOscillator();
+    whirr.type = 'sawtooth';
+    whirr.frequency.setValueAtTime(88, t);
+    whirr.frequency.linearRampToValueAtTime(128, t + duration);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 850;
+    band.Q.value = 1.6;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.6;
+    // cranking at roughly 220 rpm: one compression stroke per cylinder every two turns
+    const strokes = ctx.createOscillator();
+    strokes.type = 'sine';
+    strokes.frequency.value = (220 / 120) * cylinders;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.4;
+    strokes.connect(depth).connect(chop.gain);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(0.11 * level, t + 0.04);
+    env.gain.setValueAtTime(0.11 * level, t + duration - 0.05);
+    env.gain.linearRampToValueAtTime(0, t + duration + 0.04);
+    whirr.connect(band).connect(chop).connect(env).connect(this.sfxBus);
+    for (const osc of [whirr, strokes]) {
+      osc.start(t);
+      osc.stop(t + duration + 0.08);
+    }
+  }
+
+  /**
+   * Engines of the traffic near the listener (see trafficEngineVoices.ts). Call every frame while
+   * the world is live; the voices fade out on their own when the calls stop.
+   */
+  public updateTraffic(listener: TrafficListener, sources: readonly TrafficAudioSource[], dt: number): void {
+    if (!this.ctx || !this.trafficVoices) return;
+    this.trafficUpdatedAt = this.ctx.currentTime;
+    this.trafficVoices.update(listener, sources, dt);
+  }
+
   public update(s: VehicleAudioState): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -913,8 +1190,14 @@ export class GameAudio {
     const on = s.active ? 1 : 0;
     const voiceActive = this.isVoiceActive();
     const engScale = (s.engineScale ?? 1) * (voiceActive ? 0.65 : 1);
+    if (this.trafficUpdatedAt >= 0 && t - this.trafficUpdatedAt > 0.3) {
+      this.trafficUpdatedAt = -1;
+      this.trafficVoices?.silence();
+    }
 
     if (s.electric) {
+      this.carEngineGain.gain.setTargetAtTime(0, t, k);
+      this.resetCarEngineState(t);
       this.engGain.gain.setTargetAtTime(0, t, k);
       // motor whine rises with speed, capped so it never turns piercing at top speed
       const f = 140 + Math.min(s.speed, 32) * 30;
@@ -922,7 +1205,114 @@ export class GameAudio {
       this.evOsc2.frequency.setTargetAtTime(f * 1.5, t, 0.05);
       const vol = on * (0.012 + Math.min(1, s.speed / 40) * 0.04 + s.throttle * 0.024);
       this.evGain.gain.setTargetAtTime(vol * (s.inside ? 0.65 : 1) * engScale, t, k);
+    } else if (s.sound) {
+      this.engGain.gain.setTargetAtTime(0, t, k);
+      const redline = s.redlineRpm ?? 6800;
+      const dt = Math.min(0.1, Math.max(0, t - this.lastUpdateTime));
+      this.lastUpdateTime = t;
+      const engine = this.useCarEngine(ctx, s.sound, redline);
+      const sporty = engine.synth.preset.character.backfire;
+      // getting into a parked car: the starter turns it over, the engine catches and flares.
+      // Full hybrids pull away on the motor, so their engine joins in without a starter.
+      if (on && !this.engineRunning) {
+        this.engineRunning = true;
+        if (Math.abs(s.speed) < 2 && s.sound.hybrid < 0.5) {
+          const cylinders = s.sound.preset.layout.cylinders;
+          const crank = 0.4 + 0.04 * cylinders;
+          this.playStarter(ctx, t, crank, cylinders, (s.inside ? 0.7 : 1) * engScale);
+          this.crankUntil = t + crank;
+          this.startFlareRpm = 450 + 1000 * sporty;
+        }
+      } else if (!on) {
+        this.engineRunning = false;
+      }
+      const cranking = t < this.crankUntil;
+      const idleRpm = this.carIdleRpm(s.sound);
+      if (!cranking && this.crankUntil > 0) {
+        this.crankUntil = 0;
+        this.startFlare = START_FLARE_TIME;
+        this.soundRpmValue = idleRpm + this.startFlareRpm;
+        engine.character.pop(0.5 * sporty);
+      }
+      const rpm = this.soundRpm(s, redline, dt);
+      const rpmNorm = Math.min(1, rpm / redline);
+      // the gearbox takes the drive away for a moment at a shift: a slurred automatic barely
+      // closes the throttle, a manual lifts off completely, sporty ones blip it on the way down
+      const gearbox = s.sound.gearbox;
+      const shifting = this.soundShiftLeft > 0;
+      let pedal = s.throttle;
+      if (shifting) {
+        pedal *= 1 - gearbox.lift;
+        if (this.soundShiftDir < 0 && s.throttle < 0.2) pedal = Math.max(pedal, 0.55 * gearbox.blip);
+      }
+      // the engine answers the pedal with a short lag, not instantly
+      this.smoothedThrottle += (pedal - this.smoothedThrottle) * Math.min(1, dt / (shifting ? 0.03 : 0.07));
+      const throttle = this.smoothedThrottle;
+      // how hard the engine works: throttle opening times a torque curve that builds with revs,
+      // and a turbo engine only gives its all once the boost is there
+      const torque = 0.45 + 0.55 * Math.sin(rpmNorm * Math.PI * 0.5);
+      const load = throttle * torque * (1 - 0.3 * s.sound.turbo.whistle * (1 - this.boost));
+      if (this.soundUpshifted && s.throttle > 0.6) engine.character.pop(gearbox.crack * s.throttle * (0.5 + 0.5 * rpmNorm));
+      const health = s.engineHealth ?? 1;
+      engine.synth.set(
+        engine.character.update(
+          {
+            rpm,
+            throttle,
+            load,
+            limiter: rpm >= redline * 0.985 && s.throttle > 0.9 ? 1 : 0,
+            shifting,
+            rough: Math.min(1, Math.max(0, (1 - health) / 0.38)),
+          },
+          dt
+        ),
+        s.inside ? 1 : 0
+      );
+      // turbo: boost builds with load once the revs are up, lags by the spool time, and is
+      // dumped with a hiss when the throttle snaps shut
+      const turbo = s.sound.turbo;
+      const revs = Math.min(1, Math.max(0, (rpmNorm - 0.22) / 0.33));
+      const boostTarget = throttle * torque * revs * revs * (3 - 2 * revs);
+      this.boost += (boostTarget - this.boost) * Math.min(1, dt / (boostTarget > this.boost ? turbo.spool : 0.12));
+      if (dt > 0 && (this.prevEngineThrottle - throttle) / dt > 2.5 && this.boost > 0.35 && !shifting) {
+        const g = this.blowOffGain.gain;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(0, t);
+        g.linearRampToValueAtTime(0.5 * turbo.blowOff * this.boost, t + 0.012);
+        g.setTargetAtTime(0, t + 0.012, 0.09);
+        this.boost *= 0.3;
+      }
+      this.prevEngineThrottle = throttle;
+      this.turboOsc.frequency.setTargetAtTime(2400 + this.boost * 4200 + rpmNorm * 1600, t, 0.08);
+      this.turboGain.gain.setTargetAtTime(turbo.whistle * this.boost * this.boost * 0.05, t, 0.08);
+      this.turboHissFilter.frequency.setTargetAtTime(3500 + this.boost * 3500, t, 0.08);
+      this.turboHissGain.gain.setTargetAtTime(turbo.whistle * this.boost * 0.06, t, 0.08);
+      // hybrids: electric motor whine at low load, drowned out once the engine works
+      const evHz = 140 + Math.min(s.speed, 32) * 30;
+      this.evOsc.frequency.setTargetAtTime(evHz, t, 0.05);
+      this.evOsc2.frequency.setTargetAtTime(evHz * 1.5, t, 0.05);
+      this.evGain.gain.setTargetAtTime(
+        on * s.sound.hybrid * (0.006 + Math.min(1, s.speed / 25) * 0.022) * (1 - 0.8 * load) * (s.inside ? 0.65 : 1) * engScale,
+        t,
+        k
+      );
+      // the cockpit view hears the engine through this car's own insulation; voice calls muffle it
+      this.carEngineFilter.frequency.setTargetAtTime(
+        (s.inside ? s.sound.cabinHz : 20000) * (voiceActive ? 0.4 : 1),
+        t,
+        k
+      );
+      // Mixed like an onboard recording: once the car is moving the engine is always present
+      // (the synth itself gets quieter off the throttle, which is partly made up here), tickover
+      // stays quiet, and more powerful cars are louder.
+      const moving = Math.min(1, Math.max(0, (rpm - (idleRpm + 100)) / 1050));
+      const presence = CAR_ENGINE_IDLE_LEVEL + (1 - CAR_ENGINE_IDLE_LEVEL) * moving * moving * (3 - 2 * moving);
+      const loudness = 0.8 + 0.4 * enginePowerNorm(s.horsepower ?? 350);
+      const level = on * CAR_ENGINE_LEVEL * loudness * presence * (1.25 - 0.25 * load);
+      this.carEngineGain.gain.setTargetAtTime(cranking ? 0 : level * (s.inside ? 0.68 : 1) * engScale, t, cranking ? 0.01 : k);
     } else {
+      this.carEngineGain.gain.setTargetAtTime(0, t, k);
+      this.resetCarEngineState(t);
       this.evGain.gain.setTargetAtTime(0, t, k);
       // half of the four-stroke firing frequency
       const f = Math.max(18, (s.rpm / 60) * (s.cylinders / 4));
@@ -942,8 +1332,17 @@ export class GameAudio {
 
     this.tyreGain.gain.setTargetAtTime(on * Math.min(0.12, s.slip * 0.14), t, 0.05);
     this.tyreFilter.frequency.setTargetAtTime(1200 + Math.min(800, s.speed * 16), t, 0.1);
-    this.windGain.gain.setTargetAtTime(on * Math.min(0.16, Math.pow(s.speed / 60, 1.6) * 0.16), t, 0.1);
+    // each body lets in its own share of wind and tyre noise (open roof, sports tyres, SUV insulation)
+    const windChar = s.sound?.wind ?? 1;
+    const roadChar = s.sound?.road ?? 1;
+    this.windGain.gain.setTargetAtTime(on * Math.min(0.2, Math.pow(s.speed / 60, 1.6) * 0.16 * windChar), t, 0.1);
     this.windFilter.frequency.setTargetAtTime(300 + s.speed * 16, t, 0.1);
+    this.roadGain.gain.setTargetAtTime(
+      on * Math.min(0.09, Math.pow(Math.abs(s.speed) / 45, 1.2) * 0.07 * roadChar) * (s.inside ? 1 : 0.7),
+      t,
+      0.1
+    );
+    this.roadFilter.frequency.setTargetAtTime(380 + Math.min(700, Math.abs(s.speed) * 14), t, 0.1);
 
     const fire = s.fireIntensity ?? 0;
     this.fireGain.gain.setTargetAtTime(fire * 0.2, t, 0.12);

@@ -17,6 +17,7 @@ interface SharedNaviAssets {
   ctx: CanvasRenderingContext2D;
   tex: THREE.CanvasTexture;
   screenMat: THREE.MeshBasicMaterial;
+  screenDamageMat: THREE.MeshStandardMaterial;
   bezelMat: THREE.MeshStandardMaterial;
   accentMat: THREE.MeshStandardMaterial;
   unitBoxGeo: THREE.BoxGeometry;
@@ -30,6 +31,16 @@ let lastDistBucket = -1;
 let lastLabel = '';
 let lastPhase = '';
 let lastCarPlay = false;
+let lastDamagedNaviScreen: THREE.Mesh | null = null;
+let sharedNaviDamaged = false;
+
+const NAVI_CHARRED_COLOR = new THREE.Color('#171413');
+const NAVI_EMBER_COLOR = new THREE.Color('#ff3d00');
+const NAVI_BLACK = new THREE.Color('#000000');
+const NAVI_SCREEN_BASE_COLOR = new THREE.Color('#d4d7e0');
+const NAVI_BEZEL_BASE_COLOR = new THREE.Color('#0c0e13');
+const NAVI_ACCENT_BASE_COLOR = new THREE.Color('#ff5f00');
+const NAVI_ACCENT_BASE_EMISSIVE = new THREE.Color('#ff5500');
 
 function getSharedAssets(): SharedNaviAssets {
   if (shared) return shared;
@@ -46,11 +57,18 @@ function getSharedAssets(): SharedNaviAssets {
     ctx,
     tex,
     // Strictly below bloom threshold so the tiny cabin screen stays razor-sharp in cockpit view
-    screenMat: new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color('#d4d7e0') }),
-    bezelMat: new THREE.MeshStandardMaterial({ color: '#0c0e13', roughness: 0.28, metalness: 0.45 }),
+    screenMat: new THREE.MeshBasicMaterial({ map: tex, color: NAVI_SCREEN_BASE_COLOR.clone() }),
+    // Swapped onto the driven car's navi screen while burning/wrecked so it chars & glows red with the cabin
+    screenDamageMat: new THREE.MeshStandardMaterial({
+      map: tex,
+      color: NAVI_SCREEN_BASE_COLOR.clone(),
+      roughness: 0.35,
+      metalness: 0.12,
+    }),
+    bezelMat: new THREE.MeshStandardMaterial({ color: NAVI_BEZEL_BASE_COLOR.clone(), roughness: 0.28, metalness: 0.45 }),
     accentMat: new THREE.MeshStandardMaterial({
-      color: '#ff5f00',
-      emissive: '#ff5500',
+      color: NAVI_ACCENT_BASE_COLOR.clone(),
+      emissive: NAVI_ACCENT_BASE_EMISSIVE.clone(),
       emissiveIntensity: 0.5,
       roughness: 0.35,
     }),
@@ -492,6 +510,7 @@ export function createDashboardNaviDisplay(config: VehicleConfig, visuals: Built
   screen.position.set(0, 0.001, -(d * 0.5 + 0.001));
   screen.rotation.y = Math.PI;
   g.add(screen);
+  g.userData.screenMesh = screen;
 
   // Thin SIXT-orange lower accent hairline
   const trim = new THREE.Mesh(a.unitBoxGeo, a.accentMat);
@@ -553,4 +572,84 @@ export function updateSharedDashboardNavi(
 
   drawNaviCanvas(shared.ctx, relAngle, dist, target.label, target.phase, hasCarPlay);
   shared.tex.needsUpdate = true;
+}
+
+/**
+ * Syncs the driven car's Dashboard Navi screen, bezel, and accent hairline with VehicleDamage
+ * charring & red ember glow (and restores them cleanly on repair or when exiting the car).
+ */
+export function updateSharedDashboardNaviDamage(
+  dashNavi: THREE.Group | null,
+  scorch: number,
+  emberGlow: number
+): void {
+  if (!shared) return;
+  const useDamaged = !!dashNavi && (scorch > 0.05 || emberGlow > 0.01);
+
+  if (!useDamaged) {
+    if (lastDamagedNaviScreen) {
+      lastDamagedNaviScreen.material = shared.screenMat;
+      lastDamagedNaviScreen = null;
+    }
+    if (sharedNaviDamaged) {
+      sharedNaviDamaged = false;
+      shared.screenDamageMat.color.copy(NAVI_SCREEN_BASE_COLOR);
+      shared.screenDamageMat.emissive.copy(NAVI_BLACK);
+      shared.screenDamageMat.emissiveIntensity = 0;
+      shared.screenDamageMat.roughness = 0.35;
+      shared.screenDamageMat.metalness = 0.12;
+
+      shared.bezelMat.color.copy(NAVI_BEZEL_BASE_COLOR);
+      shared.bezelMat.emissive.copy(NAVI_BLACK);
+      shared.bezelMat.emissiveIntensity = 0;
+      shared.bezelMat.roughness = 0.28;
+      shared.bezelMat.metalness = 0.45;
+
+      shared.accentMat.color.copy(NAVI_ACCENT_BASE_COLOR);
+      shared.accentMat.emissive.copy(NAVI_ACCENT_BASE_EMISSIVE);
+      shared.accentMat.emissiveIntensity = 0.5;
+      shared.accentMat.roughness = 0.35;
+      shared.accentMat.metalness = 0;
+    }
+    return;
+  }
+
+  const screen = dashNavi.userData.screenMesh as THREE.Mesh | undefined;
+  if (lastDamagedNaviScreen && lastDamagedNaviScreen !== screen) {
+    lastDamagedNaviScreen.material = shared.screenMat;
+    lastDamagedNaviScreen = null;
+  }
+  if (screen && screen.material !== shared.screenDamageMat) {
+    screen.material = shared.screenDamageMat;
+    lastDamagedNaviScreen = screen;
+  }
+
+  sharedNaviDamaged = true;
+  const s90 = Math.min(1, scorch * 0.9);
+  const s85 = Math.min(1, scorch * 0.85);
+  const emberLerp = emberGlow > 0.01 ? Math.min(1, emberGlow) : 0;
+  const emberInt = emberGlow > 0.01 ? emberGlow * 0.65 : 0;
+
+  shared.screenDamageMat.color.copy(NAVI_SCREEN_BASE_COLOR).lerp(NAVI_CHARRED_COLOR, s90);
+  shared.screenDamageMat.roughness = THREE.MathUtils.lerp(0.35, 0.94, s85);
+  shared.screenDamageMat.metalness = 0.12;
+  shared.screenDamageMat.emissive.copy(NAVI_BLACK).lerp(NAVI_EMBER_COLOR, emberLerp);
+  shared.screenDamageMat.emissiveIntensity = emberInt;
+
+  shared.bezelMat.color.copy(NAVI_BEZEL_BASE_COLOR).lerp(NAVI_CHARRED_COLOR, s90);
+  shared.bezelMat.roughness = THREE.MathUtils.lerp(0.28, 0.94, s85);
+  shared.bezelMat.metalness = THREE.MathUtils.lerp(0.45, 0.12, s85);
+  shared.bezelMat.emissive.copy(NAVI_BLACK).lerp(NAVI_EMBER_COLOR, emberLerp);
+  shared.bezelMat.emissiveIntensity = emberInt;
+
+  shared.accentMat.color.copy(NAVI_ACCENT_BASE_COLOR).lerp(NAVI_CHARRED_COLOR, s90);
+  shared.accentMat.roughness = THREE.MathUtils.lerp(0.35, 0.94, s85);
+  shared.accentMat.metalness = THREE.MathUtils.lerp(0, 0.12, s85);
+  if (emberGlow > 0.01) {
+    shared.accentMat.emissive.copy(NAVI_ACCENT_BASE_EMISSIVE).lerp(NAVI_EMBER_COLOR, emberLerp);
+    shared.accentMat.emissiveIntensity = Math.max(0.5, emberInt);
+  } else {
+    shared.accentMat.emissive.copy(NAVI_ACCENT_BASE_EMISSIVE);
+    shared.accentMat.emissiveIntensity = scorch > 0.7 ? 0 : 0.5;
+  }
 }
