@@ -1621,6 +1621,42 @@ body,
   box-shadow: 0 0 0 4px rgba(229, 38, 43, 0.25), 0 0 32px rgba(229, 38, 43, 0.5);
 }
 
+.radio-slot-cara {
+  background: linear-gradient(160deg, #ff6a00, #c43d00);
+  opacity: 0.92;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.radio-cara-icon {
+  width: 34%;
+  height: 34%;
+  color: #fff;
+}
+
+.radio-cara-label {
+  font-family: 'Anton', 'Rajdhani', sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: #fff;
+}
+
+.radio-slot-cara.selected {
+  border-color: #fff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.25), 0 0 32px rgba(255, 106, 0, 0.7);
+}
+
+.radio-wheel-cara-text small {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  opacity: 0.75;
+}
+
 .radio-wheel-cover {
   display: block;
   width: 116px;

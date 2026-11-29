@@ -27,6 +27,8 @@ export const RADIO_TRACKS: RadioTrack[] = playlist.tracks.map((t) => ({
 
 /** Radio wheel selection value for the "Radio off" slot (bottom centre of the wheel) */
 export const RADIO_OFF = -1;
+/** Radio wheel selection value for the "Call Cara" slot (after the last song): Enter / tap dials her */
+export const RADIO_CARA = -2;
 
 /**
  * Loading-screen theme (original track made with the Gemini app). Plays only while the

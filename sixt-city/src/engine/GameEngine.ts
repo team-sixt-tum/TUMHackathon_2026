@@ -14,7 +14,7 @@ import {
 } from '../config/featureFlags';
 import { CameraController } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
-import { RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
+import { RADIO_CARA, RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
 import { StickerSystem } from '../stickers/StickerSystem';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
@@ -158,6 +158,7 @@ export class GameEngine {
   private mode: ControlMode = 'character';
   private radioWheelOpen = false;
   private radioWheelSelected = 0;
+  private caraDialSeq = 0;
   private caraCallActive = false;
   private stickerWheelOpen = false;
   private stickerWheelSelected = 0;
@@ -1340,16 +1341,21 @@ export class GameEngine {
     if (this.input.consumePress('ArrowRight') || this.input.consumePress('ArrowDown')) step += 1;
     if (this.input.consumePress('ArrowLeft') || this.input.consumePress('ArrowUp')) step -= 1;
     if (step !== 0 && count > 0) {
-      // positions around the wheel: 0 = Radio off, 1..count = songs
-      const slots = count + 1;
-      const pos = this.radioWheelSelected === RADIO_OFF ? 0 : this.radioWheelSelected + 1;
+      // positions around the wheel: 0 = Radio off, 1..count = songs, count + 1 = Call Cara
+      const slots = count + 2;
+      const pos =
+        this.radioWheelSelected === RADIO_OFF ? 0 : this.radioWheelSelected === RADIO_CARA ? count + 1 : this.radioWheelSelected + 1;
       const next = (((pos + step) % slots) + slots) % slots;
-      this.radioWheelSelected = next === 0 ? RADIO_OFF : next - 1;
+      this.radioWheelSelected = next === 0 ? RADIO_OFF : next === count + 1 ? RADIO_CARA : next - 1;
+      // the Cara slot only highlights: the music keeps playing until Enter dials her
       if (this.radioWheelSelected === RADIO_OFF) this.audio.turnRadioOff();
-      else this.audio.selectTrack(this.radioWheelSelected);
+      else if (this.radioWheelSelected !== RADIO_CARA) this.audio.selectTrack(this.radioWheelSelected);
       this.publishHudSnapshot(true);
     }
-    if (this.input.consumePress('Enter') || this.input.consumePress('Escape')) {
+    if (this.input.consumePress('Enter')) {
+      if (this.radioWheelSelected === RADIO_CARA) this.dialCara();
+      else this.setRadioWheelOpen(false);
+    } else if (this.input.consumePress('Escape')) {
       this.setRadioWheelOpen(false);
     }
   }
@@ -1567,6 +1573,7 @@ export class GameEngine {
       radioTrackIndex: 0,
       radioWheelOpen: false,
       radioWheelSelected: 0,
+      caraDialSeq: 0,
       stickerWheelOpen: false,
       stickerWheelSelected: 0,
       stickerTargetLabel: null,
@@ -2199,8 +2206,19 @@ export class GameEngine {
   public selectRadioWheelSlot(slot: number): void {
     if (!this.radioWheelOpen) return;
     this.radioWheelSelected = slot;
+    if (slot === RADIO_CARA) {
+      this.dialCara();
+      return;
+    }
     if (slot === RADIO_OFF) this.audio.turnRadioOff();
     else this.audio.selectTrack(slot);
+    this.publishHudSnapshot(true);
+  }
+
+  /** Radio wheel "Call Cara" slot: closes the wheel and asks the phone UI to dial her */
+  private dialCara(): void {
+    this.caraDialSeq++;
+    this.setRadioWheelOpen(false, true);
     this.publishHudSnapshot(true);
   }
 
@@ -2936,6 +2954,7 @@ export class GameEngine {
       radioTrackIndex: this.audio.getTrackIndex(),
       radioWheelOpen: this.radioWheelOpen,
       radioWheelSelected: this.radioWheelSelected,
+      caraDialSeq: this.caraDialSeq,
       stickerWheelOpen: this.stickerWheelOpen,
       stickerWheelSelected: this.stickerWheelSelected,
       stickerTargetLabel: this.stickerTargetLabel,

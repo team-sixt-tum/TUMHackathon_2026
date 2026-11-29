@@ -47,6 +47,7 @@ const INITIAL_HUD: HudSnapshot = {
   radioTrackIndex: 0,
   radioWheelOpen: false,
   radioWheelSelected: 0,
+  caraDialSeq: 0,
   stickerWheelOpen: false,
   stickerWheelSelected: 0,
   stickerTargetLabel: null,
