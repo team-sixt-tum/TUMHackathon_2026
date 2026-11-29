@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawSixtLogo, SIXT_LOGO_ASPECT, sixtLogoColorsOn } from '../branding/logos';
 
 /**
  * White ribbed SIXT crew socks (two orange stripes, SIXT logo on the outside of the ankle), worn
@@ -21,57 +22,71 @@ const FIT_ANKLE = 0.6;
 const TROUSERS = /jeans|pants|trouser/i;
 const SIXT_ORANGE = '#ff5f00';
 
-let sharedTexture: THREE.CanvasTexture | null = null;
+export interface SockStyle {
+  /** knit colour */
+  color: string;
+  /** the two stripes below the hem */
+  accent: string;
+  /** wordmark on the outside of the ankle */
+  print: string;
+}
 
-function getSockTexture(): THREE.CanvasTexture {
-  if (sharedTexture) return sharedTexture;
+const DEFAULT_SOCK_STYLE: SockStyle = { color: '#f6f6f3', accent: SIXT_ORANGE, print: 'SIXT' };
+const textureCache = new Map<string, THREE.CanvasTexture>();
+/** One uniform for every sock material (player and his seated copies): swapping its value re-dresses all */
+const sockMapUniform: { value: THREE.Texture | null } = { value: null };
+
+function luminance(hex: string): number {
+  const c = new THREE.Color(hex);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+function getSockTexture(style: SockStyle): THREE.CanvasTexture {
+  const key = `${style.color}|${style.accent}|${style.print}`;
+  const cached = textureCache.get(key);
+  if (cached) return cached;
   const w = 1024;
   const h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
+  const dark = luminance(style.color) < 0.2;
+  const ink = dark ? '#f4f4f2' : '#0b0b0b';
 
-  // Knitted white base with vertical ribbing (stronger on the cuff / shaft, like the real sock)
-  ctx.fillStyle = '#f6f6f3';
+  // Knitted base with vertical ribbing (stronger on the cuff / shaft, like the real sock)
+  ctx.fillStyle = style.color;
   ctx.fillRect(0, 0, w, h);
   const ribs = 56;
   for (let i = 0; i < ribs; i++) {
     const x = (i / ribs) * w;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.075)';
+    ctx.fillStyle = dark ? 'rgba(0, 0, 0, 0.3)' : 'rgba(0, 0, 0, 0.075)';
     ctx.fillRect(x, 0, 5, h);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.fillStyle = dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.5)';
     ctx.fillRect(x + 9, 0, 5, h);
   }
 
-  // Two orange stripes just below the trouser hem (canvas y = 0 is the top of the sock; the part
+  // Two stripes just below the trouser hem (canvas y = 0 is the top of the sock; the part
   // above ~0.34 is hidden under the jeans, the part below ~0.8 is inside the shoe)
-  ctx.fillStyle = SIXT_ORANGE;
+  ctx.fillStyle = style.accent;
   ctx.fillRect(0, h * 0.375, w, h * 0.06);
   ctx.fillRect(0, h * 0.47, w, h * 0.06);
 
-  // SIXT logo: heavy black letters with the orange swoosh over the "I"
   const drawLogo = (cx: number, cy: number, size: number) => {
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.font = `900 ${size}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#0b0b0b';
-    // Squeeze the letters together a little, as in the wordmark
-    ctx.scale(0.92, 1);
-    ctx.fillText('SIXT', 0, 0);
-    ctx.lineWidth = size * 0.03;
-    ctx.strokeStyle = '#0b0b0b';
-    ctx.strokeText('SIXT', 0, 0);
-    // Swoosh: a slanted orange stroke rising to the right above the I / X
-    ctx.fillStyle = SIXT_ORANGE;
-    ctx.beginPath();
-    ctx.moveTo(-size * 0.5, -size * 0.38);
-    ctx.quadraticCurveTo(-size * 0.25, -size * 0.86, size * 0.36, -size * 0.8);
-    ctx.quadraticCurveTo(size * 0.02, -size * 0.56, -size * 0.2, -size * 0.3);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillStyle = ink;
+    if (style.print === 'SIXT') {
+      // the official logo, in the colours it takes on this knit
+      const colors = sixtLogoColorsOn(style.color);
+      const width = size * 2.5;
+      drawSixtLogo(ctx, -width / 2, -width / SIXT_LOGO_ASPECT / 2, width, colors.wordmark, colors.swoosh);
+    } else {
+      ctx.font = `800 ${size * 0.62}px "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillText(style.print, 0, 0);
+    }
     ctx.restore();
   };
   drawLogo(w * 0.5, h * 0.68, 78);
@@ -80,8 +95,13 @@ function getSockTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 8;
-  sharedTexture = tex;
+  textureCache.set(key, tex);
   return tex;
+}
+
+/** Re-knits the socks of every character wearing them (merch store) */
+export function setSockStyle(style: SockStyle): void {
+  sockMapUniform.value = getSockTexture(style);
 }
 
 function isTrousers(mesh: THREE.Mesh): boolean {
@@ -131,7 +151,8 @@ function makeSockMaterial(yBottom: number, yTop: number): THREE.MeshStandardMate
   });
   mat.name = 'SixtSockMaterial';
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSockMap = { value: getSockTexture() };
+    sockMapUniform.value ??= getSockTexture(DEFAULT_SOCK_STYLE);
+    shader.uniforms.uSockMap = sockMapUniform;
     shader.uniforms.uSockBottom = { value: yBottom };
     shader.uniforms.uSockTop = { value: yTop };
     shader.vertexShader = shader.vertexShader

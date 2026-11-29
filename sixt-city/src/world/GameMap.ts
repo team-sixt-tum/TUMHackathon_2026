@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PedestrianMapInput } from '../npcs/PedestrianNetwork';
 import type { TrafficRoad } from '../police/TrafficNetwork';
 import type { UpsellRunPath } from '../upsell/UpsellRun';
+import type { MerchStoreSpot } from './MerchStore';
 
 export type MapId = 'munich' | 'berlin' | 'mallorca' | 'paris' | 'barcelona' | 'rome' | 'amsterdam' | 'newyork' | 'hamburg' | 'frankfurt';
 
@@ -180,6 +181,9 @@ export interface GameMap {
   readonly followShadows: boolean;
   /** Required map data attribution shown in the HUD (e.g. OpenStreetMap) */
   readonly attribution?: string;
+
+  /** Glass merch pavilion near the SIXT station (the wardrobe opens there), if the map has room for one */
+  readonly merchStore?: MerchStoreSpot | null;
 
   /** Boulevard the SIXT upgrade run (collectable booking options) is laid out on */
   readonly upsellRun?: UpsellRunPath | null;

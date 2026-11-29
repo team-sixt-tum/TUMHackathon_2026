@@ -12,7 +12,7 @@ import {
   isOnlyMcpAvailableModelsEnabled,
   setOnlyMcpAvailableModels,
 } from '../config/featureFlags';
-import { CameraController } from '../camera/CameraController';
+import { CameraController, WardrobeFocus } from '../camera/CameraController';
 import { CharacterController } from '../character/CharacterController';
 import { RADIO_CARA, RADIO_OFF, RADIO_TRACKS } from '../config/radioConfig';
 import { STICKER_CATALOG } from '../config/stickerConfig';
@@ -161,6 +161,7 @@ export class GameEngine {
   private caraDialSeq = 0;
   private caraCallActive = false;
   private stickerWheelOpen = false;
+  private wardrobeOpen = false;
   private stickerWheelSelected = 0;
   private stickerTargetLabel: string | null = null;
   private stickerFits: boolean | null = null;
@@ -582,6 +583,15 @@ export class GameEngine {
         upsellRun: this.gameMap.upsellRun ?? null,
         driveOffRoute: this.gameMap.getDriveOffRoute?.() ?? [],
       }),
+      getMerchStore: () => this.gameMap.merchStore ?? null,
+      /** walk-up position in front of the merch store door (debug / tests) */
+      gotoMerchStore: () => {
+        const store = this.gameMap.merchStore;
+        if (!store || this.mode !== 'character') return false;
+        this.character.standAt(store.x + Math.sin(store.yaw) * 3.4, store.z + Math.cos(store.yaw) * 3.4, store.yaw + Math.PI);
+        return true;
+      },
+      setWardrobeOpen: (open: boolean) => this.setWardrobeOpen(open),
       getStickerCount: () => this.stickerSystem?.getPlacedCount() ?? 0,
       getStickerPlan: () => this.stickerSystem?.getDebugPlan() ?? null,
       stickerWhyNot: () => this.stickerSystem?.debugWhyNot(this.rendererManager.camera) ?? [],
@@ -1195,7 +1205,25 @@ export class GameEngine {
       }
       return;
     }
+    // E: next to the merch store it opens the fitting room (the store comes before any car
+    // parked beside it); E / Enter / Esc leave it again
+    if (this.wardrobeOpen) {
+      if (
+        this.mode !== 'character' ||
+        this.input.consumePress('KeyE') ||
+        this.input.consumePress('Enter') ||
+        this.input.consumePress('Escape')
+      ) {
+        this.setWardrobeOpen(false);
+      }
+      // trying things on: no cars, stickers or radio until the player is done
+      return;
+    }
     if (this.input.consumePress('KeyE')) {
+      if (this.isNearMerchStore()) {
+        this.setWardrobeOpen(true);
+        return;
+      }
       this.tryToggleVehicle();
     }
     if (this.input.consumePress('KeyC') && this.mode === 'vehicle') {
@@ -1280,6 +1308,42 @@ export class GameEngine {
       }
     }
     this.publishHudSnapshot(true);
+  }
+
+  private isNearMerchStore(): boolean {
+    const store = this.gameMap?.merchStore;
+    if (!store || this.mode !== 'character' || this.carjack) return false;
+    const p = this.character.getPosition(this.tempPlayerPos);
+    return Math.hypot(p.x - store.x, p.z - store.z) < store.r;
+  }
+
+  /**
+   * Merch store fitting room: the character steps in front of the glass door and faces the
+   * street, the camera comes round to look at him, and the wardrobe panel (React) dresses him
+   * through wardrobeStore. Walking is locked while it is open.
+   */
+  public setWardrobeOpen(open: boolean): void {
+    if (open === this.wardrobeOpen) return;
+    const store = this.gameMap?.merchStore;
+    if (open && (!store || !this.isNearMerchStore())) return;
+    this.wardrobeOpen = open;
+    this.character.inputLocked = open;
+    if (open && store) {
+      this.setStickerWheelOpen(false);
+      const out = 2.7;
+      this.character.standAt(store.x + Math.sin(store.yaw) * out, store.z + Math.cos(store.yaw) * out, store.yaw);
+      // the panel is used with the mouse
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.cameraController.setWardrobeMode(true, store.yaw, this.isMobile ? 0 : 0.2);
+    } else {
+      this.cameraController.setWardrobeMode(false);
+    }
+    this.publishHudSnapshot(true);
+  }
+
+  /** Which part of the character the fitting-room camera frames */
+  public setWardrobeFocus(focus: WardrobeFocus): void {
+    this.cameraController.setWardrobeFocus(focus);
   }
 
   /**
@@ -1574,6 +1638,8 @@ export class GameEngine {
       radioWheelOpen: false,
       radioWheelSelected: 0,
       caraDialSeq: 0,
+      nearMerchStore: false,
+      wardrobeOpen: false,
       stickerWheelOpen: false,
       stickerWheelSelected: 0,
       stickerTargetLabel: null,
@@ -2178,7 +2244,7 @@ export class GameEngine {
   }
 
   public requestPointerLock(): void {
-    if (!this.pausedForMenu) {
+    if (!this.pausedForMenu && !this.wardrobeOpen) {
       this.input?.requestPointerLock();
     }
   }
@@ -2955,6 +3021,8 @@ export class GameEngine {
       radioWheelOpen: this.radioWheelOpen,
       radioWheelSelected: this.radioWheelSelected,
       caraDialSeq: this.caraDialSeq,
+      nearMerchStore: this.isNearMerchStore(),
+      wardrobeOpen: this.wardrobeOpen,
       stickerWheelOpen: this.stickerWheelOpen,
       stickerWheelSelected: this.stickerWheelSelected,
       stickerTargetLabel: this.stickerTargetLabel,

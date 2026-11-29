@@ -32,6 +32,7 @@ import type { CityConfig } from './cityConfig';
 import { MUNICH_CONFIG } from './munichConfig';
 import { buildSixtPopup } from './SixtPopup';
 import { buildSixtStandPopup } from './SixtStandPopup';
+import { buildMerchStore, findMerchStoreSpot, MERCH_STORE_NAME, MerchStoreSpot } from '../MerchStore';
 import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 import { markStaticSubtree } from '../../engine/staticSubtree';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from './streetDetails';
@@ -85,6 +86,7 @@ export class MunichMap implements GameMap {
   public readonly atmosphere = 'daylight' as const;
   public readonly attribution: string;
   public playerSpawn: SpawnPose = { x: 0, z: 0, yaw: 0 };
+  public merchStore: MerchStoreSpot | null = null;
   public vehicleSpawns: SpawnPose[] = [];
   public minimap!: MinimapSource;
   public upsellRun: UpsellRunPath | null = null;
@@ -249,6 +251,7 @@ export class MunichMap implements GameMap {
       }
       this.landmarkKeepClear.push({ x: p.x, z: p.z, r: Math.max(8, p.spanWidth * 0.55) });
     }
+    this.placeMerchStore();
     this.group.add(buildEdgePlazaProps(this.edgePlazas, this.physics, this.palmWind));
     this.group.add(
       buildStreetFurniture({
@@ -856,6 +859,28 @@ export class MunichMap implements GameMap {
     row(nRight, 1);
     row(nLeft, -1);
     return spawns;
+  }
+
+  /** Glass merch pavilion on the SIXT street, close to the station and marked on the minimap */
+  private placeMerchStore(): void {
+    this.merchStore = findMerchStoreSpot({
+      roads: this.map.roads,
+      station: this.playerSpawn,
+      mainStreet: this.cfg.sixtStreet,
+      inPlay: (x, z) => inBox(x, z, this.cfg.play, -25),
+      isFree: (x, z, r) => this.isFree(x, z, r),
+      blocked: (x, z) => {
+        const rd = this.roadAt(x, z, 14);
+        if (rd && rd.dist < rd.road.w / 2 + 0.5) return true;
+        if (this.isInWater(x, 0, z)) return true;
+        if (this.sixtStandSpot && Math.hypot(x - this.sixtStandSpot.x, z - this.sixtStandSpot.z) < 8) return true;
+        return this.landmarkKeepClear.some((k) => Math.hypot(x - k.x, z - k.z) < k.r + 1);
+      },
+    });
+    if (!this.merchStore) return;
+    this.group.add(buildMerchStore(this.physics, this.merchStore));
+    this.landmarkKeepClear.push({ x: this.merchStore.x, z: this.merchStore.z, r: 4.6 });
+    this.landmarks.push({ n: MERCH_STORE_NAME, x: this.merchStore.x, z: this.merchStore.z, featured: true });
   }
 
   /**

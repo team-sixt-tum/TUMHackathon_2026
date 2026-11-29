@@ -26,6 +26,8 @@ import { LoadingScreen } from './ui/LoadingScreen';
 import { MobileControls } from './ui/MobileControls';
 import { RadioWheel } from './ui/RadioWheel';
 import { StickerWheel } from './ui/StickerWheel';
+import { WardrobePanel } from './ui/WardrobePanel';
+import type { WardrobeFocus } from './camera/CameraController';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -48,6 +50,8 @@ const INITIAL_HUD: HudSnapshot = {
   radioWheelOpen: false,
   radioWheelSelected: 0,
   caraDialSeq: 0,
+  nearMerchStore: false,
+  wardrobeOpen: false,
   stickerWheelOpen: false,
   stickerWheelSelected: 0,
   stickerTargetLabel: null,
@@ -477,6 +481,18 @@ export const App: React.FC = () => {
     engineRef.current?.closeStickerWheel();
   }, []);
 
+  const handleOpenWardrobe = useCallback(() => {
+    engineRef.current?.setWardrobeOpen(true);
+  }, []);
+
+  const handleCloseWardrobe = useCallback(() => {
+    engineRef.current?.setWardrobeOpen(false);
+  }, []);
+
+  const handleWardrobeFocus = useCallback((focus: WardrobeFocus) => {
+    engineRef.current?.setWardrobeFocus(focus);
+  }, []);
+
   return (
     <div className={`app-viewport${isMobile ? ' mobile-mode' : ''}`}>
       <div
@@ -523,11 +539,15 @@ export const App: React.FC = () => {
         />
       )}
 
-      {isMobile && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !finishing && !hud.wasted && !insurancePrompt && (
+      {isMobile && hasEnteredWorld && !bookingVehicle && !bookingSuccess && !finishing && !hud.wasted && !insurancePrompt && !hud.wardrobeOpen && (
         <MobileControls engine={engineRef.current} hud={hud} />
       )}
 
-      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && (
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && hud.wardrobeOpen && (
+        <WardrobePanel isMobile={isMobile} onFocus={handleWardrobeFocus} onClose={handleCloseWardrobe} />
+      )}
+
+      {hasEnteredWorld && !bookingVehicle && !bookingSuccess && !hud.wardrobeOpen && (
         <Hud
           hud={hud}
           mcpFleet={mcpFleet}
@@ -537,6 +557,7 @@ export const App: React.FC = () => {
           onToggleOnlyMcpAvailable={handleToggleOnlyMcpAvailable}
           finishing={finishing !== null}
           onEnterVehicle={handleEnterVehicle}
+          onOpenWardrobe={handleOpenWardrobe}
           onClaimWasted={handleClaimWasted}
           onDebugCrash={handleDebugCrash}
           onDebugExplode={handleDebugExplode}

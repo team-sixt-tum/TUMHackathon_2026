@@ -45,6 +45,7 @@ interface HudProps {
   onOpenBooking: (vehicle: VehicleConfig) => void;
   onToggleOnlyMcpAvailable?: () => void;
   onEnterVehicle?: () => void;
+  onOpenWardrobe?: () => void;
   onClaimWasted?: () => void;
   onDebugCrash?: () => void;
   onDebugExplode?: () => void;
@@ -61,6 +62,7 @@ export const Hud: React.FC<HudProps> = ({
   onOpenBooking,
   onToggleOnlyMcpAvailable,
   onEnterVehicle,
+  onOpenWardrobe,
   onClaimWasted,
   onDebugCrash,
   onDebugExplode,
@@ -333,6 +335,7 @@ export const Hud: React.FC<HudProps> = ({
                     ['SPACE', 'Jump'],
                     ['E', 'Enter Car'],
                     ['K', 'Stickers'],
+                    ['E', 'Swag Store (at the store)'],
                     ['B', 'Book Car'],
                   ]
               ).map(([k, label]) => (
@@ -436,7 +439,7 @@ export const Hud: React.FC<HudProps> = ({
       </div>
 
       {/* BOTTOM CENTER: minimal car card */}
-      {hud.mode === 'character' && hud.nearbyVehicle && !hud.stickerWheelOpen && (
+      {hud.mode === 'character' && hud.nearbyVehicle && !hud.stickerWheelOpen && !hud.nearMerchStore && (
         <div className="fx-car-card">
           <div className="fx-car-main">
             <div className="fx-car-name">
@@ -584,8 +587,26 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
+      {/* At the merch store: step into the fitting room */}
+      {hud.mode === 'character' && hud.nearMerchStore && !hud.stickerWheelOpen && !finishing && (
+        <button
+          type="button"
+          className="fx-store-prompt"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenWardrobe?.();
+          }}
+        >
+          {!isMobile && <kbd>E</kbd>}
+          <span className="fx-store-prompt-text">
+            <strong>Swag Store</strong>
+            <small>SIXT × hackaTUM · change your outfit</small>
+          </span>
+        </button>
+      )}
+
       {/* Subtle hint when pointer is unlocked while exploring */}
-      {!isMobile && !hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && (
+      {!isMobile && !hud.pointerLocked && hud.mode === 'character' && !hud.nearbyVehicle && !hud.nearMerchStore && (
         <div className="look-hint fx-hint">CLICK TO LOOK AROUND</div>
       )}
 
