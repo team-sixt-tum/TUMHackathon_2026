@@ -37,8 +37,8 @@ import {
   testObbOverlap,
 } from '../traffic/vehicleCollision';
 import { DamageEffects } from '../vehicles/DamageEffects';
-import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
-import { CabinMirrorRenderer, updateSharedCluster } from '../vehicles/CabinInstruments';
+import { updateSharedDashboardNavi, updateSharedDashboardNaviDamage } from '../vehicles/DashboardNavi';
+import { CabinMirrorRenderer, resetSharedCabinDamage, updateSharedCluster } from '../vehicles/CabinInstruments';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -2319,10 +2319,17 @@ export class GameEngine {
     const active = this.mode === 'vehicle' && !inCutscene ? this.vehicleManager.getActiveVehicle() : null;
     if (this.cabinLiveCar && this.cabinLiveCar !== active) this.cabinLiveCar.cabin.setLive(false, false);
     this.cabinLiveCar = active;
-    if (!active) return;
+    if (!active) {
+      resetSharedCabinDamage();
+      updateSharedDashboardNaviDamage(null, 0, 0);
+      return;
+    }
 
     const cockpit = this.cameraController.getPerspective() === 'cockpit';
     active.cabin.setLive(true, cockpit);
+    const heat = active.damage.getVisualHeatState();
+    active.cabin.setDamageVisuals(heat.scorch, heat.emberGlow);
+    updateSharedDashboardNaviDamage(active.dashNavi, heat.scorch, heat.emberGlow);
     const t = active.getTelemetry();
     updateSharedCluster(t.speedKmh, t.rpm, t.rpmRatio, t.gearLabel, active.config, active.isElectric, this.elapsedTime);
   }

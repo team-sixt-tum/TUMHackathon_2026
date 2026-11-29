@@ -95,15 +95,19 @@ export async function buildInsuranceGateRequest(
       : drivingStyle?.recommendedProtectionTier === 'smart'
         ? 2
         : 1;
-  const recommendedKey =
-    (isCheckpoint && telemetryRecTier > heldTier && packages.find((p) => p.tier === telemetryRecTier)?.key) ||
-    packages.find(
-      (p) => (p.tier ?? 0) > heldTier && crashCostWithProtection(compareDamageEur, p.deductibleText, p.tier) === 0
-    )?.key ||
-    null;
-
   const costFor = (def: UpsellItemDef | undefined, tier: number) =>
     crashCostWithProtection(compareDamageEur, def?.deductibleText, tier);
+  const upgradeCandidates = packages.filter((p) => (p.tier ?? 0) > heldTier);
+  const lowestUpgradeCost = upgradeCandidates.length
+    ? Math.min(...upgradeCandidates.map((p) => costFor(p, p.tier ?? 0)))
+    : currentCostEur;
+  const recommendedKey =
+    (isCheckpoint && telemetryRecTier > heldTier && packages.find((p) => p.tier === telemetryRecTier)?.key) ||
+    upgradeCandidates.find((p) => costFor(p, p.tier ?? 0) === 0)?.key ||
+    (lowestUpgradeCost < currentCostEur
+      ? upgradeCandidates.find((p) => costFor(p, p.tier ?? 0) === lowestUpgradeCost)?.key
+      : null) ||
+    null;
   const willRepairNow = mode === 'repair' || (isCheckpoint && rawDamageEur > 0);
   const upgradeLabel = willRepairNow ? 'SELECT & REPAIR' : 'SELECT';
 

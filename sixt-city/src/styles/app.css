@@ -8434,7 +8434,8 @@ body,
 }
 
 /* insurance offer: the level card's glass, two lines */
-.ux-cover-card { overflow: hidden; }
+.ux-cover-card { overflow: hidden; max-width: calc(100vw - 32px); }
+.ux-cover-card .fx-level-title { white-space: normal; }
 .ux-cover-card .ux-cover-amount { color: #ff6b76; }
 .ux-cover-card .ux-cover-ok { color: #7ef2b0; }
 .ux-cover-card .ux-cover-timer { color: #ff6b76; font-weight: 700; }

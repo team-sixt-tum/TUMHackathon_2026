@@ -52,6 +52,8 @@ export class VehicleController {
   public readonly upgrades: VehicleUpgradeVisuals;
   /** live mirrors + instrument cluster (only shown on the driven car) */
   public readonly cabin: CabinInstruments;
+  /** built-in center-console dashboard navigation display */
+  public readonly dashNavi: THREE.Group;
   public readonly chassisBody: RAPIER.RigidBody;
   public readonly chassisCollider: RAPIER.Collider;
   public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
@@ -128,9 +130,9 @@ export class VehicleController {
     // not in interiorParts: the LOD would switch it on for parked cars; it is shown only when driven
     this.cabin = new CabinInstruments(config, visuals);
     // Built-in in-car dashboard navigation screen snapped flush onto each model's center screen
-    const dashNavi = createDashboardNaviDisplay(config, visuals);
-    visuals.chassisMesh.add(dashNavi);
-    visuals.interiorParts?.push(dashNavi);
+    this.dashNavi = createDashboardNaviDisplay(config, visuals);
+    visuals.chassisMesh.add(this.dashNavi);
+    visuals.interiorParts?.push(this.dashNavi);
     this.physics = physics;
 
     this.isElectric = /electric/i.test(config.specs.fuel);
