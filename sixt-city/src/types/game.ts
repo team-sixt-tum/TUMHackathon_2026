@@ -81,6 +81,8 @@ export interface VehicleSpecs {
 
 export interface VehicleConfig {
   id: string;
+  /** rebuild the body-paint vertex normals (models whose factory normals show creases / dents) */
+  smoothBodyNormals?: boolean;
   displayName: string;
   brand: string;
   category: VehicleCategory;

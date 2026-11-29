@@ -81,6 +81,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'bmw-x7-m60i',
+    smoothBodyNormals: true,
     displayName: 'BMW X7 M60',
     brand: 'BMW',
     category: 'Luxury SUV',
@@ -377,6 +378,7 @@ export const VEHICLE_REGISTRY: VehicleConfig[] = [
   },
   {
     id: 'vw-tiguan-2024',
+    smoothBodyNormals: true,
     displayName: 'VW Tiguan',
     brand: 'Volkswagen',
     category: 'SUV',
