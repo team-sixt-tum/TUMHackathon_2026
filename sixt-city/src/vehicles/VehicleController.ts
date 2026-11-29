@@ -1,3 +1,4 @@
+import { getEngineSoundProfile, type EngineSoundProfile } from '../audio/engineSoundProfiles';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { InputManager } from '../engine/InputManager';
@@ -52,6 +53,8 @@ export class VehicleController {
   public readonly upgrades: VehicleUpgradeVisuals;
   /** live mirrors + instrument cluster (only shown on the driven car) */
   public readonly cabin: CabinInstruments;
+  /** built-in center-console dashboard navigation display */
+  public readonly dashNavi: THREE.Group;
   public readonly chassisBody: RAPIER.RigidBody;
   public readonly chassisCollider: RAPIER.Collider;
   public readonly vehicleController: RAPIER.DynamicRayCastVehicleController;
@@ -83,7 +86,9 @@ export class VehicleController {
   // Drivetrain / feedback telemetry
   public readonly isElectric: boolean;
   public readonly cylinders: number;
-  private readonly redlineRpm: number;
+  /** This car's own engine voice for GameAudio */
+  public readonly sound: EngineSoundProfile;
+  public readonly redlineRpm: number;
   private readonly gearRatios: readonly number[];
   private readonly finalDrive: number;
   private gear = 0;
@@ -128,14 +133,15 @@ export class VehicleController {
     // not in interiorParts: the LOD would switch it on for parked cars; it is shown only when driven
     this.cabin = new CabinInstruments(config, visuals);
     // Built-in in-car dashboard navigation screen snapped flush onto each model's center screen
-    const dashNavi = createDashboardNaviDisplay(config, visuals);
-    visuals.chassisMesh.add(dashNavi);
-    visuals.interiorParts?.push(dashNavi);
+    this.dashNavi = createDashboardNaviDisplay(config, visuals);
+    visuals.chassisMesh.add(this.dashNavi);
+    visuals.interiorParts?.push(this.dashNavi);
     this.physics = physics;
 
     this.isElectric = /electric/i.test(config.specs.fuel);
     const hp = config.specs.horsepower;
-    this.cylinders = hp >= 500 ? 8 : hp >= 330 ? 6 : 4;
+    this.sound = getEngineSoundProfile(config.id, hp);
+    this.cylinders = this.sound.preset.layout.cylinders;
     this.redlineRpm = config.physics.redlineRpm ?? DEFAULT_REDLINE_RPM;
     this.gearRatios = GEAR_RATIO_SETS[config.physics.gearCount ?? 6];
     // Pick the final drive so top gear sits just below the redline at top speed

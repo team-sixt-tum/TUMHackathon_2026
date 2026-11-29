@@ -131,7 +131,7 @@ export class MallorcaMap implements GameMap {
   private readonly roadGrid = new Map<number, number[]>();
   private readonly RCELL = 40;
 
-  private readonly landmarks: Array<{ n: string; x: number; z: number }> = [];
+  private readonly landmarks: Array<{ n: string; x: number; z: number; featured?: boolean }> = [];
   private readonly waterPolys: MunichPoly[] = [];
   private horizon: THREE.Object3D | null = null;
   private readonly palmWind = { value: 0 };
@@ -1034,7 +1034,7 @@ export class MallorcaMap implements GameMap {
     const tower = this.buildings.find((b) => b.i === TOWER_PART_ID) ?? this.map.buildings.find((b) => b.i === TOWER_PART_ID);
     const [tx, tz] = tower ? ringCentroid(tower.o) : [316, -192];
     this.group.add(buildControlTower(tx, tz, this.physics, inBox(tx, tz, PLAY, 20)));
-    this.landmarks.push({ n: 'Torre de Control', x: tx, z: tz });
+    this.landmarks.push({ n: 'Torre de Control', x: tx, z: tz, featured: true });
     this.landmarkKeepClear.push({ x: tx, z: tz, r: 12 });
 
     // terminal forecourt facade: the longest wall facing the SIXT station
@@ -1061,7 +1061,7 @@ export class MallorcaMap implements GameMap {
       }
       if (best) {
         this.group.add(buildTerminalDressing({ ...best, h: 24 }));
-        this.landmarks.push({ n: 'Aeroport de Palma · Terminal', x: best.x + best.nx * 10, z: best.z + best.nz * 10 });
+        this.landmarks.push({ n: 'Aeroport de Palma · Terminal', x: best.x + best.nx * 10, z: best.z + best.nz * 10, featured: true });
       }
     }
 
@@ -1070,13 +1070,13 @@ export class MallorcaMap implements GameMap {
       const porta = buildPortaMallorca(this.gate, this.physics);
       this.group.add(porta.group);
       this.landmarkKeepClear.push(...porta.keepClear);
-      this.landmarks.push({ n: 'Porta de Mallorca', x: this.gate.x, z: this.gate.z });
+      this.landmarks.push({ n: 'Porta de Mallorca', x: this.gate.x, z: this.gate.z, featured: true });
     }
     if (this.roundabout) {
       const ra = this.roundabout;
       this.group.add(buildRoundabout(ra.x, ra.z, ra.island, ra.clear + 4.5, this.physics));
       this.landmarkKeepClear.push({ x: ra.x, z: ra.z, r: ra.clear + 8 });
-      this.landmarks.push({ n: 'Rotonda de Son Sant Joan', x: ra.x, z: ra.z });
+      this.landmarks.push({ n: 'Rotonda de Son Sant Joan', x: ra.x, z: ra.z, featured: true });
     }
 
     // the "MALLORCA" letters: on open paving near the station, facing the road
@@ -1101,7 +1101,7 @@ export class MallorcaMap implements GameMap {
             const yaw = Math.atan2(sd * p.dz, -sd * p.dx);
             this.group.add(buildMallorcaLetters(x, z, yaw, this.physics));
             this.landmarkKeepClear.push({ x, z, r: 11 });
-            this.landmarks.push({ n: 'MALLORCA', x, z });
+            this.landmarks.push({ n: 'MALLORCA', x, z, featured: true });
             break outer;
           }
         }
@@ -1450,6 +1450,12 @@ export class MallorcaMap implements GameMap {
       centerX: 0,
       centerZ: 0,
       backgroundColor: '#1b1d28',
+      landmarks: this.landmarks.map((l) => ({
+        name: l.n,
+        x: l.x,
+        z: l.z,
+        featured: Boolean(l.featured),
+      })),
     };
   }
 

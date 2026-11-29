@@ -68,27 +68,42 @@ export const DamageCoverCard: React.FC<{ state: UpsellHudState; vehicleId: strin
   if (!c || c.state !== 'offer') return null;
 
   const urgent = c.left !== null && c.left < 4;
-  const covered = c.claim || c.currentCost === 0;
+  const fullyCovered = c.currentCost === 0;
+  const atMinDeductible = c.claim && !fullyCovered;
+  const savedEur = Math.max(0, Math.round(c.cost - c.currentCost));
   const where = c.ahead ? `▲ ${c.dist} m` : `▼ ${c.dist} m behind`;
   return (
     <div
       key={`offer-${c.reason}-${c.seq}`}
-      className={`fx-level-hud single insurance ux-cover-card${covered ? ' claim' : ''}${urgent ? ' urgent' : ''}`}
+      className={`fx-level-hud single insurance ux-cover-card${fullyCovered ? ' claim' : ''}${urgent ? ' urgent' : ''}`}
     >
       <div className="fx-level-step active">
         <div className="fx-level-title">
-          {covered ? (
+          {fullyCovered ? (
             <>COVERED · <span className="ux-cover-ok">€0</span></>
           ) : (
-            <>ACCIDENT COSTS YOU <span className="ux-cover-amount">{euro(c.currentCost)}</span></>
+            <>
+              This would cost you{' '}
+              <span className="ux-cover-amount">{euro(c.currentCost)}</span> with your current contract
+            </>
           )}
         </div>
         <div className="fx-level-sub">
-          {covered ? 'Blue bubble repairs it for free' : 'Blue bubble for better cover'} · {where}
-          {c.left !== null && <span className="ux-cover-timer"> · {Math.ceil(c.left)}s</span>}
+          {fullyCovered ? (
+            'Fully covered by your current protection'
+          ) : atMinDeductible ? (
+            savedEur > 0
+              ? `Saved ${euro(savedEur)} · minimum deductible for this car`
+              : 'Minimum deductible for this car'
+          ) : (
+            <>
+              Blue bubble for better cover · {where}
+              {c.left !== null && <span className="ux-cover-timer"> · {Math.ceil(c.left)}s</span>}
+            </>
+          )}
         </div>
       </div>
-      {c.left !== null && !covered && (
+      {c.left !== null && !c.claim && !fullyCovered && (
         <span className="ux-cover-bar" style={{ transform: `scaleX(${Math.max(0, c.left / c.total)})` }} />
       )}
     </div>

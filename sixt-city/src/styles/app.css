@@ -2615,10 +2615,84 @@ body,
 }
 
 .minimap-frame {
+  position: relative;
   border-radius: 50% !important;
   overflow: hidden;
   border: 1px solid var(--fx-line) !important;
   box-shadow: 0 0 0 4px rgba(8, 10, 14, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35) !important;
+}
+
+.minimap-landmark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 24px 12px;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 12, 18, 0) 0%,
+    rgba(10, 12, 18, 0.74) 36%,
+    rgba(10, 12, 18, 0.94) 100%
+  );
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+
+.minimap-landmark.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.minimap-landmark-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 118px;
+}
+
+.minimap-landmark-icon {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  color: #ffd166;
+  filter: drop-shadow(0 0 4px rgba(255, 209, 102, 0.55));
+}
+
+.minimap-landmark-name {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: #fbf8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.minimap-landmark-sub {
+  margin-top: 2px;
+  max-width: 82px;
+  font-family: var(--fx-mono);
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 209, 102, 0.84);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
 .minimap-street-bar {
@@ -8470,7 +8544,8 @@ body,
 }
 
 /* insurance offer: the level card's glass, two lines */
-.ux-cover-card { overflow: hidden; }
+.ux-cover-card { overflow: hidden; max-width: calc(100vw - 32px); }
+.ux-cover-card .fx-level-title { white-space: normal; }
 .ux-cover-card .ux-cover-amount { color: #ff6b76; }
 .ux-cover-card .ux-cover-ok { color: #7ef2b0; }
 .ux-cover-card .ux-cover-timer { color: #ff6b76; font-weight: 700; }

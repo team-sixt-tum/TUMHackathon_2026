@@ -7,6 +7,7 @@ interface MinimapProps {
   playerYaw: number;
   vehicles: MinimapVehicleMarker[];
   currentStreet: string;
+  currentLandmark?: string | null;
   /** upgrade run navigation (flat x, z) and the tokens still on the road (x, z, kind) */
   route?: number[] | null;
   upsellMarkers?: number[];
@@ -16,16 +17,43 @@ const MARKER_COLORS = ['#ff6a00', '#2fd2ff', '#ffd23f'];
 
 const MAP_SIZE = 186;
 
+function drawLandmarkStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  z: number,
+  outerR: number,
+  innerR: number
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (i * Math.PI) / 4 - Math.PI / 2;
+    const px = x + Math.cos(angle) * r;
+    const pz = z + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, pz);
+    else ctx.lineTo(px, pz);
+  }
+  ctx.closePath();
+}
+
 export const Minimap: React.FC<MinimapProps> = ({
   playerX,
   playerZ,
   playerYaw,
   vehicles,
   currentStreet,
+  currentLandmark = null,
   route,
   upsellMarkers,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastLandmarkRef = useRef<string | null>(null);
+  if (currentLandmark) lastLandmarkRef.current = currentLandmark;
+  const displayedLandmark = currentLandmark ?? lastLandmarkRef.current;
+
+  const landmarkParts = displayedLandmark ? displayedLandmark.split(' · ') : [];
+  const landmarkTitle = landmarkParts[0] ?? '';
+  const landmarkSub = landmarkParts.length > 1 ? landmarkParts.slice(1).join(' · ') : 'Landmark';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -80,6 +108,78 @@ export const Minimap: React.FC<MinimapProps> = ({
       ctx.stroke();
       ctx.restore();
     }
+    // Landmark (Sehenswürdigkeiten) pins integrated into the radar
+    if (src?.landmarks && src.landmarks.length > 0) {
+      let activeIdx = -1;
+      if (currentLandmark) {
+        let bestDist = Infinity;
+        for (let i = 0; i < src.landmarks.length; i++) {
+          const lm = src.landmarks[i];
+          if (lm.name !== currentLandmark) continue;
+          const d = Math.hypot(lm.x - playerX, lm.z - playerZ);
+          if (d < bestDist) {
+            bestDist = d;
+            activeIdx = i;
+          }
+        }
+      }
+
+      const halfMap = MAP_SIZE / 2;
+      const rim = halfMap - 9;
+      const drawPin = (x: number, z: number, isActive: boolean) => {
+        const lx = wx(x);
+        const lz = wz(z);
+        const r = Math.hypot(lx - halfMap, lz - halfMap);
+        if (r > rim) return;
+        const edgeAlpha = Math.min(1, Math.max(0, (rim - r) / 14));
+        ctx.save();
+        if (isActive) {
+          ctx.globalAlpha = edgeAlpha;
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.24)';
+          ctx.beginPath();
+          ctx.arc(lx, lz, 9.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255, 209, 102, 0.72)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(lx, lz, 6.6, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#0b0d12';
+          ctx.beginPath();
+          ctx.arc(lx, lz, 4.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffd66b';
+          drawLandmarkStar(ctx, lx, lz, 4.1, 1.5);
+          ctx.fill();
+        } else {
+          ctx.globalAlpha = 0.88 * edgeAlpha;
+          ctx.fillStyle = 'rgba(11, 13, 18, 0.86)';
+          ctx.beginPath();
+          ctx.arc(lx, lz, 4.4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#f6c453';
+          drawLandmarkStar(ctx, lx, lz, 3.4, 1.25);
+          ctx.fill();
+        }
+        ctx.restore();
+      };
+
+      for (let i = 0; i < src.landmarks.length; i++) {
+        if (i === activeIdx) continue;
+        const lm = src.landmarks[i];
+        if (!lm.featured) continue;
+        drawPin(lm.x, lm.z, false);
+      }
+      if (activeIdx >= 0) {
+        const lm = src.landmarks[activeIdx];
+        drawPin(lm.x, lm.z, true);
+      }
+    }
+
     if (upsellMarkers) {
       for (let i = 0; i < upsellMarkers.length; i += 3) {
         let mx = wx(upsellMarkers[i]);
@@ -170,12 +270,30 @@ export const Minimap: React.FC<MinimapProps> = ({
     ctx.fillText('N', MAP_SIZE * 0.5, 13.5);
 
     ctx.restore();
-  }, [playerX, playerZ, playerYaw, vehicles, route, upsellMarkers]);
+  }, [playerX, playerZ, playerYaw, vehicles, currentLandmark, route, upsellMarkers]);
 
   return (
     <div className="minimap-shell">
       <div className="minimap-frame">
         <canvas ref={canvasRef} style={{ width: MAP_SIZE, height: MAP_SIZE, display: 'block' }} />
+        {displayedLandmark && (
+          <div
+            className={`minimap-landmark${currentLandmark ? ' visible' : ''}`}
+            aria-live="polite"
+            title={displayedLandmark}
+          >
+            <div className="minimap-landmark-row">
+              <svg className="minimap-landmark-icon" viewBox="0 0 12 12" aria-hidden="true">
+                <path
+                  d="M6 0.8L7.45 4.55L11.2 6L7.45 7.45L6 11.2L4.55 7.45L0.8 6L4.55 4.55Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span className="minimap-landmark-name">{landmarkTitle}</span>
+            </div>
+            <span className="minimap-landmark-sub">{landmarkSub}</span>
+          </div>
+        )}
       </div>
       <div className="minimap-street-bar">
         <span className="street-dot" />

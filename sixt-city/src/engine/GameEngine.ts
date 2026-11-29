@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TrafficAudioSource } from '../audio/trafficEngineVoices';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BookingCameraAngle, BookingShowroomScene } from '../booking/BookingShowroomScene';
 import { InsuranceGates } from '../upsell/InsuranceGates';
@@ -37,8 +38,8 @@ import {
   testObbOverlap,
 } from '../traffic/vehicleCollision';
 import { DamageEffects } from '../vehicles/DamageEffects';
-import { updateSharedDashboardNavi } from '../vehicles/DashboardNavi';
-import { CabinMirrorRenderer, updateSharedCluster } from '../vehicles/CabinInstruments';
+import { updateSharedDashboardNavi, updateSharedDashboardNaviDamage } from '../vehicles/DashboardNavi';
+import { CabinMirrorRenderer, resetSharedCabinDamage, updateSharedCluster } from '../vehicles/CabinInstruments';
 import { TireEffects } from '../vehicles/TireEffects';
 import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
@@ -89,7 +90,7 @@ export class GameEngine {
   private gameMap!: GameMap;
   private readonly mapId: MapId = getSelectedMapId();
   private landmarkTimer = 0;
-  private lastLandmark: string | null = null;
+  private currentLandmark: string | null = null;
   private vehicleManager!: VehicleManager;
   private character!: CharacterController;
   private cameraController!: CameraController;
@@ -102,6 +103,7 @@ export class GameEngine {
   private police: PoliceSystem | null = null;
   /** Lightweight civilian ambient / oncoming traffic (every map that provides traffic roads) */
   private traffic: TrafficSystem | null = null;
+  private readonly trafficAudioSources: TrafficAudioSource[] = [];
   /** Civilian NPCs strolling on pavements and pedestrian zones (every map that provides pedestrian data) */
   private npcs: NpcSystem | null = null;
   /** Feature flag (VITE_CAR_NPCS): seated Trachten NPC drivers in traffic cars + GTA carjacking */
@@ -1549,6 +1551,7 @@ export class GameEngine {
       playerYaw: 0,
       cameraYaw: 0,
       currentStreet: '',
+      currentLandmark: null,
       loadProgress: this.loadProgress,
       loadStage: this.loadStage,
       mapId: this.mapId,
@@ -2337,10 +2340,17 @@ export class GameEngine {
     const active = this.mode === 'vehicle' && !inCutscene ? this.vehicleManager.getActiveVehicle() : null;
     if (this.cabinLiveCar && this.cabinLiveCar !== active) this.cabinLiveCar.cabin.setLive(false, false);
     this.cabinLiveCar = active;
-    if (!active) return;
+    if (!active) {
+      resetSharedCabinDamage();
+      updateSharedDashboardNaviDamage(null, 0, 0);
+      return;
+    }
 
     const cockpit = this.cameraController.getPerspective() === 'cockpit';
     active.cabin.setLive(true, cockpit);
+    const heat = active.damage.getVisualHeatState();
+    active.cabin.setDamageVisuals(heat.scorch, heat.emberGlow);
+    updateSharedDashboardNaviDamage(active.dashNavi, heat.scorch, heat.emberGlow);
     const t = active.getTelemetry();
     updateSharedCluster(t.speedKmh, t.rpm, t.rpmRatio, t.gearLabel, active.config, active.isElectric, this.elapsedTime);
   }
@@ -2609,12 +2619,34 @@ export class GameEngine {
       inside: this.cameraController.getPerspective() !== 'chase',
       electric: vehicle?.isElectric ?? false,
       cylinders: vehicle?.cylinders ?? 8,
+      sound: vehicle?.sound,
+      horsepower: vehicle?.config.specs.horsepower,
+      redlineRpm: vehicle?.redlineRpm,
+      topSpeed: vehicle ? vehicle.config.physics.maxSpeedKmh / 3.6 : undefined,
+      engineHealth: vehicle?.damage.getEngineHealthMultiplier(),
       rpm: vehicle?.getRpm() ?? 0,
       throttle: vehicle?.getThrottle() ?? 0,
       speed: vehicle?.getSpeedMs() ?? 0,
       slip: vehicle?.getTireSlip() ?? 0,
       fireIntensity: nearestFireIntensity,
     });
+    // engines of passing traffic, heard from the camera
+    const camera = this.rendererManager.camera;
+    this.trafficAudioSources.length = 0;
+    this.traffic?.collectAudioSources(this.trafficAudioSources);
+    const e = camera.matrixWorld.elements;
+    const rightLen = Math.hypot(e[0], e[2]) || 1;
+    this.audio.updateTraffic(
+      {
+        x: camera.position.x,
+        z: camera.position.z,
+        rightX: e[0] / rightLen,
+        rightZ: e[2] / rightLen,
+        insideCar: vehicle !== null && this.cameraController.getPerspective() !== 'chase',
+      },
+      this.trafficAudioSources,
+      dt
+    );
   }
 
   private onVehicleDamaged(
@@ -2801,15 +2833,15 @@ export class GameEngine {
     if (ok) this.safeSpot = { x: pos.x, y: Math.max(pos.y, 0.4) + 0.6, z: pos.z, yaw: vehicle.getYaw() };
   }
 
-  /** Notify when passing a named sight (Munich: Frauenkirche, Siegestor, ...) */
+  /** Track the nearby named sight (rendered inside the bottom-left minimap instead of HUD toasts) */
   private updateLandmarks(dt: number, x: number, z: number): void {
     this.landmarkTimer += dt;
-    if (this.landmarkTimer < 0.5) return;
+    if (this.landmarkTimer < 0.35) return;
     this.landmarkTimer = 0;
     const name = this.gameMap.landmarkNear(x, z);
-    if (name && name !== this.lastLandmark) {
-      this.lastLandmark = name;
-      if (!this.fade) this.showToast('Landmark', name, 3.5);
+    if (name !== this.currentLandmark) {
+      this.currentLandmark = name;
+      this.publishHudSnapshot(true);
     }
   }
 
@@ -2893,6 +2925,7 @@ export class GameEngine {
       playerYaw: pyaw,
       cameraYaw: this.cameraController.getYaw(),
       currentStreet: this.gameMap.getLocationName(px, pz),
+      currentLandmark: this.currentLandmark,
       loadProgress: 1,
       loadStage: 'Ready',
       mapId: this.mapId,

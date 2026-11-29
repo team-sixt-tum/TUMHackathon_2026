@@ -36,11 +36,20 @@ interface SharedAssets {
   clusterCtx: CanvasRenderingContext2D;
   clusterTex: THREE.CanvasTexture;
   clusterMat: THREE.MeshBasicMaterial;
+  clusterDamageMat: THREE.MeshStandardMaterial;
   clusterGeo: THREE.PlaneGeometry;
   bezelMat: THREE.MeshStandardMaterial;
 }
 
 let shared: SharedAssets | null = null;
+let sharedCabinDamaged = false;
+
+const CABIN_CHARRED_COLOR = new THREE.Color('#171413');
+const CABIN_EMBER_COLOR = new THREE.Color('#ff3d00');
+const CABIN_BLACK = new THREE.Color('#000000');
+const CLUSTER_BASE_COLOR = new THREE.Color('#d8dbe3');
+const BEZEL_BASE_COLOR = new THREE.Color('#0b0d11');
+const HOUSING_BASE_COLOR = new THREE.Color('#111317');
 
 const CLUSTER_W = 640;
 const CLUSTER_H = 240;
@@ -108,9 +117,16 @@ function getShared(): SharedAssets {
     clusterCtx,
     clusterTex,
     // just under the bloom threshold so digits stay crisp
-    clusterMat: new THREE.MeshBasicMaterial({ map: clusterTex, color: new THREE.Color('#d8dbe3') }),
+    clusterMat: new THREE.MeshBasicMaterial({ map: clusterTex, color: CLUSTER_BASE_COLOR.clone() }),
+    // swapped onto the cluster screen while burning/wrecked so it chars & glows red in sync with the cabin
+    clusterDamageMat: new THREE.MeshStandardMaterial({
+      map: clusterTex,
+      color: CLUSTER_BASE_COLOR.clone(),
+      roughness: 0.35,
+      metalness: 0.12,
+    }),
     clusterGeo: new THREE.PlaneGeometry(1, 1),
-    bezelMat: new THREE.MeshStandardMaterial({ color: '#0b0d11', roughness: 0.3, metalness: 0.4 }),
+    bezelMat: new THREE.MeshStandardMaterial({ color: BEZEL_BASE_COLOR.clone(), roughness: 0.3, metalness: 0.4 }),
   };
   drawCluster(shared.clusterCtx, { speedKmh: 0, rpmRatio: 0, rpm: 0, gearLabel: 'P', maxKmh: 260, electric: false });
   clusterTex.needsUpdate = true;
@@ -510,11 +526,67 @@ export function mirrorGeometryFromTriangles(
   return { geo: g, w, h };
 }
 
+/** Restores shared cabin cluster/bezel/housing materials to pristine state */
+export function resetSharedCabinDamage(): void {
+  if (!shared || !sharedCabinDamaged) return;
+  sharedCabinDamaged = false;
+
+  shared.clusterDamageMat.color.copy(CLUSTER_BASE_COLOR);
+  shared.clusterDamageMat.emissive.copy(CABIN_BLACK);
+  shared.clusterDamageMat.emissiveIntensity = 0;
+  shared.clusterDamageMat.roughness = 0.35;
+  shared.clusterDamageMat.metalness = 0.12;
+
+  shared.bezelMat.color.copy(BEZEL_BASE_COLOR);
+  shared.bezelMat.emissive.copy(CABIN_BLACK);
+  shared.bezelMat.emissiveIntensity = 0;
+  shared.bezelMat.roughness = 0.3;
+  shared.bezelMat.metalness = 0.4;
+
+  shared.housingMat.color.copy(HOUSING_BASE_COLOR);
+  shared.housingMat.emissive.copy(CABIN_BLACK);
+  shared.housingMat.emissiveIntensity = 0;
+  shared.housingMat.roughness = 0.45;
+  shared.housingMat.metalness = 0.3;
+}
+
+function applySharedCabinDamage(a: SharedAssets, scorch: number, emberGlow: number): void {
+  if (scorch <= 0.05 && emberGlow <= 0.01) {
+    resetSharedCabinDamage();
+    return;
+  }
+  sharedCabinDamaged = true;
+
+  const s90 = Math.min(1, scorch * 0.9);
+  const s85 = Math.min(1, scorch * 0.85);
+  const emberLerp = emberGlow > 0.01 ? Math.min(1, emberGlow) : 0;
+  const emberInt = emberGlow > 0.01 ? emberGlow * 0.65 : 0;
+
+  a.clusterDamageMat.color.copy(CLUSTER_BASE_COLOR).lerp(CABIN_CHARRED_COLOR, s90);
+  a.clusterDamageMat.roughness = THREE.MathUtils.lerp(0.35, 0.94, s85);
+  a.clusterDamageMat.metalness = 0.12;
+  a.clusterDamageMat.emissive.copy(CABIN_BLACK).lerp(CABIN_EMBER_COLOR, emberLerp);
+  a.clusterDamageMat.emissiveIntensity = emberInt;
+
+  a.bezelMat.color.copy(BEZEL_BASE_COLOR).lerp(CABIN_CHARRED_COLOR, s90);
+  a.bezelMat.roughness = THREE.MathUtils.lerp(0.3, 0.94, s85);
+  a.bezelMat.metalness = THREE.MathUtils.lerp(0.4, 0.12, s85);
+  a.bezelMat.emissive.copy(CABIN_BLACK).lerp(CABIN_EMBER_COLOR, emberLerp);
+  a.bezelMat.emissiveIntensity = emberInt;
+
+  a.housingMat.color.copy(HOUSING_BASE_COLOR).lerp(CABIN_CHARRED_COLOR, s90);
+  a.housingMat.roughness = THREE.MathUtils.lerp(0.45, 0.94, s85);
+  a.housingMat.metalness = THREE.MathUtils.lerp(0.3, 0.12, s85);
+  a.housingMat.emissive.copy(CABIN_BLACK).lerp(CABIN_EMBER_COLOR, emberLerp);
+  a.housingMat.emissiveIntensity = emberInt;
+}
+
 export class CabinInstruments {
   public readonly group = new THREE.Group();
   public readonly mirrors: Record<MirrorSlot, THREE.Mesh>;
   private readonly mirrorGroup = new THREE.Group();
   private readonly clusterGroup = new THREE.Group();
+  private readonly clusterScreen: THREE.Mesh;
   /**
    * the rear-view mirror as a driver would adjust it (chassis space): at the glass, its normal
    * bisecting eye -> mirror -> rear window. The factory glass mostly faces straight back, which
@@ -523,6 +595,7 @@ export class CabinInstruments {
   public readonly interiorAim = new THREE.Object3D();
   private live = false;
   private mirrorsOn = false;
+  private damagedMaterialActive = false;
 
   constructor(config: VehicleConfig, visuals: BuiltVehicleVisuals) {
     const a = getShared();
@@ -635,6 +708,7 @@ export class CabinInstruments {
     const screen = new THREE.Mesh(a.clusterGeo, a.clusterMat);
     screen.scale.set(w, h, 1);
     screen.position.z = 0.0006;
+    this.clusterScreen = screen;
     holder.add(bezel, screen);
     this.clusterGroup.add(holder);
 
@@ -652,12 +726,27 @@ export class CabinInstruments {
     if (driven !== this.live) {
       this.live = driven;
       this.group.visible = driven;
+      if (!driven && this.damagedMaterialActive) {
+        this.damagedMaterialActive = false;
+        this.clusterScreen.material = getShared().clusterMat;
+      }
     }
     const on = driven && cockpit;
     if (on !== this.mirrorsOn) {
       this.mirrorsOn = on;
       this.mirrorGroup.visible = on;
     }
+  }
+
+  /** Syncs the live cluster & bezel/housing materials with the driven car's fire/wreck heat */
+  public setDamageVisuals(scorch: number, emberGlow: number): void {
+    const a = getShared();
+    const useDamaged = scorch > 0.05 || emberGlow > 0.01;
+    if (useDamaged !== this.damagedMaterialActive) {
+      this.damagedMaterialActive = useDamaged;
+      this.clusterScreen.material = useDamaged ? a.clusterDamageMat : a.clusterMat;
+    }
+    applySharedCabinDamage(a, scorch, emberGlow);
   }
 
   public mirrorsActive(): boolean {

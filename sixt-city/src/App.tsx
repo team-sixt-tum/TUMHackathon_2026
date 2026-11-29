@@ -57,6 +57,7 @@ const INITIAL_HUD: HudSnapshot = {
   playerYaw: 0,
   cameraYaw: Math.PI,
   currentStreet: 'SIXT Flagship Station',
+  currentLandmark: null,
   activeVehicle: null,
   activeVehicleCondition: null,
   drivingStyle: null,
