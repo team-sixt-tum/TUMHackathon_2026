@@ -1147,6 +1147,114 @@ export class TrafficSystem {
     return true;
   }
 
+  /**
+   * Demo mode: one traffic car drives up the lane next to the player (on foot) and stops right
+   * beside them, pointing towards `toward` (the Item Drive), ready to be carjacked. Other traffic
+   * close by is moved away first so nothing blocks it. False when no fitting lane is found.
+   */
+  public spawnDemoArrival(player: { x: number; z: number }, toward: { x: number; z: number }): boolean {
+    const net = this.net;
+    if (!net || this.cars.length === 0) return false;
+    let wantX = toward.x - player.x;
+    let wantZ = toward.z - player.z;
+    const wantLen = Math.hypot(wantX, wantZ) || 1;
+    wantX /= wantLen;
+    wantZ /= wantLen;
+
+    // the lane next to the player that heads towards the target
+    let best: { lane: Lane; s: number; d: number } | null = null;
+    for (const lane of net.lanes) {
+      if (lane.length < 12) continue;
+      const pts = lane.pts;
+      let acc = 0;
+      for (let i = 0; i < pts.length - 2; i += 2) {
+        const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3];
+        const seg = Math.hypot(bx - ax, bz - az);
+        if (seg < 1e-6) continue;
+        const dx = (bx - ax) / seg;
+        const dz = (bz - az) / seg;
+        const t = Math.min(seg, Math.max(0, (player.x - ax) * dx + (player.z - az) * dz));
+        const d = Math.hypot(ax + dx * t - player.x, az + dz * t - player.z);
+        if (d < 14 && dx * wantX + dz * wantZ > 0.6 && (!best || d < best.d)) best = { lane, s: acc + t, d };
+        acc += seg;
+      }
+    }
+    if (!best) return false;
+
+    // the car stops a few metres past the player, so the driver's door is right in front of them
+    const stop = sampleLaneAtDistance(best.lane, Math.min(best.lane.length - 1, best.s + 3));
+    const LEAD = 45;
+    const starts: Array<{ lane: Lane; dist: number }> = [];
+    if (best.s - LEAD > 4) starts.push({ lane: best.lane, dist: best.s - LEAD });
+    else {
+      // too close to the junction behind: start on the lane that leads straight into this one
+      const head = sampleLaneAtDistance(best.lane, 0.5);
+      for (const prev of net.lanes) {
+        if (prev.to !== best.lane.from || prev.id === best.lane.reverse || prev.length < 10) continue;
+        const tail = sampleLaneAtDistance(prev, prev.length - 0.5);
+        if (tail.dx * head.dx + tail.dz * head.dz < 0.85) continue;
+        starts.push({ lane: prev, dist: Math.max(4, prev.length - (LEAD - best.s)) });
+      }
+      starts.push({ lane: best.lane, dist: Math.max(4, best.s - LEAD) });
+    }
+
+    // the car farthest away: it vanishes from somewhere nobody looks
+    let car = this.cars[0];
+    let farthest = -1;
+    for (const c of this.cars) {
+      const d = Math.hypot(c.curr.x - player.x, c.curr.z - player.z);
+      if (d > farthest) {
+        farthest = d;
+        car = c;
+      }
+    }
+
+    let driver: PatrolDriver | null = null;
+    for (let attempt = 0; attempt < 24 && !driver; attempt++) {
+      const start = starts[attempt % starts.length];
+      const candidate = new PatrolDriver(net, makeRng(this.seed * 7919 + attempt * 131 + 17), start.lane, start.dist / start.lane.length, {
+        id: car.id,
+        halfLength: car.halfLength,
+        halfWidth: car.halfWidth,
+        speedScale: car.speedScale,
+        startMoving: true,
+        preferMainRoads: true,
+        bypassWaitSeconds: car.bypassWaitSeconds,
+        staticObstacles: this.physics.obstacleGrid,
+      });
+      if (candidate.pullUpAt(stop.x, stop.z, 3)) driver = candidate;
+    }
+    if (!driver) return false;
+
+    const pose = driver.getPose();
+    car.driver = driver;
+    car.prev.x = car.curr.x = pose.x;
+    car.prev.z = car.curr.z = pose.z;
+    car.prev.yaw = car.curr.yaw = pose.yaw;
+    car.pitch = 0;
+    car.roll = 0;
+    car.steer = pose.steer;
+    car.stuckTimer = 0;
+    car.offscreenTimer = 0;
+    car.simAccum = 0;
+    car.visible = Math.hypot(pose.x - player.x, pose.z - player.z) < TRAFFIC_VISIBLE_DISTANCE;
+    car.visuals.root.visible = car.visible;
+    const half = pose.yaw * 0.5;
+    car.body.setTranslation({ x: pose.x, y: car.rootY, z: pose.z }, true);
+    car.body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+    this.placeVisuals(car, 1);
+
+    // clear the stretch: other traffic near the player goes elsewhere
+    const p3 = new THREE.Vector3(player.x, 0, player.z);
+    for (const other of this.cars) {
+      if (other === car) continue;
+      if (Math.hypot(other.curr.x - player.x, other.curr.z - player.z) < 90) {
+        this.tryRecycleCar(other, p3, wantX, wantZ);
+      }
+    }
+    return true;
+  }
+
   /** Render-rate visual interpolation (skips culled far-away cars) */
   public updateVisuals(alpha: number): void {
     for (let i = 0; i < this.cars.length; i++) {

@@ -1,4 +1,5 @@
 import { euroCoinStore } from '../coins/euroCoinStore';
+import { demoMode } from '../config/demoMode';
 import { configureMcpAddOns, sixtMcpStore } from '../mcp/sixtMcpService';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft } from '../types/mcp';
@@ -337,7 +338,7 @@ class UpsellStore {
         message: `Fits your ${vehicle.specs.seats}-seat ${vehicle.displayName} (${free - seats} passenger ${free - seats === 1 ? 'seat' : 'seats'} free)`,
       };
     }
-    if (def.code === 'SC') {
+    if (def.code === 'SC' && !demoMode.get()) {
       const month = new Date(`${sixtMcpStore.getState().pickupDate}T12:00:00`).getMonth();
       if (month >= 4 && month <= 8) {
         return { status: 'blocked', message: `Not needed in ${MONTHS[month]} for your trip dates` };
@@ -390,7 +391,8 @@ class UpsellStore {
         const free = Math.max(0, (vehicle.specs.seats || 5) - 1);
         if (seats >= free) return { ok: false, def, reason: 'NO FREE SEAT' };
       }
-      if (def.code === 'SC') {
+      // demo mode: the ski trip always gets its snow chains, whatever the dates
+      if (def.code === 'SC' && !demoMode.get()) {
         const month = new Date(`${sixtMcpStore.getState().pickupDate}T12:00:00`).getMonth();
         if (month >= 4 && month <= 8) return { ok: false, def, reason: `NOT NEEDED IN ${MONTHS[month]}` };
       }

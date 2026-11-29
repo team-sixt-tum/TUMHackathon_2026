@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { BookingCameraAngle } from '../booking/BookingShowroomScene';
+import { DEMO_DRIVER, demoMode } from '../config/demoMode';
 import {
   calculateBookingEstimate,
   submitMockBooking,
@@ -215,9 +216,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   }, []);
 
   // Driver details required by Sixt MCP ConfigureDriver
-  const [firstName, setFirstName] = useState('Max');
-  const [lastName, setLastName] = useState('Mustermann');
-  const [driverEmail, setDriverEmail] = useState('max.mustermann@example.com');
+  // demo mode: pre-filled with the demo driver
+  const [firstName, setFirstName] = useState<string>(() => (demoMode.get() ? DEMO_DRIVER.firstName : 'Max'));
+  const [lastName, setLastName] = useState<string>(() => (demoMode.get() ? DEMO_DRIVER.lastName : 'Mustermann'));
+  const [driverEmail, setDriverEmail] = useState<string>(() =>
+    demoMode.get() ? DEMO_DRIVER.email : 'max.mustermann@example.com'
+  );
   const [phoneNumber, setPhoneNumber] = useState('+49 151 12345678');
   const [dateOfBirth, setDateOfBirth] = useState('1995-06-15');
   const [additionalDrivers, setAdditionalDrivers] = useState<AdditionalDriverForm[]>([]);

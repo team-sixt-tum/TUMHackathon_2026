@@ -8,6 +8,7 @@ import type { GameMap } from '../world/GameMap';
 import { UpsellItemDef, crashCostWithProtection, fallbackCatalog, shortPrice } from './upsellCatalog';
 import { upsellStore } from './upsellStore';
 import { UpsellRun } from './UpsellRun';
+import { demoMode } from '../config/demoMode';
 
 const FEED_SECONDS = 2.8;
 const ROUTE_INTERVAL = 0.6;
@@ -558,6 +559,12 @@ export class UpsellController {
       this.wrecks.delete(v.id);
       this.nextTime = { cost: wreckCost };
       this.declinedAt = null;
+    }
+
+    // demo mode: no damage-cover offers on the road; insurance only at the Insurance Point
+    if (demoMode.get()) {
+      if (this.coverOffer) this.clearCover();
+      return;
     }
 
     // the offer (or €0 covered notice) ran out: vanishes quietly until the next crash

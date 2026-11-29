@@ -17,6 +17,7 @@ import { McpFleetState } from './types/mcp';
 import { BookingModal, BookingStep } from './ui/BookingModal';
 import { BookingSuccessOutro } from './ui/BookingSuccessOutro';
 import { CaraCall } from './ui/CaraCall';
+import { demoMode } from './config/demoMode';
 import { Hud } from './ui/Hud';
 import { InsuranceOptionsModal } from './ui/InsuranceOptionsModal';
 import { InsuranceGateHint } from './ui/InsuranceGateHint';
@@ -358,6 +359,7 @@ export const App: React.FC = () => {
     setHasEnteredWorld(true);
     engineRef.current?.setPausedForMenu(false);
     engineRef.current?.startAudio();
+    if (demoMode.get()) engineRef.current?.startDemoArrival();
     if (!isMobile) {
       engineRef.current?.requestPointerLock();
     }

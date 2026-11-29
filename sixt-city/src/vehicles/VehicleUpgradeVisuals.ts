@@ -847,7 +847,10 @@ export class VehicleUpgradeVisuals {
     if (config.bodyStyle === 'roadster') {
       this.roofPos = new THREE.Vector3(0, ey - 0.02, -cl * 0.32);
     } else {
-      this.roofPos = new THREE.Vector3(0, measuredTopY - 0.02, ez - 0.18);
+      // the bounding box top can sit well above the roof (hidden or stray parts in some models,
+      // e.g. the BMW X5): feel for the real roof surface where the rack's feet stand
+      const roofY = this.measureRoofSurface(ez - 0.18, measuredTopY, invChassis);
+      this.roofPos = new THREE.Vector3(0, (roofY ?? measuredTopY) - 0.02, ez - 0.18);
     }
 
     // Rear seat slots (fall back to front passenger seat on 2-seat roadsters)
@@ -860,6 +863,41 @@ export class VehicleUpgradeVisuals {
     } else {
       this.seatSlots.push({ pos: this.frontPassengerPos.clone(), rotY: 0 });
     }
+  }
+
+  /**
+   * Highest visible body surface under the ski rack's feet (chassis space), found by casting rays
+   * straight down onto the car. Null when nothing is hit.
+   */
+  private measureRoofSurface(centerZ: number, topY: number, invChassis: THREE.Matrix4): number | null {
+    const chassis = this.visuals.chassisMesh;
+    const shown = (o: THREE.Object3D): boolean => {
+      for (let p: THREE.Object3D | null = o; p && p !== chassis; p = p.parent) {
+        if (!p.visible || p === this.visuals.shadowProxy) return false;
+      }
+      return true;
+    };
+    const meshes: THREE.Mesh[] = [];
+    chassis.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.geometry && shown(o)) meshes.push(o);
+    });
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0).transformDirection(chassis.matrixWorld);
+    const origin = new THREE.Vector3();
+    const local = new THREE.Vector3();
+    const barHalf = Math.min(1.26, Math.max(0.92, this.roofWidth * 0.64)) * 0.46;
+    let best: number | null = null;
+    for (const dz of [-0.4, 0.4]) {
+      for (const x of [-barHalf, 0, barHalf]) {
+        origin.set(x, topY + 1, centerZ + dz).applyMatrix4(chassis.matrixWorld);
+        ray.set(origin, down);
+        const hit = ray.intersectObjects(meshes, false)[0];
+        if (!hit) continue;
+        const y = local.copy(hit.point).applyMatrix4(invChassis).y;
+        if (best === null || y > best) best = y;
+      }
+    }
+    return best;
   }
 
   public setHideDriverForCockpit(hide: boolean): void {

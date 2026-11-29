@@ -9,7 +9,7 @@ export type VolumeChannel = 'music' | 'voice' | 'sfx';
 export type VolumeSettings = Record<VolumeChannel, number>;
 
 const STORAGE_KEY = 'sixt-city.volume';
-const DEFAULTS: VolumeSettings = { music: 1, voice: 1, sfx: 1 };
+const DEFAULTS: VolumeSettings = { music: 0.54, voice: 0.96, sfx: 0.42 };
 
 type Listener = (settings: VolumeSettings) => void;
 

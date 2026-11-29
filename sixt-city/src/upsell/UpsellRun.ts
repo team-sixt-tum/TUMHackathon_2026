@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../engine/PhysicsWorld';
 import { KIND_COLORS, RUN_BRANCHES, RUN_LAYOUT, UpsellItemDef, UpsellKind, shortPrice } from './upsellCatalog';
 import { loadUpsellIcon } from './upsellIcons';
+import { demoMode } from '../config/demoMode';
 
 /** Road the upgrade run is laid out on (flat [x0, z0, x1, z1, ...] in drive direction) */
 export interface UpsellRunPath {
@@ -135,6 +136,12 @@ const FLY_TIME = 0.85;
 const FLY_STAGGER = 0.4;
 /** gate number of voice-booked tokens: they are never picked up by position */
 const FLY_GATE = -2;
+/** Demo mode: no insurance on the Item Drive itself, only at the Insurance Point behind it */
+const demoNoCover = (def: UpsellItemDef | undefined): boolean =>
+  demoMode.get() && !!def && (def.kind === 'protection' || !!def.isProtectionAddon);
+
+/** gate of an item moved to the end of the Item Drive (moveTokenToEnd) */
+const LAST_GATE = 99;
 const SPARKS = 18;
 
 /* ------------------------------------------------------------------ textures */
@@ -631,7 +638,8 @@ export class UpsellRun {
       halfWidth: Math.max(22, maxRoadW * 0.5 + 10),
     };
     // Distribute all extras evenly between the Start Gate (Rheinbergerstraße) and End Gate (behind LMU)
-    this.firstGateS = this.startS + 26;
+    // first item well past the start gate: the driver has time to line up for it
+    this.firstGateS = this.startS + 55;
     this.lastGateS = Math.max(this.firstGateS + 80, this.itemDriveEndS - 26);
     const spacing = (this.lastGateS - this.firstGateS) / Math.max(1, gates - 1);
     const gateS = (gate: number) => this.firstGateS + gate * spacing;
@@ -1298,7 +1306,7 @@ export class UpsellRun {
     for (const t of this.tokens) {
       const def = catalog.get(t.key);
       const wasAvailable = t.available;
-      t.available = !!def && !isTaken(t.id, t.key);
+      t.available = !!def && !isTaken(t.id, t.key) && !demoNoCover(def);
       if (def) this.applyDef(t, def);
       if (t.available && !wasAvailable && t.state !== 'collecting') {
         t.state = 'idle';
@@ -1323,7 +1331,7 @@ export class UpsellRun {
     if (!catalog.size) return;
     const activeByGate = new Map<number, UpsellToken[]>();
     for (const t of this.tokens) {
-      if (!catalog.has(t.key)) continue;
+      if (!catalog.has(t.key) || demoNoCover(catalog.get(t.key))) continue;
       let list = activeByGate.get(t.gate);
       if (!list) activeByGate.set(t.gate, (list = []));
       list.push(t);
@@ -1354,6 +1362,17 @@ export class UpsellRun {
         tk.label.center.set(side < 0 ? 0.62 : 0.38, 0.5);
       });
     });
+  }
+
+  /** Demo mode: one item moves to the very end of the Item Drive (e.g. the pet pass for the "forgotten" dog) */
+  public moveTokenToEnd(key: string): boolean {
+    const t = this.tokens.find((tk) => tk.key === key && tk.gate >= 0 && tk.gate < 100);
+    if (!t) return false;
+    // after every layout gate and every dynamic gate (60+), before the side loops (100+)
+    t.gate = LAST_GATE;
+    this.layoutSig = '';
+    this.layoutForCatalog(this.catalog);
+    return true;
   }
 
   private applyDef(t: UpsellToken, def: UpsellItemDef, sub?: string, title?: string): void {

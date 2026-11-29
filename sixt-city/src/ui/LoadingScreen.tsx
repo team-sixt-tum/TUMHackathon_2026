@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Settings } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
 import { VolumeChannel, volumeSettings } from '../audio/volumeSettings';
+import { demoMode } from '../config/demoMode';
 import { getSelectedMapId, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
@@ -50,6 +51,41 @@ const VOLUME_SLIDERS: Array<{ channel: VolumeChannel; label: string }> = [
   { channel: 'voice', label: 'AI voices' },
   { channel: 'sfx', label: 'Sound effects' },
 ];
+
+/** off / switch / on row, same look as "Additional cars" */
+const SettingsSwitch: React.FC<{ label: string; value: boolean; onChange: (on: boolean) => void }> = ({
+  label,
+  value,
+  onChange,
+}) => (
+  <div className="gta-settings-row">
+    <span className="gta-settings-label">{label}</span>
+    <div className="gta-switch-group">
+      <button type="button" className={`gta-switch-text ${!value ? 'active' : ''}`} onClick={() => onChange(false)}>
+        off
+      </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        className={`gta-rect-box ${value ? 'on' : 'off'}`}
+        onClick={() => onChange(!value)}
+      >
+        <span className="gta-rect-knob" aria-hidden="true" />
+      </button>
+      <button type="button" className={`gta-switch-text ${value ? 'active' : ''}`} onClick={() => onChange(true)}>
+        on
+      </button>
+    </div>
+  </div>
+);
+
+const DemoModeSwitch: React.FC = () => {
+  const [on, setOn] = useState(() => demoMode.get());
+  useEffect(() => demoMode.subscribe(setOn), []);
+  return <SettingsSwitch label="Demo mode" value={on} onChange={(v) => demoMode.set(v)} />;
+};
 
 const VolumeSlider: React.FC<{ channel: VolumeChannel; label: string }> = ({ channel, label }) => {
   const [value, setValue] = useState(() => volumeSettings.get()[channel]);
@@ -235,35 +271,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
         {settingsOpen && (
           <div className="gta-settings-popover" role="dialog" aria-label="Settings">
-            <div className="gta-settings-row">
-              <span className="gta-settings-label">Additional cars</span>
-              <div className="gta-switch-group">
-                <button
-                  type="button"
-                  className={`gta-switch-text ${!additionalCars ? 'active' : ''}`}
-                  onClick={() => setAdditionalCars(false)}
-                >
-                  off
-                </button>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={additionalCars}
-                  aria-label="Additional cars"
-                  className={`gta-rect-box ${additionalCars ? 'on' : 'off'}`}
-                  onClick={() => setAdditionalCars(!additionalCars)}
-                >
-                  <span className="gta-rect-knob" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className={`gta-switch-text ${additionalCars ? 'active' : ''}`}
-                  onClick={() => setAdditionalCars(true)}
-                >
-                  on
-                </button>
-              </div>
-            </div>
+            <SettingsSwitch label="Additional cars" value={additionalCars} onChange={setAdditionalCars} />
+            <DemoModeSwitch />
             <div className="gta-settings-divider" aria-hidden="true" />
             {VOLUME_SLIDERS.map((s) => (
               <VolumeSlider key={s.channel} channel={s.channel} label={s.label} />

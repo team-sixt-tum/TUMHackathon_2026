@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getSelectedMapId, MAP_LABELS } from '../world/GameMap';
 import { Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
 import { voiceDucking } from '../audio/voiceDucking';
+import { DEMO_CARA_ITEMS, DEMO_CARA_LINES, demoMode } from '../config/demoMode';
 import { GameEngine } from '../engine/GameEngine';
 import { RealtimeTool, RealtimeVoice } from '../intro/realtimeVoice';
 import { sixtMcpStore } from '../mcp/sixtMcpService';
@@ -100,6 +101,8 @@ function randomIn([min, max]: [number, number]): number {
 }
 
 function firstCallDelay(): number {
+  // demo mode: she rings the moment you sit in the car
+  if (demoMode.get()) return 1;
   const forced = Number(new URLSearchParams(window.location.search).get('cara'));
   return Number.isFinite(forced) && forced > 0 ? forced : randomIn(CALL_WINDOWS.first);
 }
@@ -271,6 +274,18 @@ function buildInstructions(
   ].join('\n');
 }
 
+/** Demo mode: Cara says her two fixed lines word for word and nothing else */
+function buildDemoInstructions(): string {
+  return [
+    `You are ${CALLER_NAME} from SIXT, on a phone call with the player in a game demo. Voice: a confident young woman, warm with an edge.`,
+    `You follow a FIXED SCRIPT. Say ONLY the lines below, word for word, in English. Never add, change or leave out a word, never say anything before or after a line.`,
+    `Line 1 (your first turn): "${DEMO_CARA_LINES.greeting}"`,
+    `Line 2 (your next turn, right after the player answers, whatever they say): "${DEMO_CARA_LINES.reply}"`,
+    `After line 2 the call is over: say nothing more.`,
+    `Text in [brackets] comes from the game, not the player: follow it, never read it out.`,
+  ].join('\n');
+}
+
 const TOOLS: RealtimeTool[] = [
   {
     type: 'function',
@@ -437,6 +452,19 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
   /** a tool call or a tap is being worked on: no interruptions */
   const busy = useRef(0);
   const callEndedAt = useRef(-Infinity);
+  /** demo mode: the scripted first call has not happened yet */
+  const demoPending = useRef(demoMode.get());
+  /** demo mode: the scripted call is on the line */
+  const demoActive = useRef(false);
+  /** demo mode: the player answered Cara's question (spoke, or tapped E) */
+  const demoAnswer = useRef<((tapped: boolean) => void) | null>(null);
+  /** demo mode: how often the player got into a car; Cara rings on the second time */
+  const carEntries = useRef(0);
+  const lastMode = useRef(hud.mode);
+  if (hud.mode !== lastMode.current) {
+    if (hud.mode === 'vehicle') carEntries.current++;
+    lastMode.current = hud.mode;
+  }
 
   const currentVehicle = (): VehicleConfig | null => {
     const h = hudRef.current;
@@ -555,7 +583,10 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       callEndedAt.current = performance.now();
       speaking.current = false;
       engineRef.current?.setCallAudio(false);
-      nextCallIn.current = randomIn(cooldown);
+      demoActive.current = false;
+      demoAnswer.current = null;
+      // demo: ring again shortly if the script was cut off, otherwise no more calls
+      nextCallIn.current = demoPending.current ? 3 : demoMode.get() ? Infinity : randomIn(cooldown);
       setPitch(null);
       setTalking(false);
       clearCallerText();
@@ -630,6 +661,10 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
   /** E tapped (yes) on the question on the phone (a no comes by voice; R hangs up) */
   const answerPitch = useCallback(
     async (yes: boolean) => {
+      if (demoAnswer.current) {
+        demoAnswer.current(true);
+        return;
+      }
       const p = pitchRef.current;
       const vehicle = currentVehicle();
       if (!p || phaseRef.current !== 'live') return;
@@ -706,6 +741,20 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       setPitch(null);
       const stale = () => seq !== callSeq.current;
 
+      // demo mode: the first call in a car follows the fixed script
+      const demo = demoPending.current && !!vehicle;
+      demoActive.current = demo;
+      /** 0 greeting, 2 the player answered (reply coming), 3 reply spoken */
+      let demoStep = 0;
+      /** Cara books the ski trip package: a short beat after she hangs up, the tokens rush at the car one after another */
+      const bookDemoItems = () => {
+        timers.current.push(
+          window.setTimeout(() => {
+            for (const key of DEMO_CARA_ITEMS) engineRef.current?.voiceUpsellAdd(key);
+          }, 400)
+        );
+      };
+
       let turnText = '';
       let checkoutDisclaimerSpoken = false;
       let endCallRejects = 0;
@@ -723,6 +772,16 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
           pushCallerText('', true);
           const said = turnText;
           turnText = '';
+          if (demo) {
+            if (demoStep === 2) {
+              demoStep = 3;
+              demoPending.current = false;
+              demoAnswer.current = null;
+              // the items come once she has finished talking, not while she is still thinking it over
+              endAfterSpeech(bookDemoItems);
+            }
+            return;
+          }
           if (hasCheckoutDisclaimer(said)) checkoutDisclaimerSpoken = true;
           if (HAS_COIN_TIP_RE.test(said)) memory.current.coinTipMentioned = true;
           if (/\?\s*$/.test(said.trim())) askedAtReply = playerReplies;
@@ -837,6 +896,31 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       voiceRef.current = voice;
       voice.onMicReady = () => !stale() && setHasMic(true);
 
+      if (demo) {
+        demoAnswer.current = (tapped) => {
+          if (stale() || demoStep >= 2) return;
+          demoStep = 2;
+          setPitch(null);
+          if (tapped) setSubtitle({ text: DEMO_CARA_LINES.playerAnswer, who: 'player' });
+          const live = voiceRef.current;
+          if (live) {
+            // spoken answers get her reply on their own; a tap stands in for the spoken answer
+            if (tapped) live.sendUserText(`[The player answers: "${DEMO_CARA_LINES.playerAnswer}" Say line 2 now.]`);
+            return;
+          }
+          timers.current.push(
+            window.setTimeout(() => {
+              if (stale()) return;
+              say(DEMO_CARA_LINES.reply);
+              demoStep = 3;
+              demoPending.current = false;
+              demoAnswer.current = null;
+              endAfterSpeech(bookDemoItems);
+            }, 900)
+          );
+        };
+      }
+
       const ctx = readContext(hudRef.current);
       const priorHint = prior.hasPriorPlan
         ? ` PREVIOUS TRIP PLAN: ${prior.tripSummary ?? prior.playerNotes.join(' | ')}. Recall this briefly and ask if there are any updates or if everything stays the same.`
@@ -844,14 +928,21 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const coinHint = !prior.coinTipMentioned
         ? ' COIN TIP PENDING: Remember to briefly tip them off ONCE before wrapping up (unless they hang up early) about the hidden 1-euro coins around town (1 euro off per coin, up to 5 euros off).'
         : '';
-      const opener = vehicle
+      const opener = demo
+        ? '[The player picks up. Say line 1 now.]'
+        : vehicle
         ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts(vehicle)}${priorHint}${coinHint} CAR STATUS: ${
             ctx ? JSON.stringify(carReport(ctx, heldTierOf(vehicle.id))) : vehicle.displayName
           }. Already on the booking: ${bookingState(vehicle).on_booking.join(', ') || 'nothing yet'}. Start with your first turn.]`
         : `[${dir === 'incoming' ? 'The player picks up' : 'The player calls you'}, but is on foot without a car. Tell them in one short line to grab a ride first, then call end_call.]`;
 
       voice
-        .connect({ instructions: buildInstructions(vehicle, dir, prior), tools: TOOLS, opener, sessionUrl: SESSION_URL })
+        .connect({
+          instructions: demo ? buildDemoInstructions() : buildInstructions(vehicle, dir, prior),
+          tools: demo ? [] : TOOLS,
+          opener,
+          sessionUrl: SESSION_URL,
+        })
         .then(() => {
           if (stale()) return;
           setPhase('live');
@@ -864,6 +955,11 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
           voiceRef.current = null;
           setTextOnly(true);
           setPhase('live');
+          if (demo) {
+            // no live voice: Cara's lines as text, a tap on E answers
+            say(DEMO_CARA_LINES.greeting);
+            return;
+          }
           if (!vehicle) {
             say('Yo, grab a ride first. Then hit me up.');
             endAfterSpeech();
@@ -916,6 +1012,11 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
     const id = window.setInterval(() => {
       const pending = pendingIncident.current;
       if (!pending) return;
+      // the demo script runs as it is, crash or not
+      if (demoActive.current) {
+        pendingIncident.current = null;
+        return;
+      }
       const voice = voiceRef.current;
       if (performance.now() - pending.at > INCIDENT_NOTE_MAX_AGE_MS || afterGoodbye.current) {
         pendingIncident.current = null;
@@ -950,7 +1051,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       if (p === 'ringing') {
         ringLeft.current -= 1;
         if (ringLeft.current <= 0) {
-          nextCallIn.current = randomIn(CALL_WINDOWS.afterDecline);
+          nextCallIn.current = demoPending.current ? 3 : randomIn(CALL_WINDOWS.afterDecline);
           setPhase('idle');
         } else if (ringLeft.current % 2 === 0) engineRef.current?.playPhoneRing();
         return;
@@ -963,7 +1064,9 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const h = hudRef.current;
       // she only rings while you drive (never while wasted), and only when there is something to talk about
       if (h.wasted || h.mode !== 'vehicle' || !h.activeVehicle || h.radioWheelOpen) return;
-      if (pitchQueue(h.activeVehicle, h, declined.current).length === 0) return;
+      if (!demoPending.current && pitchQueue(h.activeVehicle, h, declined.current).length === 0) return;
+      // demo: get in, get out, get in again: only then she rings
+      if (demoPending.current && carEntries.current < 2) return;
       nextCallIn.current -= 1;
       if (nextCallIn.current <= 0) {
         ringLeft.current = RING_SECONDS;
@@ -1050,6 +1153,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
         micOpen = false;
         voiceRef.current?.stopTalking();
         setTalking(false);
+        demoAnswer.current?.(false);
       }
     };
     window.addEventListener('keydown', down);
@@ -1252,6 +1356,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
                       ? () => {
                           voiceRef.current?.stopTalking();
                           setTalking(false);
+                          demoAnswer.current?.(false);
                         }
                       : undefined
                   }
@@ -1260,6 +1365,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
                       ? () => {
                           voiceRef.current?.stopTalking();
                           setTalking(false);
+                          demoAnswer.current?.(false);
                         }
                       : undefined
                   }

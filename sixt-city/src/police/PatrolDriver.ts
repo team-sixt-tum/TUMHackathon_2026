@@ -391,6 +391,33 @@ export class PatrolDriver {
     return true;
   }
 
+  /**
+   * Demo mode: brake smoothly and stop in the lane (no kerb shift) where the planned path passes
+   * closest to (x, z). False when the planned route does not come within `maxDist` of that point.
+   */
+  public pullUpAt(x: number, z: number, maxDist = 5): boolean {
+    const end = this.cum[this.cum.length - 1];
+    let bestS = -1;
+    let bestD = maxDist;
+    for (let d = this.s + 4; d <= end - 2; d += 0.5) {
+      const p = this.sample(d);
+      const dist = Math.hypot(p.x - x, p.z - z);
+      if (dist < bestD) {
+        bestD = dist;
+        bestS = d;
+      }
+    }
+    if (bestS < 0) return false;
+    this.state = 'pullingOver';
+    this.kerbShift = 0;
+    this.shiftFrom = 0;
+    this.shiftTo = 0;
+    this.shiftS0 = this.s;
+    this.shiftS1 = this.s + 1;
+    this.stopS = bestS;
+    return true;
+  }
+
   /** Start again from the kerb (the path ahead is still there) */
   public resume(): void {
     if (this.state !== 'parked') return;

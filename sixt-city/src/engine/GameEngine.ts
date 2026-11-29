@@ -47,6 +47,7 @@ import { VehicleController } from '../vehicles/VehicleController';
 import { VehicleManager } from '../vehicles/VehicleManager';
 import { restingRideHeight } from '../vehicles/rideHeight';
 import { GameMap, getSelectedMapId, MAP_LABELS, MapId, setActiveMinimapSource, SpawnPose } from '../world/GameMap';
+import { DEMO_LAST_ITEM } from '../config/demoMode';
 import { CITY_CONFIGS } from '../world/cities';
 import { cullHiddenInterior, CullResult, setInteriorCullingEnabled } from '../vehicles/InteriorCulling';
 import { MunichMap } from '../world/munich/MunichMap';
@@ -107,6 +108,7 @@ export class GameEngine {
   private police: PoliceSystem | null = null;
   /** Lightweight civilian ambient / oncoming traffic (every map that provides traffic roads) */
   private traffic: TrafficSystem | null = null;
+  private demoArrivalDone = false;
   private readonly trafficAudioSources: TrafficAudioSource[] = [];
   /** Civilian NPCs strolling on pavements and pedestrian zones (every map that provides pedestrian data) */
   private npcs: NpcSystem | null = null;
@@ -2138,6 +2140,22 @@ export class GameEngine {
     // the call's camera is gone: back behind the player (the controller exists once phase 2 got there)
     this.cameraController?.snapBehindCharacter(at, this.gameMap.playerSpawn.yaw);
     this.publishHudSnapshot(true);
+  }
+
+  /**
+   * Demo mode, once the player is in the world: a car pulls up next to them facing the Item Drive
+   * (ready to carjack) and the pet pass becomes the last item on the Item Drive.
+   */
+  public startDemoArrival(): void {
+    if (this.demoArrivalDone) return;
+    this.demoArrivalDone = true;
+    this.upsell?.run.moveTokenToEnd(DEMO_LAST_ITEM);
+    const pos = this.character.getPosition(this.tempPlayerPos);
+    const run = this.gameMap.upsellRun;
+    const toward = run?.itemDriveStart ?? (run ? { x: run.pts[2] ?? pos.x, z: run.pts[3] ?? pos.z + 1 } : null);
+    if (!toward || !this.traffic?.spawnDemoArrival({ x: pos.x, z: pos.z }, toward)) {
+      console.warn('[demo] no lane next to the player for the demo car');
+    }
   }
 
   /** Cara (voice concierge) books an option for the car you drive; see UpsellController.addByVoice */
