@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { fetchAndParseGltf, loadSharedGltf } from '../engine/gltfLoader';
 import { detectMobileDevice } from '../mobile/isMobileDevice';
@@ -43,6 +43,42 @@ function downscaleTextureForMobile(tex: THREE.Texture, maxSize: number): void {
   }
   tex.image = canvas;
   tex.needsUpdate = true;
+}
+
+
+const smoothedGeometries = new WeakSet<THREE.BufferGeometry>();
+
+/**
+ * Plain-colour body paint on scanned/exported car meshes ships with split, noisy vertex normals
+ * that read as creases and dents in the reflections. Rebuilds them as smooth normals (hard edges
+ * above ~55 degrees stay sharp). Untextured, non-normal-mapped paint only: UVs are not needed there.
+ */
+function smoothPaintNormals(mesh: THREE.Mesh): void {
+  const mat = mesh.material;
+  if (Array.isArray(mat) || !/paint|body/i.test(mat.name || '')) return;
+  const std = mat as THREE.MeshStandardMaterial;
+  if (std.map || std.normalMap || std.transparent) return;
+  const geo = mesh.geometry as THREE.BufferGeometry;
+  if (smoothedGeometries.has(geo) || mesh instanceof THREE.SkinnedMesh) return;
+  const pos = geo.attributes.position;
+  if (!pos || pos.count < 500 || geo.groups.length > 1) return;
+  try {
+    const arr = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      arr[i * 3] = pos.getX(i);
+      arr[i * 3 + 1] = pos.getY(i);
+      arr[i * 3 + 2] = pos.getZ(i);
+    }
+    const flat = new THREE.BufferGeometry();
+    flat.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    if (geo.index) flat.setIndex(new THREE.BufferAttribute(Uint32Array.from(geo.index.array as ArrayLike<number>), 1));
+    const smooth = toCreasedNormals(flat.index ? flat.toNonIndexed() : flat, Math.PI * 0.3);
+    flat.dispose();
+    smoothedGeometries.add(smooth);
+    mesh.geometry = smooth;
+  } catch {
+    /* keep the original normals */
+  }
 }
 
 /** Anisotropic filtering on desktop; mobile caps anisotropy & downscales heavy textures to prevent VRAM OOM */
@@ -294,6 +330,7 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
     }
     child.receiveShadow = true;
 
+    if (config.smoothBodyNormals) smoothPaintNormals(child);
     const meshName = child.name.toLowerCase();
     const isInsideWindow = meshName.includes('windowinside');
 
@@ -345,7 +382,13 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
             mat.alphaTest = 0;
           }
         }
-        mat.envMapIntensity = Math.max(mat.envMapIntensity || 1, 1.3);
+        // pink sky + strong sun already light the paint: a high env boost blows white bodies out flat
+        mat.envMapIntensity = isGlassMat ? 1.3 : 0.8;
+        if (!isGlassMat && (matName.includes('paint') || matName.includes('body'))) {
+          // mirror-glossy paint turns every slight waviness of a scanned body mesh into creases
+          mat.roughness = Math.max(mat.roughness, 0.42);
+          mat.clearcoatRoughness = Math.max(mat.clearcoatRoughness ?? 0, 0.3);
+        }
         mat.needsUpdate = true;
       } else if (mat instanceof THREE.MeshStandardMaterial) {
         if (isGlassMat) {
@@ -358,7 +401,10 @@ async function wrapExternalGltf(modelScene: THREE.Group, config: VehicleConfig):
           mat.depthWrite = true;
           mat.alphaTest = 0;
         }
-        mat.envMapIntensity = Math.max(mat.envMapIntensity || 1, 1.2);
+        mat.envMapIntensity = isGlassMat ? 1.2 : 0.75;
+        if (!isGlassMat && (matName.includes('paint') || matName.includes('body'))) {
+          mat.roughness = Math.max(mat.roughness, 0.42);
+        }
         mat.needsUpdate = true;
       }
     }

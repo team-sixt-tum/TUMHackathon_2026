@@ -1,7 +1,7 @@
 import {
   BookingConfirmationEmailPayload,
   buildInvoiceNumber,
-  formatDateDe,
+  formatDateEn,
   formatEur,
   parseCurrencyAmount,
 } from './bookingInvoicePdf';
@@ -39,22 +39,22 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
   const vat = gross - net;
   const displayTotal = gross > 0 ? formatEur(gross, currency) : payload.totalPriceLabel;
 
-  const recipientDisplayName = (payload.billingName || payload.driverName || 'SIXT Gast').trim();
+  const recipientDisplayName = (payload.billingName || payload.driverName || 'SIXT Guest').trim();
   const firstName = recipientDisplayName.split(/\s+/)[0];
   const allDriverNames = [payload.driverName, ...(payload.additionalDrivers ?? [])]
     .map((s) => (s || '').trim())
     .filter(Boolean)
     .join(', ');
-  const pickupDateText = formatDateDe(payload.pickupDate);
-  const returnDateText = formatDateDe(payload.returnDate);
-  const daysLabel = `${payload.days} ${payload.days === 1 ? 'Tag' : 'Tage'}`;
+  const pickupDateText = formatDateEn(payload.pickupDate);
+  const returnDateText = formatDateEn(payload.returnDate);
+  const daysLabel = `${payload.days} ${payload.days === 1 ? 'Day' : 'Days'}`;
 
   const specs = [
     payload.bodyStyle,
     payload.acrissCode ? `ACRISS ${payload.acrissCode}` : null,
     payload.transmission,
-    payload.seats ? `${payload.seats} Sitze` : null,
-    payload.bags ? `${payload.bags} Koffer` : null,
+    payload.seats ? `${payload.seats} Seats` : null,
+    payload.bags ? `${payload.bags} Bags` : null,
   ].filter(Boolean) as string[];
 
   // Build itemized invoice rows
@@ -69,7 +69,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
     }
   } else {
     invoiceRows.push({
-      desc: `Fahrzeugmiete: ${payload.vehicleTitle} (${daysLabel})`,
+      desc: `Vehicle Rental: ${payload.vehicleTitle} (${daysLabel})`,
       amount: displayTotal,
     });
   }
@@ -81,7 +81,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
       if (!existingLower.includes(extra.name.toLowerCase())) {
         invoiceRows.push({
           desc: `Extra: ${qtyPrefix}${extra.name}`,
-          amount: extra.priceLabel || 'Inklusive',
+          amount: extra.priceLabel || 'Included',
         });
       }
     }
@@ -89,7 +89,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
 
   if (voucherEur > 0) {
     invoiceRows.push({
-      desc: 'SIXT City Road Voucher (Rabattgutschein)',
+      desc: 'SIXT City Road Voucher (Discount)',
       amount: formatEur(-voucherEur, currency),
       discount: true,
     });
@@ -100,7 +100,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
       ? payload.vehicleImageUrl
       : null;
 
-  const subject = `SIXT Buchungsbestätigung & Rechnung #${payload.reservationCode} — ${payload.vehicleTitle}`;
+  const subject = `SIXT Booking Confirmation & Invoice #${payload.reservationCode} — ${payload.vehicleTitle}`;
 
   const html = await render(
     createElement(SixtBookingConfirmation, {
@@ -125,7 +125,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
       protectionName: payload.protectionName || 'Standard Protection',
       protectionStarsLabel: renderStars(payload.protectionStars ?? 0),
       protectionDeductible: payload.protectionDeductible,
-      mileageTitle: payload.mileageTitle || 'Unbegrenzte Kilometer',
+      mileageTitle: payload.mileageTitle || 'Unlimited Mileage',
       driverName: allDriverNames || payload.driverName,
       driverPhone: payload.driverPhone,
       invoiceRows,
@@ -137,31 +137,31 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
   );
 
   const textLines = [
-    'SIXT RENT A CAR — BUCHUNGSBESTÄTIGUNG & RECHNUNG',
+    'SIXT RENT A CAR — BOOKING CONFIRMATION & INVOICE',
     '================================================',
-    `Hallo ${recipientDisplayName},`,
+    `Hello ${recipientDisplayName},`,
     '',
-    'vielen Dank für Ihre Buchung bei SIXT! Ihre Reservierung ist bestätigt.',
-    'Die vollständige Buchungsbestätigung & Rechnung finden Sie als PDF im Anhang.',
+    'Thank you for booking with SIXT! Your reservation is confirmed.',
+    'You will find your complete Booking Confirmation & VAT Invoice attached as a PDF.',
     '',
-    `Reservierungsnummer: #${payload.reservationCode}`,
-    `Rechnungsnummer:     ${invoiceNumber}`,
-    `Fahrzeug:            ${payload.vehicleTitle}`,
-    `Fahrer:              ${allDriverNames || payload.driverName}`,
-    ...(payload.billingCompany ? [`Rechnungsempfänger:  ${payload.billingCompany}${payload.billingName ? ` (${payload.billingName})` : ''}`] : []),
-    `Abholstation:        ${payload.pickupLocation}${payload.pickupAddress ? ` (${payload.pickupAddress})` : ''} — ${pickupDateText}, ${payload.pickupTime || '10:00'} Uhr`,
-    `Rückgabe:            ${payload.returnLocation || payload.pickupLocation}${(payload.returnAddress || payload.pickupAddress) ? ` (${payload.returnAddress || payload.pickupAddress})` : ''} — ${returnDateText}, ${payload.returnTime || '10:00'} Uhr · ${daysLabel}`,
-    `Schutzpaket:         ${payload.protectionName || 'Standard Protection'}`,
-    `Kilometerpaket:      ${payload.mileageTitle || 'Unbegrenzte Kilometer'}`,
+    `Reservation Number: #${payload.reservationCode}`,
+    `Invoice Number:     ${invoiceNumber}`,
+    `Vehicle:            ${payload.vehicleTitle}`,
+    `Driver:             ${allDriverNames || payload.driverName}`,
+    ...(payload.billingCompany ? [`Billing Recipient:  ${payload.billingCompany}${payload.billingName ? ` (${payload.billingName})` : ''}`] : []),
+    `Pickup Station:     ${payload.pickupLocation}${payload.pickupAddress ? ` (${payload.pickupAddress})` : ''} — ${pickupDateText}, ${payload.pickupTime || '10:00'}`,
+    `Return Station:     ${payload.returnLocation || payload.pickupLocation}${(payload.returnAddress || payload.pickupAddress) ? ` (${payload.returnAddress || payload.pickupAddress})` : ''} — ${returnDateText}, ${payload.returnTime || '10:00'} · ${daysLabel}`,
+    `Protection Package: ${payload.protectionName || 'Standard Protection'}`,
+    `Mileage Plan:       ${payload.mileageTitle || 'Unlimited Mileage'}`,
     '',
-    'Rechnungsübersicht:',
+    'Invoice Summary:',
     ...invoiceRows.map((r) => `  - ${r.desc}: ${r.amount}`),
-    `  Netto:  ${formatEur(net, currency)}`,
-    `  19% USt: ${formatEur(vat, currency)}`,
-    `  GESAMT: ${displayTotal} (${payload.paymentPlan || 'Pay on pickup'})`,
+    `  Net Amount: ${formatEur(net, currency)}`,
+    `  VAT (19%):  ${formatEur(vat, currency)}`,
+    `  TOTAL:      ${displayTotal} (${payload.paymentPlan || 'Pay on pickup'})`,
     '',
-    'Bitte bringen Sie zur Abholung Ihren Führerschein im Original sowie Ausweis/Reisepass mit.',
-    'Sixt GmbH & Co. Autovermietung KG · Zugspitzstraße 1 · 82049 Pullach',
+    "Please bring your valid original driver's license along with your national ID card or passport at pickup.",
+    'Sixt GmbH & Co. Autovermietung KG · Zugspitzstraße 1 · 82049 Pullach · Germany',
   ];
 
   return {

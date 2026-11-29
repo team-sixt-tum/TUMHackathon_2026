@@ -81,6 +81,8 @@ export interface VehicleSpecs {
 
 export interface VehicleConfig {
   id: string;
+  /** rebuild the body-paint vertex normals (models whose factory normals show creases / dents) */
+  smoothBodyNormals?: boolean;
   displayName: string;
   brand: string;
   category: VehicleCategory;
@@ -285,6 +287,8 @@ export interface HudSnapshot {
   playerYaw: number;
   cameraYaw: number;
   currentStreet: string;
+  /** Nearby named landmark (Sehenswürdigkeit), shown integrated inside the minimap */
+  currentLandmark: string | null;
   /** 0..1 loading progress and the current loading step (start screen) */
   loadProgress: number;
   loadStage: string;

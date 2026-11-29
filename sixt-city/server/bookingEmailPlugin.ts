@@ -9,8 +9,29 @@ import {
   generateSixtBookingPdf,
 } from './bookingInvoicePdf';
 import { buildSixtConfirmationEmail } from './bookingEmailTemplate';
+import { SIXT_LOGO_CID } from './emails/SixtBookingConfirmation';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+let cachedSixtLogoPng: Buffer | null | undefined;
+function loadSixtLogoPng(): Buffer | null {
+  if (cachedSixtLogoPng !== undefined) return cachedSixtLogoPng;
+  const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const candidates = [
+    path.resolve(appDir, 'public/branding/sixt-logo.png'),
+    path.resolve(appDir, 'dist/branding/sixt-logo.png'),
+  ];
+  for (const logoPath of candidates) {
+    try {
+      cachedSixtLogoPng = fs.readFileSync(logoPath);
+      return cachedSixtLogoPng;
+    } catch {
+      continue;
+    }
+  }
+  cachedSixtLogoPng = null;
+  return null;
+}
 
 function readEnvValue(names: string[]): string | null {
   for (const name of names) {
@@ -120,6 +141,7 @@ export function bookingEmailPlugin(): Plugin {
       const pdfBytes = await generateSixtBookingPdf({ ...payload, invoiceNumber });
       const safeFileCode = payload.reservationCode.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'SIXT';
 
+      const sixtLogoPng = loadSixtLogoPng();
       const resend = new Resend(apiKey);
       const { data, error } = await resend.emails.send({
         from: fromAddress,
@@ -128,8 +150,18 @@ export function bookingEmailPlugin(): Plugin {
         html,
         text,
         attachments: [
+          ...(sixtLogoPng
+            ? [
+                {
+                  filename: 'sixt-logo.png',
+                  content: sixtLogoPng,
+                  contentType: 'image/png',
+                  contentId: SIXT_LOGO_CID,
+                },
+              ]
+            : []),
           {
-            filename: `SIXT-Buchungsbestaetigung-Rechnung-${safeFileCode}.pdf`,
+            filename: `SIXT-Booking-Confirmation-Invoice-${safeFileCode}.pdf`,
             content: Buffer.from(pdfBytes),
           },
         ],

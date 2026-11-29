@@ -288,6 +288,10 @@ export class DriveOffCutsceneScene {
       inside: false,
       electric: this.vehicle.isElectric,
       cylinders: this.vehicle.cylinders,
+      sound: this.vehicle.sound,
+      horsepower: this.vehicle.config.specs.horsepower,
+      redlineRpm: this.vehicle.redlineRpm,
+      topSpeed: this.vehicle.config.physics.maxSpeedKmh / 3.6,
       rpm: this.simRpm,
       throttle: this.simThrottle,
       speed: this.speedMs,
@@ -654,9 +658,9 @@ export class DriveOffCutsceneScene {
     // Shot 1 (2.6..6.0s): Driver-window / front-quarter tracking shot (framed left of right dossier)
     // Shot 2 (6.0..10.2s): Iconic GTA crane pull-away — camera rises as car drives off toward Siegestor!
     // Shot 3 (10.2s+): Sweeping high aerial chase cruising down Munich indefinitely
-    // Donut finale: car-fixed shots only until the slide starts (4/5), then world-anchored cameras
+    // Donut finale: car-fixed shots only until the slide starts, then one raised world-anchored crane (5)
     // on the approach road so the spinning car never drags the view through the plaza
-    const donutShot = this.donut === null ? -1 : this.donutTime <= 0 ? -1 : this.donutTime % 21 < 5.5 ? 4 : 5;
+    const donutShot = this.donut === null || this.donutTime <= 0 ? -1 : 5;
     const shot =
       donutShot >= 0 ? donutShot : t < 2.6 ? 0 : t < 6.0 || (this.donut && t < 7.5) ? 1 : this.donut ? 3 : t < 10.2 ? 2 : 3;
     let fov = 42;
@@ -673,36 +677,19 @@ export class DriveOffCutsceneScene {
     // drift shot swings round the car instead of through it
     const camSide = this.donut ? -this.donutDir : 1;
 
-    if (shot === 4 && this.donut) {
-      // Low trackside camera at the mouth of the plaza: the car slides past, smoke rolling at it
+    if (shot === 5 && this.donut) {
+      // Raised three-quarter crane over the approach road: the whole circle of rubber and smoke round
+      // the centre island. It lifts once as the slide starts and then holds, never dropping back to
+      // road level.
       const d = this.donut;
-      const side = -this.donutDir;
-      this.tmpA.set(-this.approachDir.z, 0, this.approachDir.x);
-      this.camPos
-        .set(d.cx, 0.62, d.cz)
-        .addScaledVector(this.approachDir, d.radius + 7.2)
-        .addScaledVector(this.tmpA, side * 2.6);
-      this.tmpB.copy(this.carPos).setY(0.75);
-      if (this.prevShot !== 4) this.camLook.copy(this.tmpB);
-      else this.camLook.lerp(this.tmpB, 1 - Math.exp(-7 * dt));
-      // keep the car left of the booking dossier
-      this.tmpB.copy(this.camLook);
-      this.rightVec.subVectors(this.tmpB, this.camPos).setY(0);
-      const dist = this.rightVec.length();
-      this.rightVec.normalize().cross(this.upVec).normalize();
-      this.tmpB.addScaledVector(this.rightVec, dist * 0.17);
-      this.tmpA.copy(this.tmpB);
-      fov = 44;
-    } else if (shot === 5 && this.donut) {
-      // Crane over the approach road: the whole circle of rubber and smoke round the fountain
-      const d = this.donut;
-      const u = Math.min(1, ((this.donutTime % 21) - 5.5) / 7);
+      const u = Math.min(1, this.donutTime / 7);
       const ease = u * u * (3 - 2 * u);
-      const sway = Math.sin(this.donutTime * 0.21) * 3.2;
+      const sway = Math.sin(this.donutTime * 0.21) * 2.6;
+      const breathe = Math.sin(this.donutTime * 0.16) * 0.35 * ease;
       this.tmpA.set(-this.approachDir.z, 0, this.approachDir.x);
       this.camPos
-        .set(d.cx, THREE.MathUtils.lerp(3.2, 11.5, ease), d.cz)
-        .addScaledVector(this.approachDir, d.radius + THREE.MathUtils.lerp(9, 15.5, ease))
+        .set(d.cx, THREE.MathUtils.lerp(5.4, 8.4, ease) + breathe, d.cz)
+        .addScaledVector(this.approachDir, d.radius + THREE.MathUtils.lerp(9.5, 13, ease))
         .addScaledVector(this.tmpA, sway);
       this.tmpB.set(d.cx, 0.8, d.cz).lerp(this.tmpA.copy(this.carPos).setY(0.8), 0.3);
       if (this.prevShot !== 5) this.camLook.copy(this.tmpB);
@@ -713,7 +700,7 @@ export class DriveOffCutsceneScene {
       this.rightVec.normalize().cross(this.upVec).normalize();
       this.tmpB.addScaledVector(this.rightVec, dist * 0.2);
       this.tmpA.copy(this.tmpB);
-      fov = THREE.MathUtils.lerp(44, 50, ease);
+      fov = THREE.MathUtils.lerp(44, 48, ease);
     } else if (shot === 0 && this.shortRoll) {
       // Front-quarter hero: the car pulls away from where it was left, the finish gate behind it
       const u = Math.min(1, t / 2.6);
@@ -817,8 +804,8 @@ export class DriveOffCutsceneScene {
       fov = 44;
     }
 
-    // shots 4/5 keep their own damped look point in camLook and hand the framed target over in tmpA
-    const lookTarget = shot >= 4 ? this.tmpA : this.camLook;
+    // shot 5 keeps its own damped look point in camLook and hands the framed target over in tmpA
+    const lookTarget = shot === 5 ? this.tmpA : this.camLook;
 
     // A new shot is flown to, not cut to: ease from where the camera was to where the shot wants it
     if (this.outReady && this.prevShot !== -1 && shot !== this.prevShot) {

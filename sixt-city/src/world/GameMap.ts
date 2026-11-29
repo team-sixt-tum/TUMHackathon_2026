@@ -136,6 +136,15 @@ export interface StickerWallSpot {
   scale?: number;
 }
 
+/** Named sight (Sehenswürdigkeit) rendered on the minimap */
+export interface MinimapLandmark {
+  name: string;
+  x: number;
+  z: number;
+  /** true for curated iconic sights; false for secondary named buildings */
+  featured?: boolean;
+}
+
 /**
  * Pre-rendered top-down map for the HUD minimap.
  * Canvas pixel = (world - min) * pxPerMeter.
@@ -153,6 +162,8 @@ export interface MinimapSource {
   centerX: number;
   centerZ: number;
   backgroundColor: string;
+  /** Named sights / landmarks shown inside the minimap */
+  landmarks?: MinimapLandmark[];
 }
 
 /** Everything the engine needs to know about the world the player is in. */
@@ -195,7 +206,7 @@ export interface GameMap {
   isOnRoadSurface(x: number, z: number): boolean;
   /** Car drove into water (rescue) */
   isInWater(x: number, y: number, z: number): boolean;
-  /** Named sight within reach, for HUD notifications */
+  /** Named sight within reach, for the minimap */
   landmarkNear(x: number, z: number): string | null;
   /** Optional clear scenic road polyline for the post-booking drive-off cutscene */
   getDriveOffRoute?(): Array<{ x: number; z: number }>;

@@ -97,19 +97,19 @@ export function parseCurrencyAmount(label: string | undefined | null): number | 
 }
 
 export function formatEur(amount: number, currency = 'EUR'): string {
-  const abs = Math.abs(amount).toFixed(2).replace('.', ',');
+  const abs = Math.abs(amount).toFixed(2);
   const sign = amount < 0 ? '-' : '';
-  if (currency === 'EUR' || currency === '€') return `${sign}${abs} €`;
+  if (currency === 'EUR' || currency === '€') return `${sign}€${abs}`;
   return `${sign}${abs} ${currency}`;
 }
 
-export function formatDateDe(iso: string): string {
+export function formatDateEn(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('de-DE', {
+  return d.toLocaleDateString('en-GB', {
     weekday: 'short',
     day: '2-digit',
-    month: '2-digit',
+    month: 'short',
     year: 'numeric',
   });
 }
@@ -135,7 +135,7 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
 
 /**
  * Generates an executive, official SIXT-branded A4 PDF containing both the
- * Booking Confirmation (Buchungsbestätigung) and VAT Invoice (Rechnung).
+ * Booking Confirmation and VAT Invoice.
  */
 export async function generateSixtBookingPdf(
   payload: BookingConfirmationEmailPayload
@@ -144,7 +144,7 @@ export async function generateSixtBookingPdf(
   const invoiceNo = payload.invoiceNumber || buildInvoiceNumber(payload.reservationCode);
   const currency = payload.currency || 'EUR';
 
-  doc.setTitle(`SIXT Buchungsbestätigung & Rechnung #${payload.reservationCode}`);
+  doc.setTitle(`SIXT Booking Confirmation & Invoice #${payload.reservationCode}`);
   doc.setAuthor('Sixt GmbH & Co. Autovermietung KG');
   doc.setSubject(`Reservation #${payload.reservationCode} — ${payload.vehicleTitle}`);
   doc.setCreator('SIXT City Munich');
@@ -211,16 +211,16 @@ export async function generateSixtBookingPdf(
   });
 
   // Right-side document title
-  drawTextRight('BUCHUNGSBESTÄTIGUNG & RECHNUNG', width - margin, height - 41, fontBold, 11.5, white);
-  drawTextRight('BOOKING CONFIRMATION & INVOICE', width - margin, height - 55, fontRegular, 8.5, rgb(0.68, 0.7, 0.74));
-  drawTextRight(`Reservierung #${payload.reservationCode}`, width - margin, height - 71, fontBold, 9.5, sixtOrange);
+  drawTextRight('BOOKING CONFIRMATION & INVOICE', width - margin, height - 41, fontBold, 11.5, white);
+  drawTextRight('OFFICIAL TAX INVOICE (VAT 19%)', width - margin, height - 55, fontRegular, 8.5, rgb(0.68, 0.7, 0.74));
+  drawTextRight(`Reservation #${payload.reservationCode}`, width - margin, height - 71, fontBold, 9.5, sixtOrange);
 
   let y = height - headerH - 26;
 
   // ==================== 2. SENDER / CUSTOMER & INVOICE META ====================
   // Sender micro-line
   page.drawText(
-    pdfSafe('Sixt GmbH & Co. Autovermietung KG  |  Zugspitzstraße 1  |  82049 Pullach  |  Deutschland'),
+    pdfSafe('Sixt GmbH & Co. Autovermietung KG  |  Zugspitzstraße 1  |  82049 Pullach  |  Germany'),
     { x: margin, y, size: 7.5, font: fontRegular, color: mutedText }
   );
   y -= 16;
@@ -237,7 +237,7 @@ export async function generateSixtBookingPdf(
     recipientName.toLowerCase() !== (payload.driverName || '').trim().toLowerCase() ||
     recipientEmail.toLowerCase() !== (payload.driverEmail || '').trim().toLowerCase();
 
-  page.drawText('RECHNUNGSEMPFÄNGER / MIETER', {
+  page.drawText('BILL TO / RENTER', {
     x: margin,
     y,
     size: 7.5,
@@ -299,7 +299,7 @@ export async function generateSixtBookingPdf(
       .join(', ');
     if (allDrivers) {
       y -= 12;
-      page.drawText(pdfSafe(`Fahrer: ${allDrivers}`), {
+      page.drawText(pdfSafe(`Driver(s): ${allDrivers}`), {
         x: margin,
         y,
         size: 8.5,
@@ -324,16 +324,16 @@ export async function generateSixtBookingPdf(
     borderWidth: 0.75,
   });
 
-  const todayStr = new Date().toLocaleDateString('de-DE', {
+  const todayStr = new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
-    month: '2-digit',
+    month: 'short',
     year: 'numeric',
   });
   const metaRows: Array<[string, string, boolean?]> = [
-    ['Reservierungs-Nr.:', `#${payload.reservationCode}`, true],
-    ['Rechnungs-Nr.:', invoiceNo, false],
-    ['Rechnungsdatum:', todayStr, false],
-    ['Zahlungsart:', payload.paymentPlan || 'Pay on pickup', false],
+    ['Reservation No.:', `#${payload.reservationCode}`, true],
+    ['Invoice No.:', invoiceNo, false],
+    ['Invoice Date:', todayStr, false],
+    ['Payment Method:', payload.paymentPlan || 'Pay on pickup', false],
   ];
   let my = metaBoxY + metaBoxH - 16;
   for (const [label, val, accent] of metaRows) {
@@ -343,7 +343,7 @@ export async function generateSixtBookingPdf(
   }
 
   // Confirmed Status Pill on bottom of meta area
-  const badgeText = 'BESTÄTIGT / CONFIRMED';
+  const badgeText = 'CONFIRMED';
   const badgeW = fontBold.widthOfTextAtSize(pdfSafe(badgeText), 7.5) + 14;
   const badgeY = Math.min(metaBoxY + 2, y - 22);
   page.drawRectangle({
@@ -381,7 +381,7 @@ export async function generateSixtBookingPdf(
 
   // Vehicle headline
   const cardTop = cardY + cardH - 18;
-  page.drawText('GEBUCHTES FAHRZEUG / RESERVED VEHICLE', {
+  page.drawText('RESERVED VEHICLE', {
     x: margin + 16,
     y: cardTop,
     size: 7.5,
@@ -401,8 +401,8 @@ export async function generateSixtBookingPdf(
     payload.bodyStyle,
     payload.acrissCode ? `ACRISS ${payload.acrissCode}` : null,
     payload.transmission,
-    payload.seats ? `${payload.seats} Sitze` : null,
-    payload.bags ? `${payload.bags} Gepäckstücke` : null,
+    payload.seats ? `${payload.seats} Seats` : null,
+    payload.bags ? `${payload.bags} Bags` : null,
   ].filter(Boolean);
   if (specParts.length > 0) {
     page.drawText(pdfSafe(specParts.join('  |  ')), {
@@ -422,13 +422,13 @@ export async function generateSixtBookingPdf(
     color: borderGray,
   });
 
-  // 3-column rental grid: Abholung | Rückgabe | Tarif & Schutz
+  // 3-column rental grid: Pickup | Return | Protection & Mileage
   const col1X = margin + 16;
   const col2X = margin + 190;
   const col3X = margin + 358;
   const gridTop = cardTop - 58;
 
-  page.drawText('ABHOLUNG / PICKUP POINT', { x: col1X, y: gridTop, size: 7, font: fontBold, color: mutedText });
+  page.drawText('PICKUP STATION', { x: col1X, y: gridTop, size: 7, font: fontBold, color: mutedText });
   const pickupLines = wrapText(payload.pickupLocation, fontBold, 8.8, 162);
   page.drawText(pickupLines[0] || '', { x: col1X, y: gridTop - 13, size: 8.8, font: fontBold, color: darkText });
   let pY = gridTop - 25;
@@ -437,7 +437,7 @@ export async function generateSixtBookingPdf(
     page.drawText(addrLines[0] || '', { x: col1X, y: pY, size: 7.4, font: fontRegular, color: mutedText });
     pY -= 11;
   }
-  page.drawText(pdfSafe(`${formatDateDe(payload.pickupDate)}, ${payload.pickupTime || '10:00'} Uhr`), {
+  page.drawText(pdfSafe(`${formatDateEn(payload.pickupDate)}, ${payload.pickupTime || '10:00'}`), {
     x: col1X,
     y: pY,
     size: 8.2,
@@ -446,7 +446,7 @@ export async function generateSixtBookingPdf(
   });
   page.drawText(
     pdfSafe(
-      `Mietdauer: ${payload.days} ${payload.days === 1 ? 'Tag' : 'Tage'}${payload.pickupHours ? ` | ${payload.pickupHours}` : ''}`
+      `Duration: ${payload.days} ${payload.days === 1 ? 'Day' : 'Days'}${payload.pickupHours ? ` | ${payload.pickupHours}` : ''}`
     ),
     {
       x: col1X,
@@ -457,7 +457,7 @@ export async function generateSixtBookingPdf(
     }
   );
 
-  page.drawText('RÜCKGABE / RETURN', { x: col2X, y: gridTop, size: 7, font: fontBold, color: mutedText });
+  page.drawText('RETURN STATION', { x: col2X, y: gridTop, size: 7, font: fontBold, color: mutedText });
   const returnLines = wrapText(payload.returnLocation || payload.pickupLocation, fontBold, 8.8, 158);
   page.drawText(returnLines[0] || '', { x: col2X, y: gridTop - 13, size: 8.8, font: fontBold, color: darkText });
   let rY = gridTop - 25;
@@ -467,7 +467,7 @@ export async function generateSixtBookingPdf(
     page.drawText(retAddrLines[0] || '', { x: col2X, y: rY, size: 7.4, font: fontRegular, color: mutedText });
     rY -= 11;
   }
-  page.drawText(pdfSafe(`${formatDateDe(payload.returnDate)}, ${payload.returnTime || '10:00'} Uhr`), {
+  page.drawText(pdfSafe(`${formatDateEn(payload.returnDate)}, ${payload.returnTime || '10:00'}`), {
     x: col2X,
     y: rY,
     size: 8.2,
@@ -475,10 +475,10 @@ export async function generateSixtBookingPdf(
     color: darkText,
   });
 
-  page.drawText('SCHUTZ & KILOMETER', { x: col3X, y: gridTop, size: 7, font: fontBold, color: mutedText });
+  page.drawText('PROTECTION & MILEAGE', { x: col3X, y: gridTop, size: 7, font: fontBold, color: mutedText });
   const protLines = wrapText(payload.protectionName || 'Standard Protection', fontBold, 8.8, 145);
   page.drawText(protLines[0] || '', { x: col3X, y: gridTop - 13, size: 8.8, font: fontBold, color: darkText });
-  page.drawText(pdfSafe(payload.mileageTitle || 'Unbegrenzte Kilometer'), {
+  page.drawText(pdfSafe(payload.mileageTitle || 'Unlimited Mileage'), {
     x: col3X,
     y: gridTop - 26,
     size: 8.2,
@@ -493,7 +493,7 @@ export async function generateSixtBookingPdf(
   y = cardY - 24;
 
   // ==================== 4. ITEMIZED INVOICE TABLE ====================
-  page.drawText('RECHNUNGSAUFSTELLUNG / INVOICE BREAKDOWN', {
+  page.drawText('INVOICE BREAKDOWN', {
     x: margin,
     y,
     size: 9,
@@ -506,9 +506,9 @@ export async function generateSixtBookingPdf(
   const thH = 22;
   const thY = y - thH;
   page.drawRectangle({ x: margin, y: thY, width: contentW, height: thH, color: sixtBlack });
-  page.drawText('POS.', { x: margin + 10, y: thY + 7.5, size: 7.8, font: fontBold, color: white });
-  page.drawText('LEISTUNG / BESCHREIBUNG', { x: margin + 46, y: thY + 7.5, size: 7.8, font: fontBold, color: white });
-  drawTextRight('BETRAG (BRUTTO)', width - margin - 10, thY + 7.5, fontBold, 7.8, white);
+  page.drawText('NO.', { x: margin + 10, y: thY + 7.5, size: 7.8, font: fontBold, color: white });
+  page.drawText('DESCRIPTION', { x: margin + 46, y: thY + 7.5, size: 7.8, font: fontBold, color: white });
+  drawTextRight('AMOUNT (GROSS)', width - margin - 10, thY + 7.5, fontBold, 7.8, white);
 
   // Build clean invoice rows from MCP priceBreakdown or sensible defaults
   const rows: Array<{ desc: string; amountText: string; isDiscount?: boolean }> = [];
@@ -527,19 +527,19 @@ export async function generateSixtBookingPdf(
     const parsedTotal = payload.totalAmountEur ?? parseCurrencyAmount(payload.totalPriceLabel) ?? 0;
     sumAmounts = parsedTotal;
     rows.push({
-      desc: `Fahrzeugmiete: ${payload.vehicleTitle} (${payload.days} ${payload.days === 1 ? 'Tag' : 'Tage'})`,
+      desc: `Vehicle Rental: ${payload.vehicleTitle} (${payload.days} ${payload.days === 1 ? 'Day' : 'Days'})`,
       amountText: formatEur(parsedTotal, currency),
     });
     if (payload.protectionName) {
       rows.push({
-        desc: `Schutzpaket: ${payload.protectionName}`,
-        amountText: payload.protectionPriceLabel || 'Inklusive',
+        desc: `Protection: ${payload.protectionName}`,
+        amountText: payload.protectionPriceLabel || 'Included',
       });
     }
     if (payload.mileageTitle) {
       rows.push({
-        desc: `Kilometerpaket: ${payload.mileageTitle}`,
-        amountText: payload.mileagePriceLabel || 'Inklusive',
+        desc: `Mileage Plan: ${payload.mileageTitle}`,
+        amountText: payload.mileagePriceLabel || 'Included',
       });
     }
   }
@@ -553,7 +553,7 @@ export async function generateSixtBookingPdf(
       if (!existingLower.includes(extra.name.toLowerCase())) {
         rows.push({
           desc: `Extra: ${label}`,
-          amountText: extra.priceLabel || 'Inklusive',
+          amountText: extra.priceLabel || 'Included',
         });
       }
     }
@@ -563,7 +563,7 @@ export async function generateSixtBookingPdf(
   const voucherEur = payload.roadVoucherEur && payload.roadVoucherEur > 0 ? payload.roadVoucherEur : 0;
   if (voucherEur > 0) {
     rows.push({
-      desc: 'SIXT City Road Voucher (Rabattgutschein)',
+      desc: 'SIXT City Road Voucher (Discount)',
       amountText: formatEur(-voucherEur, currency),
       isDiscount: true,
     });
@@ -624,11 +624,11 @@ export async function generateSixtBookingPdf(
   const totalsX = width - margin - totalsW;
   let ty = rowY - 18;
 
-  page.drawText('Nettobetrag (Net):', { x: totalsX, y: ty, size: 8.8, font: fontRegular, color: mutedText });
+  page.drawText('Net Amount:', { x: totalsX, y: ty, size: 8.8, font: fontRegular, color: mutedText });
   drawTextRight(formatEur(netAmount, currency), width - margin - 10, ty, fontRegular, 8.8, darkText);
   ty -= 16;
 
-  page.drawText('zzgl. 19 % USt. (VAT 19%):', { x: totalsX, y: ty, size: 8.8, font: fontRegular, color: mutedText });
+  page.drawText('VAT (19%):', { x: totalsX, y: ty, size: 8.8, font: fontRegular, color: mutedText });
   drawTextRight(formatEur(vatAmount, currency), width - margin - 10, ty, fontRegular, 8.8, darkText);
   ty -= 12;
 
@@ -644,7 +644,7 @@ export async function generateSixtBookingPdf(
     borderColor: sixtOrange,
     borderWidth: 1,
   });
-  page.drawText('GESAMTBETRAG (INKL. MWST.)', {
+  page.drawText('TOTAL AMOUNT (INCL. VAT)', {
     x: totalsX,
     y: totalBoxY + 11,
     size: 8.5,
@@ -662,21 +662,21 @@ export async function generateSixtBookingPdf(
 
   // Payment status note on the left beside totals
   const payNoteY = rowY - 18;
-  page.drawText('ZAHLUNGSHINWEIS / PAYMENT', {
+  page.drawText('PAYMENT INFORMATION', {
     x: margin,
     y: payNoteY,
     size: 7.5,
     font: fontBold,
     color: mutedText,
   });
-  page.drawText(pdfSafe(`${payload.paymentPlan || 'Pay on pickup'} - 0,00 € heute fällig`), {
+  page.drawText(pdfSafe(`${payload.paymentPlan || 'Pay on pickup'} - €0.00 due today`), {
     x: margin,
     y: payNoteY - 14,
     size: 8.5,
     font: fontBold,
     color: darkText,
   });
-  page.drawText(pdfSafe('Die Abrechnung erfolgt bei Fahrzeugübernahme an der SIXT Station.'), {
+  page.drawText(pdfSafe('Payment is settled upon vehicle pickup at the SIXT station.'), {
     x: margin,
     y: payNoteY - 27,
     size: 7.8,
@@ -695,7 +695,7 @@ export async function generateSixtBookingPdf(
     borderColor: borderGray,
     borderWidth: 0.6,
   });
-  page.drawText('WICHTIGE HINWEISE FÜR IHRE ABHOLUNG IN MÜNCHEN', {
+  page.drawText('IMPORTANT INFORMATION FOR YOUR PICKUP IN MUNICH', {
     x: margin + 12,
     y: infoY - 8,
     size: 7.8,
@@ -703,11 +703,11 @@ export async function generateSixtBookingPdf(
     color: sixtOrange,
   });
   page.drawText(
-    pdfSafe('1. Bitte bringen Sie Ihren gültigen Führerschein im Original sowie Personalausweis oder Reisepass mit.'),
+    pdfSafe("1. Please bring your valid original driver's license along with your national ID card or passport."),
     { x: margin + 12, y: infoY - 22, size: 7.8, font: fontRegular, color: darkText }
   );
   page.drawText(
-    pdfSafe('2. Zeigen Sie Ihre Reservierungsnummer am SIXT Counter vor oder nutzen Sie den digitalen SIXT App Check-in.'),
+    pdfSafe('2. Present your reservation number at the SIXT counter or use digital check-in in the SIXT app.'),
     { x: margin + 12, y: infoY - 35, size: 7.8, font: fontRegular, color: darkText }
   );
 
@@ -720,11 +720,11 @@ export async function generateSixtBookingPdf(
     color: sixtOrange,
   });
   page.drawText(
-    pdfSafe('Sixt GmbH & Co. Autovermietung KG  |  Zugspitzstraße 1, 82049 Pullach  |  Sitz: Pullach, AG München HRA 49514'),
+    pdfSafe('Sixt GmbH & Co. Autovermietung KG  |  Zugspitzstraße 1, 82049 Pullach, Germany  |  Munich District Court HRA 49514'),
     { x: margin, y: footY + 5, size: 7, font: fontRegular, color: mutedText }
   );
   page.drawText(
-    pdfSafe('USt-IdNr.: DE129457593  |  Kundenservice: +49 (0) 89 66060060  |  www.sixt.de  |  SIXT City Munich Experience'),
+    pdfSafe('VAT ID: DE129457593  |  Customer Service: +49 (0) 89 66060060  |  www.sixt.com  |  SIXT City Munich Experience'),
     { x: margin, y: footY - 6, size: 7, font: fontRegular, color: mutedText }
   );
 

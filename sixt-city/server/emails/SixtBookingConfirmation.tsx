@@ -21,8 +21,11 @@ export interface SixtBookingEmailInvoiceRow {
   discount?: boolean;
 }
 
+export const SIXT_LOGO_CID = 'sixt-logo';
+
 /** Display-ready view model; all formatting happens in bookingEmailTemplate.ts. */
 export interface SixtBookingEmailProps {
+  logoSrc?: string;
   firstName: string;
   reservationCode: string;
   invoiceNumber: string;
@@ -92,6 +95,7 @@ const amountCell: CSSProperties = { textAlign: 'right', whiteSpace: 'nowrap' };
 
 export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
   const {
+    logoSrc = `cid:${SIXT_LOGO_CID}`,
     firstName,
     reservationCode,
     invoiceNumber,
@@ -103,10 +107,10 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
   } = props;
 
   return (
-    <Html lang="de">
+    <Html lang="en">
       <Head />
       <Preview>
-        {`Reservierung #${reservationCode} bestätigt: ${vehicleTitle}, Abholung ${props.pickupDateText}`}
+        {`Reservation #${reservationCode} confirmed: ${vehicleTitle}, pickup ${props.pickupDateText}`}
       </Preview>
       <Body style={{ margin: 0, padding: '24px 12px', backgroundColor: '#f2f3f6', fontFamily: FONT }}>
         <Container
@@ -127,25 +131,23 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
             }}
           >
             <Row>
-              <Column style={{ width: 92, verticalAlign: 'middle' }}>
-                <Text
-                  style={text({
-                    display: 'inline-block',
-                    backgroundColor: ORANGE,
-                    padding: '7px 16px',
-                    borderRadius: 4,
-                    fontFamily: 'Helvetica,Arial,sans-serif',
-                    fontSize: 24,
-                    fontWeight: 900,
-                    letterSpacing: '1.5px',
-                    lineHeight: 1,
-                    color: BLACK,
-                  })}
-                >
-                  SIXT
-                </Text>
+              <Column style={{ width: 96, verticalAlign: 'middle' }}>
+                <Img
+                  src={logoSrc}
+                  alt="SIXT"
+                  width={96}
+                  height={39}
+                  style={{
+                    display: 'block',
+                    width: 96,
+                    height: 39,
+                    border: 0,
+                    outline: 'none',
+                    textDecoration: 'none',
+                  }}
+                />
               </Column>
-              <Column style={{ verticalAlign: 'middle', paddingLeft: 12 }}>
+              <Column style={{ verticalAlign: 'middle', paddingLeft: 14 }}>
                 <Text style={{ ...eyebrow(), letterSpacing: '2px' }}>Rent a Car</Text>
                 <Text style={text({ fontSize: 11, color: '#b4b8c2', marginTop: 2 })}>
                   Munich Premium Mobility
@@ -166,7 +168,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                     textTransform: 'uppercase',
                   })}
                 >
-                  ✓ Bestätigt
+                  ✓ Confirmed
                 </Text>
               </Column>
             </Row>
@@ -177,18 +179,18 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
             <Text
               style={{ ...eyebrow(), fontSize: 11, fontWeight: 700, letterSpacing: '1.8px', marginBottom: 8 }}
             >
-              Buchungsbestätigung &amp; Rechnung
+              Booking Confirmation &amp; Invoice
             </Text>
             <Heading
               as="h1"
               style={{ margin: '0 0 10px 0', fontSize: 24, fontWeight: 800, lineHeight: 1.25, color: INK }}
             >
-              Hallo {firstName}, Ihr Fahrzeug wartet auf Sie!
+              Hello {firstName}, your vehicle is waiting for you!
             </Heading>
             <Text style={text({ fontSize: 14, lineHeight: 1.6, color: '#4b515d' })}>
-              Vielen Dank für Ihre Buchung bei <strong>SIXT</strong>. Ihre Reservierung ist verbindlich
-              bestätigt. Die vollständige <strong>Buchungsbestätigung &amp; Rechnung als PDF</strong>{' '}
-              finden Sie direkt im Anhang dieser E-Mail.
+              Thank you for booking with <strong>SIXT</strong>. Your reservation is confirmed. You will
+              find your complete <strong>Booking Confirmation &amp; VAT Invoice as a PDF</strong> attached
+              directly to this email.
             </Text>
           </Section>
 
@@ -197,7 +199,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
             <Row style={{ backgroundColor: BLACK, borderRadius: 10, overflow: 'hidden' }}>
               <Column style={{ padding: '16px 20px', borderLeft: `4px solid ${ORANGE}` }}>
                 <Text style={{ ...eyebrow('#9ea4b0'), fontWeight: 700, letterSpacing: '1.6px' }}>
-                  Reservierungsnummer
+                  Reservation Number
                 </Text>
                 <Text
                   style={text({
@@ -212,7 +214,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                 </Text>
               </Column>
               <Column style={{ padding: '16px 20px', textAlign: 'right' }}>
-                <Text style={{ ...eyebrow('#9ea4b0'), fontWeight: 700 }}>Rechnungsnummer</Text>
+                <Text style={{ ...eyebrow('#9ea4b0'), fontWeight: 700 }}>Invoice Number</Text>
                 <Text style={text({ fontWeight: 700, color: ORANGE, marginTop: 5 })}>{invoiceNumber}</Text>
               </Column>
             </Row>
@@ -237,7 +239,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
               ) : null}
               <Row>
                 <Column style={{ padding: '18px 20px' }}>
-                  <Text style={{ ...eyebrow(), letterSpacing: '1.5px' }}>Ihr gebuchtes Fahrzeug</Text>
+                  <Text style={{ ...eyebrow(), letterSpacing: '1.5px' }}>Your Reserved Vehicle</Text>
                   <Text style={text({ fontSize: 20, fontWeight: 800, marginTop: 4 })}>{vehicleTitle}</Text>
                   {vehicleSubtitle ? (
                     <Text style={text({ color: '#5c6270', marginTop: 2 })}>{vehicleSubtitle}</Text>
@@ -259,7 +261,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                 <Column
                   style={{ ...cell, borderRight: `1px solid ${BORDER}`, borderBottom: `1px solid ${BORDER}` }}
                 >
-                  <Text style={eyebrow()}>Abholstation (Pickup Point)</Text>
+                  <Text style={eyebrow()}>Pickup Station</Text>
                   <Text style={text({ fontSize: 14, fontWeight: 700, marginTop: 5 })}>
                     {props.pickupLocation}
                   </Text>
@@ -269,12 +271,12 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                     </Text>
                   ) : null}
                   <Text style={text({ color: '#4b515d', marginTop: 3 })}>
-                    {props.pickupDateText} · {props.pickupTimeText || '10:00'} Uhr
-                    {props.pickupHours ? ` · Geöffnet ${props.pickupHours}` : ''}
+                    {props.pickupDateText} · {props.pickupTimeText || '10:00'}
+                    {props.pickupHours ? ` · Open ${props.pickupHours}` : ''}
                   </Text>
                 </Column>
                 <Column style={{ ...cell, borderBottom: `1px solid ${BORDER}` }}>
-                  <Text style={eyebrow()}>Rückgabe ({props.daysLabel})</Text>
+                  <Text style={eyebrow()}>Return ({props.daysLabel})</Text>
                   <Text style={text({ fontSize: 14, fontWeight: 700, marginTop: 5 })}>
                     {props.returnLocation}
                   </Text>
@@ -284,8 +286,8 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                     </Text>
                   ) : null}
                   <Text style={text({ color: '#4b515d', marginTop: 3 })}>
-                    {props.returnDateText} · {props.returnTimeText || '10:00'} Uhr
-                    {props.returnHours ? ` · Geöffnet ${props.returnHours}` : ''}
+                    {props.returnDateText} · {props.returnTimeText || '10:00'}
+                    {props.returnHours ? ` · Open ${props.returnHours}` : ''}
                   </Text>
                 </Column>
               </Row>
@@ -298,7 +300,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                     backgroundColor: '#fafbfc',
                   }}
                 >
-                  <Text style={eyebrow(MUTED)}>Schutzpaket</Text>
+                  <Text style={eyebrow(MUTED)}>Protection Package</Text>
                   <Text style={text({ fontWeight: 700, marginTop: 4 })}>{props.protectionName}</Text>
                   <Text style={text({ fontSize: 12, color: ORANGE, marginTop: 2 })}>
                     {props.protectionStarsLabel}
@@ -308,7 +310,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                   </Text>
                 </Column>
                 <Column style={{ ...cell, padding: '14px 18px', backgroundColor: '#fafbfc' }}>
-                  <Text style={eyebrow(MUTED)}>Kilometer &amp; Fahrer</Text>
+                  <Text style={eyebrow(MUTED)}>Mileage &amp; Driver</Text>
                   <Text style={text({ fontWeight: 700, marginTop: 4 })}>{props.mileageTitle}</Text>
                   <Text style={text({ fontSize: 12, color: '#5c6270', marginTop: 2 })}>
                     {props.driverName}
@@ -330,18 +332,18 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
                 marginBottom: 10,
               })}
             >
-              Rechnungsübersicht
+              Invoice Summary
             </Text>
             <Section style={card}>
               <Row style={{ backgroundColor: BLACK }}>
                 <Column style={{ padding: '10px 14px' }}>
                   <Text style={{ ...eyebrow('#ffffff'), fontWeight: 700, letterSpacing: '1.3px' }}>
-                    Leistung
+                    Item
                   </Text>
                 </Column>
                 <Column style={{ padding: '10px 14px', ...amountCell }}>
                   <Text style={{ ...eyebrow('#ffffff'), fontWeight: 700, letterSpacing: '1.3px' }}>
-                    Betrag
+                    Amount
                   </Text>
                 </Column>
               </Row>
@@ -366,7 +368,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
               })}
               <Row>
                 <Column style={{ padding: '9px 14px 4px 14px' }}>
-                  <Text style={text({ fontSize: 12, color: MUTED })}>Nettobetrag</Text>
+                  <Text style={text({ fontSize: 12, color: MUTED })}>Net Amount</Text>
                 </Column>
                 <Column style={{ padding: '9px 14px 4px 14px', ...amountCell }}>
                   <Text style={text({ fontSize: 12, color: '#4b515d' })}>{props.netLabel}</Text>
@@ -374,7 +376,7 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
               </Row>
               <Row>
                 <Column style={{ padding: '4px 14px 10px 14px', borderBottom: '1px solid #eceef2' }}>
-                  <Text style={text({ fontSize: 12, color: MUTED })}>zzgl. 19 % USt. (MwSt.)</Text>
+                  <Text style={text({ fontSize: 12, color: MUTED })}>VAT (19%)</Text>
                 </Column>
                 <Column
                   style={{ padding: '4px 14px 10px 14px', borderBottom: '1px solid #eceef2', ...amountCell }}
@@ -385,10 +387,10 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
               <Row style={{ backgroundColor: '#fff5ee' }}>
                 <Column style={{ padding: 14 }}>
                   <Text style={text({ fontSize: 14, fontWeight: 800 })}>
-                    Gesamtbetrag (inkl. 19 % MwSt.)
+                    Total Amount (incl. 19% VAT)
                   </Text>
                   <Text style={text({ fontSize: 11, fontWeight: 500, color: MUTED, marginTop: 2 })}>
-                    {props.paymentPlan} · 0,00 € heute fällig
+                    {props.paymentPlan} · €0.00 due today
                   </Text>
                 </Column>
                 <Column style={{ padding: 14, ...amountCell }}>
@@ -411,11 +413,11 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
               }}
             >
               <Text style={text({ fontSize: 12, fontWeight: 800, marginBottom: 4 })}>
-                PDF im Anhang: Buchungsbestätigung &amp; Rechnung ({invoiceNumber})
+                Attached PDF: Booking Confirmation &amp; Invoice ({invoiceNumber})
               </Text>
               <Text style={text({ fontSize: 12, lineHeight: 1.55, color: '#525866' })}>
-                Bitte bringen Sie zur Abholung Ihren gültigen <strong>Führerschein im Original</strong>{' '}
-                sowie Ihren <strong>Personalausweis oder Reisepass</strong> mit. Gute Fahrt durch München!
+                Please bring your valid <strong>original driver&apos;s license</strong> along with your{' '}
+                <strong>national ID card or passport</strong> at pickup. Enjoy your drive through Munich!
               </Text>
             </Section>
           </Section>
@@ -426,9 +428,9 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
               <span style={{ color: ORANGE }}>SIXT</span> Rent a Car · Don't dream it. Drive it.
             </Text>
             <Text style={text({ fontSize: 11, lineHeight: 1.6, color: '#9ea4b0' })}>
-              Sixt GmbH &amp; Co. Autovermietung KG · Zugspitzstraße 1 · 82049 Pullach · Deutschland
+              Sixt GmbH &amp; Co. Autovermietung KG · Zugspitzstraße 1 · 82049 Pullach · Germany
               <br />
-              Amtsgericht München HRA 49514 · USt-IdNr.: DE129457593 · Kundenservice: +49 (0) 89 66060060
+              Munich District Court HRA 49514 · VAT ID: DE129457593 · Customer Service: +49 (0) 89 66060060
             </Text>
           </Section>
         </Container>
@@ -441,30 +443,30 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
 SixtBookingConfirmation.PreviewProps = {
   firstName: 'Erika',
   reservationCode: '9876543210',
-  invoiceNumber: 'RE-2026-9876543210',
-  vehicleTitle: 'BMW 3er Touring',
-  vehicleSubtitle: 'oder ähnlich',
+  invoiceNumber: 'SIXT-2026-9876543210',
+  vehicleTitle: 'BMW 3 Series Touring',
+  vehicleSubtitle: 'or similar',
   vehicleImageUrl: null,
-  specs: ['Kombi', 'ACRISS CWAR', 'Automatik', '5 Sitze', '3 Koffer'],
-  pickupLocation: 'München Hauptbahnhof',
-  returnLocation: 'München Flughafen',
-  pickupDateText: '01.12.2026',
-  returnDateText: '04.12.2026',
-  daysLabel: '3 Tage',
+  specs: ['Station Wagon', 'ACRISS CWAR', 'Automatic', '5 Seats', '3 Bags'],
+  pickupLocation: 'Munich Central Station',
+  returnLocation: 'Munich Airport',
+  pickupDateText: 'Tue, 01 Dec 2026',
+  returnDateText: 'Fri, 04 Dec 2026',
+  daysLabel: '3 Days',
   protectionName: 'Smart Protection',
   protectionStarsLabel: '★★☆',
-  protectionDeductible: 'SB 950 €',
-  mileageTitle: 'Unbegrenzte Kilometer',
+  protectionDeductible: 'Deductible €950',
+  mileageTitle: 'Unlimited Mileage',
   driverName: 'Erika Mustermann',
   driverPhone: '+49 89 000000',
   invoiceRows: [
-    { desc: 'Fahrzeugmiete (3 Tage)', amount: '267,00 €' },
-    { desc: 'Smart Protection', amount: '54,00 €' },
-    { desc: 'SIXT City Road Voucher (Rabattgutschein)', amount: '-20,00 €', discount: true },
+    { desc: 'Vehicle Rental (3 Days)', amount: '€267.00' },
+    { desc: 'Smart Protection', amount: '€54.00' },
+    { desc: 'SIXT City Road Voucher (Discount)', amount: '-€20.00', discount: true },
   ],
-  netLabel: '252,94 €',
-  vatLabel: '48,06 €',
-  totalLabel: '301,00 €',
+  netLabel: '€252.94',
+  vatLabel: '€48.06',
+  totalLabel: '€301.00',
   paymentPlan: 'Pay on pickup',
 } satisfies SixtBookingEmailProps;
 
