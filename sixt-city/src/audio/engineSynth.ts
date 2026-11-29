@@ -212,9 +212,13 @@ export function loadEngineSample(ctx: BaseAudioContext, url: string): Promise<Au
 }
 
 interface SampleRig {
-  /** Octave-locked loop players on the primary sample: 1x (main), 0.5x (high-rev chest), 2x (low-rpm air) */
+  /**
+   * Octave-locked loop players on the primary sample:
+   * 1x (main), 0.5x (mid/high-rev body), 0.25x (redline chest for idle-based loops), 2x (low-rpm air)
+   */
   vMain: { src: AudioBufferSourceNode; gain: GainNode };
   vSub: { src: AudioBufferSourceNode; gain: GainNode };
+  vDeep: { src: AudioBufferSourceNode; gain: GainNode };
   vAir: { src: AudioBufferSourceNode; gain: GainNode };
   /** Optional secondary load/snarl loop voice */
   vLoad: { src: AudioBufferSourceNode; gain: GainNode } | null;
@@ -495,10 +499,13 @@ export class EngineSynth {
     const vMain = makeVoice(buffer, 0, 1);
     vMain.src.connect(vMain.gain).connect(preGain);
 
-    const vSub = makeVoice(buffer, 0.43, 0);
+    const vSub = makeVoice(buffer, 0.37, 0);
     vSub.src.connect(vSub.gain).connect(preGain);
 
-    const vAir = makeVoice(buffer, 0.71, 0);
+    const vDeep = makeVoice(buffer, 0.67, 0);
+    vDeep.src.connect(vDeep.gain).connect(preGain);
+
+    const vAir = makeVoice(buffer, 0.83, 0);
     const airHP = ctx.createBiquadFilter();
     airHP.type = 'highpass';
     airHP.frequency.value = 260;
@@ -508,6 +515,7 @@ export class EngineSynth {
     this.sampleRig = {
       vMain,
       vSub,
+      vDeep,
       vAir,
       vLoad: null,
       detuneNode,
@@ -577,18 +585,24 @@ export class EngineSynth {
       else param.setValueAtTime(value, t);
     };
 
-    // Main voice tracks RPM directly across the whole rev band; half-speed sub-octave joins
-    // above native pitch for deep high-rev V8 chest; highpassed 2x texture restores exhaust
-    // breath when pitched well below native at idle.
-    const wMain = 1 - 0.35 * smoothstep(2.2, 4.2, rate);
-    const wSub = smoothstep(1.05, 2.2, rate) * 0.72;
+    // Universal 4-band octave-locked crossfade handles both mid-RPM loops (rate 0.3..2.6)
+    // and steady idle loops (rate 1.0..9.5) without chipmunk pitch-stretch at redline:
+    // - vMain (1x) owns idle..mid-revs and yields smoothly above 2.1x..4.6x
+    // - vSub (0.5x) joins smoothly above 1.08x to carry mid/upper-rev punch
+    // - vDeep (0.25x) joins above 2.9x to anchor deep chest body on idle-based loops at high rpm
+    // - vAir (2x, highpassed) gently restores exhaust breath only when pitched below native (rate < 0.85)
+    const wMain = 1 - 0.9 * smoothstep(2.1, 4.6, rate);
+    const wSub = smoothstep(1.08, 2.3, rate) * (1 - 0.42 * smoothstep(6.2, 10.2, rate)) * 0.82;
+    const wDeep = smoothstep(2.9, 5.6, rate) * 0.82;
     const wAir = (1 - smoothstep(0.45, 0.85, rate)) * 0.2;
 
     tune(rig.vMain.src.playbackRate, rate, 0.04);
     tune(rig.vSub.src.playbackRate, rate * 0.5, 0.04);
+    tune(rig.vDeep.src.playbackRate, rate * 0.25, 0.04);
     tune(rig.vAir.src.playbackRate, rate * 2.0, 0.04);
     tune(rig.vMain.gain.gain, wMain, 0.05);
     tune(rig.vSub.gain.gain, wSub, 0.05);
+    tune(rig.vDeep.gain.gain, wDeep, 0.05);
     tune(rig.vAir.gain.gain, wAir, 0.05);
 
     if (rig.vLoad) {
@@ -602,12 +616,16 @@ export class EngineSynth {
     const preDrive = (0.56 + 0.56 * load + 0.16 * rev) * (1 - 0.88 * cut);
     tune(rig.preGain.gain, preDrive, cut ? FAST : 0.05);
 
-    // Fixed-formant exhaust body keeps deep side-pipe weight across idle and redline
-    tune(rig.lowShelf.gain, 3.4 + 2.0 * load + 1.2 * rev, SMOOTH);
+    // Fixed-formant exhaust body keeps deep pipe weight across idle and redline
+    tune(rig.lowShelf.gain, 3.2 + 2.0 * load + 1.4 * rev, SMOOTH);
     tune(rig.chestPeak.gain, 2.8 * load + 1.6 * rev, SMOOTH);
 
-    // Filter opens dramatically with throttle & revs: warm lumpy idle -> savage full-throttle bark
-    const lpHz = (1350 + 2600 * load + 2000 * rev) * (1 - 0.2 * cold);
+    // For idle-captured loops, keep natural idle bandwidth open near 1x and shape upper revs with
+    // throttle/load; for mid-rpm loops (like the G-Wagon), open dynamically from warm idle to bark.
+    const dynamicLp = (1350 + 2600 * load + 2000 * rev) * (1 - 0.2 * cold);
+    const isIdleBasis = cfg.baseRpm <= p.physical.idleRpm * 1.25;
+    const highRateMix = isIdleBasis ? smoothstep(1.3, 2.2, rate) : 1;
+    const lpHz = 5400 * (1 - highRateMix) + dynamicLp * highRateMix;
     tune(rig.lowpass.frequency, lpHz, SMOOTH);
 
     // Output level inside the synth sum (softer from behind the bulkhead in cabin view)

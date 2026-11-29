@@ -242,45 +242,74 @@ const car = (label: string, base: EnginePreset, id: string, x: Extras, t: Tweak 
   ...(FEEL[id] ?? DEFAULT_FEEL),
 });
 
+const idleSample = (
+  slug: string,
+  baseRpm: number,
+  formants: [number, number],
+  opts: { gain?: number; drive?: number; synthBlend?: [number, number] } = {}
+): NonNullable<EnginePreset['sample']> => ({
+  url: `/audio/engines/${slug}.wav`,
+  baseRpm,
+  gain: opts.gain ?? 1.15,
+  drive: opts.drive ?? 1.5,
+  synthBlend: opts.synthBlend ?? [0.05, 0.36],
+  formants,
+});
+
 export const ENGINE_SOUND_PROFILES: Record<string, EngineSoundProfile> = {
   // ---- twin-turbo cross-plane V8s. How uneven the firings sound depends on the exhaust layout:
   // BMW's cross-bank manifolds even the pulses out, AMG's per-bank pipes leave the full burble.
   'bmw-m5-g90-2025': car(
     'BMW S68 4.4 V8 plug-in hybrid (717 hp): electric hum in town, full-bodied V8 on power',
     CROSSPLANE_V8, 'bmw-m5-g90-2025', extras(0.35, 0.3, 0.35, 0.6, 2600),
-    { layout: { firingStrengths: [1, 0.72, 0.72, 1, 0.72, 1, 1, 0.72] }, driveScale: 1.07, gain: 0.18 }
+    {
+      physical: { idleRpm: 818 },
+      layout: { firingStrengths: [1, 0.72, 0.72, 1, 0.72, 1, 1, 0.72] },
+      driveScale: 1.07, body: { minHz: 2600, maxHz: 6800 }, gain: 0.18,
+      sample: idleSample('bmw-m5', 818, [109, 164], { gain: 1.15, drive: 1.55, synthBlend: [0.05, 0.38] }),
+    }
   ),
   'bmw-m8-convertible': car(
     'BMW S63 4.4 V8 (cross-bank manifolds): smoother pulses, bright, roof open',
     CROSSPLANE_V8, 'bmw-m8-convertible', extras(0.35, 0.35, 0.35, 0, 9000),
     {
+      physical: { idleRpm: 697 },
       layout: { firingStrengths: [1, 0.85, 0.85, 1, 0.85, 1, 1, 0.85] },
-      bandScale: 1.11, driveScale: 1.10, body: { maxHz: 7000 }, mix: { intake: 0.42 },
+      bandScale: 1.11, driveScale: 1.10, body: { minHz: 2800, maxHz: 7000 }, mix: { intake: 0.42 },
+      sample: idleSample('bmw-m8', 697, [93, 233], { gain: 1.15, drive: 1.6, synthBlend: [0.05, 0.4] }),
     }
   ),
   'bmw-m850i-gran-coupe': car(
     'BMW N63 4.4 V8: smooth, deep grand tourer',
     CROSSPLANE_V8, 'bmw-m850i-gran-coupe', extras(0.25, 0.15, 0.4, 0, 2400),
     {
+      physical: { idleRpm: 716 },
       layout: { firingStrengths: [1, 0.8, 0.8, 1, 0.8, 1, 1, 0.8] },
-      bandScale: 0.95, driveScale: 0.80, mix: { mechanical: 0.1 }, character: { backfire: 0.4 },
+      bandScale: 0.95, driveScale: 0.80, body: { minHz: 2500, maxHz: 6200 },
+      mix: { mechanical: 0.1 }, character: { backfire: 0.4 },
+      sample: idleSample('bmw-m850i', 716, [96, 240], { gain: 1.1, drive: 1.45, synthBlend: [0.05, 0.34] }),
     }
   ),
   'bmw-x7-m60i': car(
     'BMW S68 4.4 V8 mild hybrid: distant rumble behind heavy insulation',
     CROSSPLANE_V8, 'bmw-x7-m60i', extras(0.15, 0.05, 0.45, 0.2, 1700),
     {
+      physical: { idleRpm: 647 },
       layout: { firingStrengths: [1, 0.72, 0.72, 1, 0.72, 1, 1, 0.72] },
-      bandScale: 0.89, driveScale: 0.63, body: { maxHz: 4200 }, gain: 0.15,
+      bandScale: 0.89, driveScale: 0.63, body: { minHz: 2200, maxHz: 4600 }, gain: 0.16,
       mix: { exhaust: 1.0 }, character: { backfire: 0.1, misfireRate: 0.1 },
+      sample: idleSample('bmw-x7', 647, [86, 174], { gain: 1.05, drive: 1.35, synthBlend: [0.04, 0.3] }),
     }
   ),
   'audi-rs6-avant': car(
     'Audi 4.0 TFSI V8: bass-heavy growl with a boomy wagon body',
     CROSSPLANE_V8, 'audi-rs6-avant', extras(0.4, 0.35, 0.4, 0.1, 2400),
     {
+      physical: { idleRpm: 757 },
       layout: { firingStrengths: [1, 0.65, 0.65, 1, 0.65, 1, 1, 0.65] },
-      bandScale: 0.92, driveScale: 1.03, mix: { crankcase: 0.32 }, character: { backfire: 0.7 },
+      bandScale: 0.92, driveScale: 1.03, body: { minHz: 2600, maxHz: 6600 },
+      mix: { crankcase: 0.32 }, character: { backfire: 0.7 },
+      sample: idleSample('audi-rs6', 757, [102, 152], { gain: 1.15, drive: 1.55, synthBlend: [0.05, 0.38] }),
     }
   ),
   'mercedes-amg-gls63': car(
@@ -328,68 +357,113 @@ export const ENGINE_SOUND_PROFILES: Record<string, EngineSoundProfile> = {
   'bmw-m4-competition': car(
     'BMW S58 3.0 straight six (523 hp): sharp, raspy, loud blow-off',
     INLINE_SIX, 'bmw-m4-competition', extras(0.5, 0.5, 0.3, 0, 3600),
-    { bandScale: 1.07, driveScale: 1.21, body: { maxHz: 7200 }, character: { backfire: 0.85 } }
+    {
+      physical: { idleRpm: 944 },
+      bandScale: 1.07, driveScale: 1.21, body: { minHz: 2800, maxHz: 7200 }, character: { backfire: 0.85 },
+      sample: idleSample('bmw-m4', 944, [142, 190], { gain: 1.15, drive: 1.65, synthBlend: [0.05, 0.4] }),
+    }
   ),
   'bmw-m3-touring': car(
     'BMW S58 3.0 straight six in a wagon body: same rasp, more boom',
     INLINE_SIX, 'bmw-m3-touring', extras(0.45, 0.45, 0.3, 0, 3200),
-    { bandScale: 0.96, driveScale: 1.17, mix: { crankcase: 0.22 }, character: { backfire: 0.7 } }
+    {
+      physical: { idleRpm: 896 },
+      bandScale: 0.96, driveScale: 1.17, body: { minHz: 2700, maxHz: 6800 },
+      mix: { crankcase: 0.22 }, character: { backfire: 0.7 },
+      sample: idleSample('bmw-m3-touring', 896, [135, 226], { gain: 1.15, drive: 1.6, synthBlend: [0.05, 0.38] }),
+    }
   ),
   'bmw-m2-g87-coupe': car(
     'BMW S58 3.0 straight six, short exhaust: the rawest of the three',
     INLINE_SIX, 'bmw-m2-g87-coupe', extras(0.5, 0.55, 0.3, 0, 4000),
-    { bandScale: 1.14, driveScale: 1.25, body: { maxHz: 7600 }, character: { backfire: 0.9 } }
+    {
+      physical: { idleRpm: 863 },
+      bandScale: 1.14, driveScale: 1.25, body: { minHz: 2900, maxHz: 7600 }, character: { backfire: 0.9 },
+      sample: idleSample('bmw-m2', 863, [130, 174], { gain: 1.18, drive: 1.7, synthBlend: [0.05, 0.42] }),
+    }
   ),
   'bmw-m340i-g20': car(
     'BMW B58 3.0 straight six mild hybrid: silky and refined',
     INLINE_SIX, 'bmw-m340i-g20', extras(0.3, 0.2, 0.35, 0.1, 2600),
-    { bandScale: 0.93, driveScale: 0.83, character: { backfire: 0.3, misfireRate: 0.05 } }
+    {
+      physical: { idleRpm: 815 },
+      bandScale: 0.93, driveScale: 0.83, body: { minHz: 2500, maxHz: 6400 },
+      character: { backfire: 0.3, misfireRate: 0.05 },
+      sample: idleSample('bmw-m340i', 815, [123, 164], { gain: 1.1, drive: 1.45, synthBlend: [0.04, 0.34] }),
+    }
   ),
   'bmw-x5-2024': car(
     'BMW B58 3.0 straight six mild hybrid: muted SUV hum',
     INLINE_SIX, 'bmw-x5-2024', extras(0.2, 0.1, 0.4, 0.2, 1900),
     {
-      bandScale: 0.86, driveScale: 0.71, body: { maxHz: 4400 }, gain: 0.14,
+      physical: { idleRpm: 676 },
+      bandScale: 0.86, driveScale: 0.71, body: { minHz: 2200, maxHz: 4600 }, gain: 0.15,
       character: { backfire: 0.05, misfireRate: 0.05 },
+      sample: idleSample('bmw-x5', 676, [102, 305], { gain: 1.05, drive: 1.35, synthBlend: [0.04, 0.3] }),
     }
   ),
 
   // ---- flat six
   'porsche-911-carrera': car(
     'Porsche 3.0 twin-turbo flat six: boxer beat, lots of intake',
-    FLAT_SIX, 'porsche-911-carrera', extras(0.3, 0.3, 0.3, 0, 4200)
+    FLAT_SIX, 'porsche-911-carrera', extras(0.3, 0.3, 0.3, 0, 4200),
+    {
+      physical: { idleRpm: 995 },
+      body: { minHz: 2900, maxHz: 8200 },
+      sample: idleSample('porsche-911', 995, [149, 200], { gain: 1.18, drive: 1.6, synthBlend: [0.05, 0.42] }),
+    }
   ),
 
   // ---- inline fours
   'vw-golf-r-2025': car(
     'VW EA888 2.0 turbo four: tight drone, clear whistle and blow-off',
     INLINE_FOUR, 'vw-golf-r-2025', extras(0.6, 0.6, 0.3, 0, 3000),
-    { bandScale: 0.94, driveScale: 1.39, mix: { crankcase: 0.14 }, character: { backfire: 0.75 } }
+    {
+      physical: { idleRpm: 871 },
+      bandScale: 0.94, driveScale: 1.39, body: { minHz: 2600, maxHz: 6400 },
+      mix: { crankcase: 0.14 }, character: { backfire: 0.75 },
+      sample: idleSample('vw-golf-r', 871, [59, 177], { gain: 1.12, drive: 1.6, synthBlend: [0.05, 0.38] }),
+    }
   ),
   'abarth-500': car(
     'Abarth 1.4 T-Jet with sports exhaust: loud, raspy, pops and hisses on every lift',
     INLINE_FOUR, 'abarth-500', extras(0.7, 0.8, 0.35, 0, 4200),
     {
+      physical: { idleRpm: 1041 },
       layout: { firingStrengths: [1, 0.85, 0.95, 0.8] },
-      bandScale: 1.12, driveScale: 1.72, gain: 0.17, mix: { exhaust: 1.2 },
+      bandScale: 1.12, driveScale: 1.72, body: { minHz: 2800, maxHz: 6800 }, gain: 0.17, mix: { exhaust: 1.2 },
       character: { backfire: 1, misfireRate: 0.6, idleWobble: 0.025 },
+      sample: idleSample('abarth-500', 1041, [70, 210], { gain: 1.15, drive: 1.75, synthBlend: [0.05, 0.42] }),
     }
   ),
   'vw-tiguan-2024': car(
     'VW 1.5 TSI hybrid: electric hum in town, soft four under load',
     INLINE_FOUR, 'vw-tiguan-2024', extras(0.2, 0.1, 0.45, 0.5, 2200),
-    { driveScale: 0.83, body: { maxHz: 4200 }, gain: 0.13, character: { backfire: 0 } }
+    {
+      physical: { idleRpm: 772 },
+      driveScale: 0.83, body: { minHz: 2200, maxHz: 4400 }, gain: 0.14, character: { backfire: 0 },
+      sample: idleSample('vw-tiguan', 772, [130, 156], { gain: 1.0, drive: 1.3, synthBlend: [0.04, 0.28] }),
+    }
   ),
   'vw-touran': car(
     'VW 1.5 TSI: plain, quiet family four',
     INLINE_FOUR, 'vw-touran', extras(0.25, 0.1, 0.5, 0, 2400),
-    { bandScale: 1.06, driveScale: 0.83, body: { maxHz: 4600 }, gain: 0.13, character: { backfire: 0 } }
+    {
+      physical: { idleRpm: 816 },
+      bandScale: 1.06, driveScale: 0.83, body: { minHz: 2200, maxHz: 4600 }, gain: 0.14, character: { backfire: 0 },
+      sample: idleSample('vw-touran', 816, [110, 329], { gain: 1.0, drive: 1.3, synthBlend: [0.04, 0.28] }),
+    }
   ),
 
   // ---- inline three
   'vw-t-cross': car(
     'VW 1.0 TSI three cylinder: off-beat thrum with a small turbo',
-    INLINE_THREE, 'vw-t-cross', extras(0.4, 0.2, 0.5, 0, 2600)
+    INLINE_THREE, 'vw-t-cross', extras(0.4, 0.2, 0.5, 0, 2600),
+    {
+      physical: { idleRpm: 890 },
+      body: { minHz: 2400, maxHz: 5000 },
+      sample: idleSample('vw-t-cross', 890, [113, 315], { gain: 1.05, drive: 1.35, synthBlend: [0.04, 0.32] }),
+    }
   ),
 };
 
@@ -401,18 +475,24 @@ export function getEngineSoundProfile(vehicleId: string, horsepower: number): En
   return { label: 'Generic engine', preset: base, ...extras(0.3, 0.2, 0.4, 0, 2800), ...DEFAULT_FEEL };
 }
 
-/** Preload any real engine sample loops referenced by the fleet profiles */
+/** Sequentially preload real engine loops in the background so audio startup never hitches */
 export function preloadEngineSamples(ctx: BaseAudioContext): void {
+  const urls: string[] = [];
   const seen = new Set<string>();
-  const queue = (url?: string): void => {
+  const add = (url?: string): void => {
     if (!url || seen.has(url)) return;
     seen.add(url);
-    void loadEngineSample(ctx, url);
+    urls.push(url);
   };
   for (const profile of Object.values(ENGINE_SOUND_PROFILES)) {
-    queue(profile.preset.sample?.url);
-    queue(profile.preset.sample?.loadUrl);
+    add(profile.preset.sample?.url);
+    add(profile.preset.sample?.loadUrl);
   }
+  void (async () => {
+    for (const url of urls) {
+      await loadEngineSample(ctx, url);
+    }
+  })();
 }
 
 /** 0..1 across the fleet's power range (115 hp city car to 717 hp super sedan) */
