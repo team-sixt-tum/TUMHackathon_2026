@@ -429,6 +429,7 @@ export const Hud: React.FC<HudProps> = ({
           playerYaw={hud.playerYaw}
           vehicles={hud.vehicles}
           currentStreet={hud.currentStreet}
+          currentLandmark={hud.currentLandmark}
           route={hud.upsell?.route}
           upsellMarkers={hud.upsell?.markers}
         />

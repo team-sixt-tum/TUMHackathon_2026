@@ -112,7 +112,7 @@ export class MunichMap implements GameMap {
   private readonly roadGrid = new Map<number, number[]>();
   private readonly RCELL = 40;
 
-  private readonly landmarks: Array<{ n: string; x: number; z: number }> = [];
+  private readonly landmarks: Array<{ n: string; x: number; z: number; featured?: boolean }> = [];
   private readonly waterPolys: MunichPoly[] = [];
   private horizon: THREE.Object3D | null = null;
   private readonly palmWind = { value: 0 };
@@ -241,7 +241,7 @@ export class MunichMap implements GameMap {
         this.landmarkKeepClear.push({ x: ax + (this.upsellCorridor[i + 2] - ax) * t, z: az + (this.upsellCorridor[i + 3] - az) * t, r: 4.5 });
       }
     }
-    for (const lm of bespoke.landmarks) this.landmarks.push(lm);
+    for (const lm of bespoke.landmarks) this.landmarks.push({ ...lm, featured: true });
     // Keep turnaround rondells & curved road-end promenades free of random street lamps / trees
     for (const p of this.edgePlazas) {
       if (p.rondell) {
@@ -1369,6 +1369,12 @@ export class MunichMap implements GameMap {
       centerX: 0,
       centerZ: 0,
       backgroundColor: '#1b1d28',
+      landmarks: this.landmarks.map((l) => ({
+        name: l.n,
+        x: l.x,
+        z: l.z,
+        featured: Boolean(l.featured),
+      })),
     };
   }
 

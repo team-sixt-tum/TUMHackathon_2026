@@ -285,6 +285,8 @@ export interface HudSnapshot {
   playerYaw: number;
   cameraYaw: number;
   currentStreet: string;
+  /** Nearby named landmark (Sehenswürdigkeit), shown integrated inside the minimap */
+  currentLandmark: string | null;
   /** 0..1 loading progress and the current loading step (start screen) */
   loadProgress: number;
   loadStage: string;

@@ -1,3 +1,4 @@
+import { getEngineSoundProfile, type EngineSoundProfile } from '../audio/engineSoundProfiles';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { InputManager } from '../engine/InputManager';
@@ -83,7 +84,9 @@ export class VehicleController {
   // Drivetrain / feedback telemetry
   public readonly isElectric: boolean;
   public readonly cylinders: number;
-  private readonly redlineRpm: number;
+  /** This car's own engine voice for GameAudio */
+  public readonly sound: EngineSoundProfile;
+  public readonly redlineRpm: number;
   private readonly gearRatios: readonly number[];
   private readonly finalDrive: number;
   private gear = 0;
@@ -135,7 +138,8 @@ export class VehicleController {
 
     this.isElectric = /electric/i.test(config.specs.fuel);
     const hp = config.specs.horsepower;
-    this.cylinders = hp >= 500 ? 8 : hp >= 330 ? 6 : 4;
+    this.sound = getEngineSoundProfile(config.id, hp);
+    this.cylinders = this.sound.preset.layout.cylinders;
     this.redlineRpm = config.physics.redlineRpm ?? DEFAULT_REDLINE_RPM;
     this.gearRatios = GEAR_RATIO_SETS[config.physics.gearCount ?? 6];
     // Pick the final drive so top gear sits just below the redline at top speed
