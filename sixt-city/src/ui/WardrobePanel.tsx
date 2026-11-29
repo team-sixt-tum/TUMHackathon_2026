@@ -139,14 +139,15 @@ export const WardrobePanel: React.FC<WardrobePanelProps> = ({ isMobile = false, 
       <header className="wardrobe-head">
         <div>
           <div className="wardrobe-kicker">
-            <SixtLogo height={17} />
+            <span className="fx-dot accent" />
+            <SixtLogo height={14} />
             <span>×</span>
             <img src={HACKATUM_LOGO_URL} alt="hackaTUM" draggable={false} />
           </div>
           <h2 className="wardrobe-title">Swag Store</h2>
         </div>
         <button type="button" className="wardrobe-close" aria-label="Leave the store" onClick={onClose}>
-          <X size={16} />
+          <X size={15} />
         </button>
       </header>
 
