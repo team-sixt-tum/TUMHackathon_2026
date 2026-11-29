@@ -161,7 +161,7 @@ export function bookingEmailPlugin(): Plugin {
               ]
             : []),
           {
-            filename: `SIXT-Buchungsbestaetigung-Rechnung-${safeFileCode}.pdf`,
+            filename: `SIXT-Booking-Confirmation-Invoice-${safeFileCode}.pdf`,
             content: Buffer.from(pdfBytes),
           },
         ],
