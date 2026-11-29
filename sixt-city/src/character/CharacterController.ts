@@ -4,6 +4,8 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadSharedGltf, prefetchSharedGltf } from '../engine/gltfLoader';
 import { attachSixtSocks, buildProceduralSock } from './SixtSocks';
 import { seatedOccupants } from './SeatedOccupants';
+import { CharacterWardrobe } from './Wardrobe';
+import { wardrobeStore } from '../wardrobe/wardrobeStore';
 import { InputManager } from '../engine/InputManager';
 import {
   COLLISION_GROUP_PLAYER,
@@ -44,6 +46,13 @@ export class CharacterController {
   private currentAnimState: 'idle' | 'walk' | 'run' | 'jump' = 'idle';
   private disposed = false;
 
+  // Merch from the store: one fitting for the walking model, one for the rest-pose copy the car seats are cloned from
+  private wardrobe: CharacterWardrobe | null = null;
+  private seatWardrobe: CharacterWardrobe | null = null;
+  private seatTemplate: THREE.Object3D | null = null;
+  private seatPublishTimer: number | null = null;
+  private unsubscribeWardrobe: (() => void) | null = null;
+
   // 3D in-game phone call pose (hand + smartphone raised to the right ear when on foot)
   private phoneCallActive = false;
   private phoneBlend = 0;
@@ -78,6 +87,8 @@ export class CharacterController {
   private facingYaw = 0;
   /** aiming (sticker laser): face this yaw instead of the walking direction, null = off */
   public aimYaw: number | null = null;
+  /** fitting room: gravity still applies, but walking and jumping do not answer */
+  public inputLocked = false;
   private animPhase = 0;
   private horizontalSpeed = 0;
   private isSprinting = false;
@@ -423,8 +434,16 @@ export class CharacterController {
       attachSixtSocks(model);
       this.setupPhoneCallRig(model);
 
-      // The same person sits behind the wheel while driving: hand the cars a rest-pose copy
-      seatedOccupants.setDriverTemplate(SkeletonUtils.clone(wrapper));
+      // The same person sits behind the wheel while driving: the cars get copies of a rest-pose
+      // twin that is dressed exactly like the walking model
+      this.seatTemplate = SkeletonUtils.clone(wrapper);
+      this.seatWardrobe = new CharacterWardrobe(this.seatTemplate);
+      this.wardrobe = new CharacterWardrobe(wrapper);
+      const outfit = wardrobeStore.getOutfit();
+      this.wardrobe.apply(outfit);
+      this.seatWardrobe.apply(outfit);
+      seatedOccupants.setDriverTemplate(SkeletonUtils.clone(this.seatTemplate));
+      this.unsubscribeWardrobe = wardrobeStore.subscribe(() => this.onOutfitChanged());
 
       this.modelGroup = wrapper;
       this.mixer = mixer;
@@ -441,6 +460,24 @@ export class CharacterController {
     } catch (err) {
       console.warn('[CharacterController] Failed to load Gavin Reed GLB, keeping procedural fallback:', err);
     }
+  }
+
+  private onOutfitChanged(): void {
+    const outfit = wardrobeStore.getOutfit();
+    this.wardrobe?.apply(outfit);
+    this.seatWardrobe?.apply(outfit);
+    // re-seating the drivers clones a whole character: wait until the player stops trying things on
+    if (this.seatPublishTimer !== null) window.clearTimeout(this.seatPublishTimer);
+    this.seatPublishTimer = window.setTimeout(() => {
+      this.seatPublishTimer = null;
+      if (!this.disposed && this.seatTemplate) seatedOccupants.setDriverTemplate(SkeletonUtils.clone(this.seatTemplate));
+    }, 600);
+  }
+
+  /** Fitting room: step to a spot and face `yaw`, keeping the current height */
+  public standAt(x: number, z: number, yaw: number): void {
+    this.facingYaw = yaw;
+    this.setActive(true, new THREE.Vector3(x, this.currPos.y, z));
   }
 
   /**
@@ -674,8 +711,8 @@ export class CharacterController {
       (input.isAnyDown(['KeyD', 'ArrowRight']) ? 1 : 0) -
       (input.isAnyDown(['KeyA', 'ArrowLeft']) ? 1 : 0);
 
-    const forwardInput = keyForward !== 0 ? keyForward : analog.y;
-    const rightInput = keyRight !== 0 ? keyRight : analog.x;
+    const forwardInput = this.inputLocked ? 0 : keyForward !== 0 ? keyForward : analog.y;
+    const rightInput = this.inputLocked ? 0 : keyRight !== 0 ? keyRight : analog.x;
     const analogMag = Math.min(1, Math.hypot(analog.x, analog.y));
 
     const hasMove = Math.abs(forwardInput) > 0.05 || Math.abs(rightInput) > 0.05;
@@ -711,7 +748,7 @@ export class CharacterController {
     }
 
     // Jump & gravity
-    if (this.grounded && input.consumePress('Space')) {
+    if (!this.inputLocked && this.grounded && input.consumePress('Space')) {
       this.verticalVelocity = 6.4;
       this.grounded = false;
       this.jumping = true;
@@ -1239,6 +1276,8 @@ export class CharacterController {
 
   public dispose(): void {
     this.disposed = true;
+    this.unsubscribeWardrobe?.();
+    if (this.seatPublishTimer !== null) window.clearTimeout(this.seatPublishTimer);
     this.mixer?.stopAllAction();
     this.controller.free();
     this.root.traverse((obj) => {

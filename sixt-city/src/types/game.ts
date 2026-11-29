@@ -276,6 +276,10 @@ export interface HudSnapshot {
   radioWheelSelected: number;
   /** Bumped every time the player dials Cara from the radio wheel */
   caraDialSeq: number;
+  /** On foot next to the merch store: the wardrobe can be opened (E) */
+  nearMerchStore: boolean;
+  /** Fitting room of the merch store is open */
+  wardrobeOpen: boolean;
   /** On-foot sticker wheel (K while walking) is open */
   stickerWheelOpen: boolean;
   /** Highlighted sticker index in STICKER_CATALOG */

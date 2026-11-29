@@ -27,6 +27,7 @@ import { buildEdgeBuildings, EdgeApron, EdgePlaza } from '../munich/edgeBuilding
 import { buildEdgePlazaProps } from '../munich/edgePlazas';
 import { blendCarriagewaySplits, normalizeMunichRoads } from '../munich/roadCleanup';
 import { buildSixtStandPopup } from '../munich/SixtStandPopup';
+import { buildMerchStore, findMerchStoreSpot, MERCH_STORE_NAME, MerchStoreSpot } from '../MerchStore';
 import { ParkedCarBatch } from '../../vehicles/ParkedCarBatch';
 import { markStaticSubtree } from '../../engine/staticSubtree';
 import { buildMarkings, buildStreetFurniture, findJunctions, Junction } from '../munich/streetDetails';
@@ -108,6 +109,7 @@ export class MallorcaMap implements GameMap {
   public readonly atmosphere = 'daylight' as const;
   public readonly attribution: string;
   public playerSpawn: SpawnPose = { x: 0, z: 0, yaw: 0 };
+  public merchStore: MerchStoreSpot | null = null;
   public vehicleSpawns: SpawnPose[] = [];
   public minimap!: MinimapSource;
   public upsellRun: UpsellRunPath | null = null;
@@ -266,6 +268,7 @@ export class MallorcaMap implements GameMap {
       }
     }
     this.landmarkKeepClear.push(...this.aircraftDiscs);
+    this.placeMerchStore();
     this.group.add(buildEdgePlazaProps(this.edgePlazas, this.physics, this.palmWind));
     this.group.add(
       buildStreetFurniture({
@@ -709,6 +712,28 @@ export class MallorcaMap implements GameMap {
       this.group.add(m);
     }
     if (colIdx.length) this.physics.addStaticTrimesh(new Float32Array(colVerts), new Uint32Array(colIdx));
+  }
+
+  /** Glass merch pavilion on the SIXT station's road, close to the station and marked on the minimap */
+  private placeMerchStore(): void {
+    this.merchStore = findMerchStoreSpot({
+      roads: this.map.roads,
+      station: this.playerSpawn,
+      mainStreet: this.sixtRoad?.road.n,
+      inPlay: (x, z) => inBox(x, z, PLAY, -25),
+      isFree: (x, z, r) => this.isFree(x, z, r) && !this.onAirside(x, z),
+      blocked: (x, z) => {
+        const rd = this.roadAt(x, z, 14);
+        if (rd && rd.dist < rd.road.w / 2 + 0.5) return true;
+        if (this.isInWater(x, 0, z)) return true;
+        if (this.sixtStandSpot && Math.hypot(x - this.sixtStandSpot.x, z - this.sixtStandSpot.z) < 8) return true;
+        return this.landmarkKeepClear.some((k) => Math.hypot(x - k.x, z - k.z) < k.r + 1);
+      },
+    });
+    if (!this.merchStore) return;
+    this.group.add(buildMerchStore(this.physics, this.merchStore));
+    this.landmarkKeepClear.push({ x: this.merchStore.x, z: this.merchStore.z, r: 4.6 });
+    this.landmarks.push({ n: MERCH_STORE_NAME, x: this.merchStore.x, z: this.merchStore.z, featured: true });
   }
 
   /* ================================================================ SIXT station */

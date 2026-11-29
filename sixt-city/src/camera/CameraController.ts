@@ -4,6 +4,16 @@ import { PhysicsWorld } from '../engine/PhysicsWorld';
 import { CameraPerspective, ControlMode } from '../types/game';
 import { VehicleController } from '../vehicles/VehicleController';
 
+export type WardrobeFocus = 'full' | 'head' | 'torso' | 'feet';
+
+/** Fitting-room framing per focus: height above the character's centre, distance, pitch */
+const WARDROBE_VIEWS: Record<WardrobeFocus, { height: number; distance: number; pitch: number }> = {
+  full: { height: 0.06, distance: 3.9, pitch: 0.06 },
+  head: { height: 0.74, distance: 1.45, pitch: 0.04 },
+  torso: { height: 0.42, distance: 2.1, pitch: 0.05 },
+  feet: { height: -0.62, distance: 1.7, pitch: 0.22 },
+};
+
 /**
  * Unified cinematic camera system:
  * - Third-person character orbit camera
@@ -26,6 +36,11 @@ export class CameraController {
   /** over-the-shoulder aim (sticker laser): 0 = normal chase, 1 = shoulder */
   private aimTarget = 0;
   private aimBlend = 0;
+  /** fitting room (merch store): camera in front of the character, mouse drag turns around him */
+  private wardrobe = false;
+  private wardrobeFocus: WardrobeFocus = 'full';
+  private wardrobeSideShift = 0;
+  private yawBeforeWardrobe = 0;
   private perspective: CameraPerspective = 'chase';
 
   private readonly currentPos = new THREE.Vector3(10, 4.5, -50);
@@ -138,6 +153,30 @@ export class CameraController {
     this.aimTarget = on ? 1 : 0;
   }
 
+  /**
+   * Fitting-room view: looks at the character from the front. `sideShift` moves him off-centre
+   * (fraction of the camera distance) to leave room for the wardrobe panel.
+   */
+  public setWardrobeMode(on: boolean, facingYaw = 0, sideShift = 0): void {
+    if (on === this.wardrobe) return;
+    this.wardrobe = on;
+    if (on) {
+      this.yawBeforeWardrobe = this.yaw;
+      this.yaw = facingYaw + 0.32;
+      this.wardrobeSideShift = sideShift;
+      this.wardrobeFocus = 'full';
+    } else {
+      this.yaw = this.yawBeforeWardrobe;
+      this.pitch = 0.24;
+    }
+    this.transitionBlend = 0.15;
+    this.startBlend(0.7);
+  }
+
+  public setWardrobeFocus(focus: WardrobeFocus): void {
+    this.wardrobeFocus = focus;
+  }
+
   public getYaw(): number {
     return this.yaw;
   }
@@ -198,6 +237,10 @@ export class CameraController {
     sens: number,
     characterPos: THREE.Vector3
   ): void {
+    if (this.wardrobe) {
+      this.updateWardrobeCamera(dt, mouse, sens, characterPos);
+      return;
+    }
     this.yaw -= mouse.x * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch + mouse.y * sens, -0.35, 1.15);
 
@@ -227,6 +270,39 @@ export class CameraController {
     this.currentLookAt.lerp(this.desiredLookAt, lookLerp);
 
     this.currentFov = THREE.MathUtils.lerp(this.currentFov, 60 - 8 * aim, Math.min(1, 6 * dt));
+  }
+
+  private updateWardrobeCamera(
+    dt: number,
+    mouse: { x: number; y: number },
+    sens: number,
+    characterPos: THREE.Vector3
+  ): void {
+    // the pointer is free here: only a drag reaches us, and it walks the camera round the character
+    this.yaw -= mouse.x * sens * 1.6;
+    const view = WARDROBE_VIEWS[this.wardrobeFocus];
+    this.pitch += (view.pitch - this.pitch) * Math.min(1, 6 * dt);
+
+    const shift = view.distance * this.wardrobeSideShift;
+    const rx = Math.cos(this.yaw) * shift;
+    const rz = -Math.sin(this.yaw) * shift;
+    const pivotY = characterPos.y + view.height;
+    this.desiredLookAt.set(characterPos.x + rx, pivotY, characterPos.z + rz);
+    const horizDist = Math.cos(this.pitch) * view.distance;
+    this.desiredPos.set(
+      characterPos.x + rx + Math.sin(this.yaw) * horizDist,
+      pivotY + Math.sin(this.pitch) * view.distance,
+      characterPos.z + rz + Math.cos(this.yaw) * horizDist
+    );
+    this.applyWorldCollisionAvoidance(this.desiredLookAt, this.desiredPos);
+    // something stands where the camera wants to be (lamp post, parked car): walk round the
+    // character until the view is clear instead of ending up inside his head
+    if (this.desiredPos.distanceTo(this.desiredLookAt) < view.distance * 0.6) this.yaw += 1.4 * dt;
+
+    const lerp = Math.min(1, 7 * dt);
+    this.currentPos.lerp(this.desiredPos, lerp);
+    this.currentLookAt.lerp(this.desiredLookAt, lerp);
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 40, Math.min(1, 6 * dt));
   }
 
   private updateVehicleCamera(

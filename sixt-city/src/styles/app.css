@@ -8636,3 +8636,413 @@ body,
 .ux-cover-card .ux-cover-ok { color: #7ef2b0; }
 .ux-cover-card .ux-cover-timer { color: #ff6b76; font-weight: 700; }
 .ux-cover-card .ux-cover-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #ff6b76; transform-origin: left; }
+
+
+/* ================================================================ MERCH STORE */
+
+/* prompt at the pavilion: same glass card language as the car card */
+.fx-store-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 18px 11px 14px;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.55), rgba(8, 10, 14, 0.38));
+  border: 1px solid var(--fx-line);
+  border-top: 1px solid var(--fx-accent);
+  border-radius: 10px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--fx-text);
+  cursor: pointer;
+  pointer-events: auto;
+  text-align: left;
+  animation: fx-rise 0.22s ease-out;
+}
+
+.fx-store-prompt:hover {
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.68), rgba(8, 10, 14, 0.5));
+}
+
+.fx-store-prompt kbd,
+.wardrobe kbd {
+  min-width: 22px;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  background: none;
+  color: var(--fx-text);
+  font: 600 11px/1.1 var(--fx-mono);
+  text-align: center;
+}
+
+.fx-store-prompt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fx-store-prompt-text strong {
+  font: 400 19px/1 var(--fx-display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.fx-store-prompt-text small {
+  font: 500 10.5px/1 var(--fx-mono);
+  letter-spacing: 0.12em;
+  color: var(--fx-dim);
+  text-transform: uppercase;
+}
+
+/* fitting room: a glass sheet beside the character */
+.wardrobe {
+  --tum-blue: #8fd0f5;
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  width: min(388px, calc(100vw - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 18px 16px;
+  color: var(--fx-text);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 38%), rgba(9, 11, 16, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(26px) saturate(1.35);
+  -webkit-backdrop-filter: blur(26px) saturate(1.35);
+  pointer-events: auto;
+  animation: wardrobe-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes wardrobe-in {
+  from {
+    opacity: 0;
+    transform: translateX(26px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.wardrobe-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wardrobe-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #fff;
+}
+
+.wardrobe-kicker > span:not(.fx-logo-mark) {
+  font: 300 15px/1 var(--fx-mono);
+  color: var(--fx-dim);
+}
+
+.wardrobe-kicker img {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.wardrobe-title {
+  margin: 10px 0 0;
+  font: 400 34px/1 var(--fx-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.wardrobe-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fx-text);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.wardrobe-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.wardrobe-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.wardrobe-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--fx-dim);
+  font: 500 10px/1 var(--fx-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.wardrobe-tab:hover {
+  color: var(--fx-text);
+}
+
+.wardrobe-tab.active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.wardrobe-tab-icon {
+  position: relative;
+  width: 26px;
+  height: 26px;
+}
+
+.wardrobe-tab-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* dot in the colour of what is worn in this category */
+.wardrobe-tab-icon i {
+  position: absolute;
+  top: -2px;
+  right: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(12, 14, 18, 0.9);
+}
+
+.wardrobe-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-rows: min-content;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 2px;
+  margin: -2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.wardrobe-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
+  color: var(--fx-text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.wardrobe-item:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.wardrobe-item.selected {
+  border-color: var(--fx-accent);
+  background: linear-gradient(180deg, rgba(255, 95, 0, 0.2), rgba(255, 95, 0, 0.05));
+  box-shadow: 0 0 0 1px var(--fx-accent);
+}
+
+.wardrobe-item-art {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  height: 78px;
+  margin-bottom: 3px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 38%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 70%);
+}
+
+.wardrobe-item-art svg {
+  width: 62px;
+  height: 62px;
+  filter: drop-shadow(0 5px 7px rgba(0, 0, 0, 0.4));
+}
+
+.wardrobe-item-name {
+  font: 500 14px/1.15 var(--fx-mono);
+  letter-spacing: 0.03em;
+}
+
+.wardrobe-item-brand {
+  font: 500 9.5px/1 var(--fx-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--fx-accent);
+}
+
+.wardrobe-item-brand.tum {
+  color: var(--tum-blue);
+  text-transform: none;
+  letter-spacing: 0.1em;
+  font-size: 10.5px;
+}
+
+.wardrobe-item-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--fx-accent);
+  color: #fff;
+}
+
+.wardrobe-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wardrobe-hint {
+  font: 500 9.5px/1.9 var(--fx-mono);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-transform: uppercase;
+  color: var(--fx-dim);
+}
+
+.wardrobe-hint kbd {
+  min-width: 16px;
+  padding: 2px 4px;
+  margin-right: 2px;
+  font-size: 9.5px;
+}
+
+.wardrobe-done {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--fx-accent);
+  color: #fff;
+  font: 600 12px/1 var(--fx-mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.wardrobe-done:hover {
+  filter: brightness(1.12);
+}
+
+.wardrobe-done kbd {
+  border-color: rgba(255, 255, 255, 0.6);
+  padding: 2px 5px;
+  font-size: 9.5px;
+}
+
+/* phones: a bottom sheet, the character stays visible above it */
+.wardrobe.mobile {
+  top: auto;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: auto;
+  max-height: 52vh;
+  gap: 10px;
+  padding: 14px 12px 12px;
+  animation-name: wardrobe-up;
+}
+
+@keyframes wardrobe-up {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.wardrobe.mobile .wardrobe-title {
+  font-size: 24px;
+  margin-top: 5px;
+}
+
+.wardrobe.mobile .wardrobe-grid {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 132px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.wardrobe.mobile .wardrobe-item-art {
+  height: 56px;
+}
+
+.wardrobe.mobile .wardrobe-item-art svg {
+  width: 46px;
+  height: 46px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wardrobe,
+  .fx-store-prompt {
+    animation: none;
+  }
+
+  .wardrobe-item:hover {
+    transform: none;
+  }
+}
