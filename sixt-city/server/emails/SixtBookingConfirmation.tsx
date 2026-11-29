@@ -21,8 +21,11 @@ export interface SixtBookingEmailInvoiceRow {
   discount?: boolean;
 }
 
+export const SIXT_LOGO_CID = 'sixt-logo';
+
 /** Display-ready view model; all formatting happens in bookingEmailTemplate.ts. */
 export interface SixtBookingEmailProps {
+  logoSrc?: string;
   firstName: string;
   reservationCode: string;
   invoiceNumber: string;
@@ -92,6 +95,7 @@ const amountCell: CSSProperties = { textAlign: 'right', whiteSpace: 'nowrap' };
 
 export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
   const {
+    logoSrc = `cid:${SIXT_LOGO_CID}`,
     firstName,
     reservationCode,
     invoiceNumber,
@@ -127,25 +131,23 @@ export function SixtBookingConfirmation(props: SixtBookingEmailProps) {
             }}
           >
             <Row>
-              <Column style={{ width: 92, verticalAlign: 'middle' }}>
-                <Text
-                  style={text({
-                    display: 'inline-block',
-                    backgroundColor: ORANGE,
-                    padding: '7px 16px',
-                    borderRadius: 4,
-                    fontFamily: 'Helvetica,Arial,sans-serif',
-                    fontSize: 24,
-                    fontWeight: 900,
-                    letterSpacing: '1.5px',
-                    lineHeight: 1,
-                    color: BLACK,
-                  })}
-                >
-                  SIXT
-                </Text>
+              <Column style={{ width: 96, verticalAlign: 'middle' }}>
+                <Img
+                  src={logoSrc}
+                  alt="SIXT"
+                  width={96}
+                  height={39}
+                  style={{
+                    display: 'block',
+                    width: 96,
+                    height: 39,
+                    border: 0,
+                    outline: 'none',
+                    textDecoration: 'none',
+                  }}
+                />
               </Column>
-              <Column style={{ verticalAlign: 'middle', paddingLeft: 12 }}>
+              <Column style={{ verticalAlign: 'middle', paddingLeft: 14 }}>
                 <Text style={{ ...eyebrow(), letterSpacing: '2px' }}>Rent a Car</Text>
                 <Text style={text({ fontSize: 11, color: '#b4b8c2', marginTop: 2 })}>
                   Munich Premium Mobility
