@@ -38,7 +38,8 @@ const SESSION_URL = '/api/cara/realtime-session';
  * last call ended. ?cara=<seconds> in the URL sets the first call (demo).
  */
 const CALL_WINDOWS: Record<'first' | 'next' | 'afterDecline' | 'afterIncident', [number, number]> = {
-  first: [60, 90],
+  /** the first call comes right after getting into a car for the first time */
+  first: [4, 4],
   next: [150, 210],
   afterDecline: [240, 330],
   /** a major crash, a rollover, a swim: she rings while it still hurts */
