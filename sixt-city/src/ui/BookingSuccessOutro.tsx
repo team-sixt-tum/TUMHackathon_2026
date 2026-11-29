@@ -139,6 +139,12 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
   };
 
   const pickedUpCount = payload.equippedItems.filter((i) => i.pickedUpInWorld).length;
+  const coinDiscountEur = payload.roadVoucherEur && payload.roadVoucherEur > 0 ? payload.roadVoucherEur : 0;
+  const parsedGrandTotal = parseFloat(payload.totalPriceLabel.replace(/[^0-9.,]/g, '').replace(',', '.'));
+  const displayFinalTotal =
+    coinDiscountEur > 0 && Number.isFinite(parsedGrandTotal)
+      ? `${Math.max(0, parsedGrandTotal - coinDiscountEur).toFixed(2)} EUR`
+      : payload.totalPriceLabel;
 
   return (
     <div className="outro-root" key={replayEpoch}>
@@ -446,7 +452,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
           </section>
 
           {/* Itemized Contract Price Breakdown */}
-          {payload.priceBreakdown.length > 0 && (
+          {(payload.priceBreakdown.length > 0 || coinDiscountEur > 0) && (
             <section className="outro-section outro-ledger">
               <div className="outro-sec-title">
                 <span>CONTRACT LEDGER</span>
@@ -469,6 +475,12 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
                       ))}
                     </React.Fragment>
                   ))}
+                {coinDiscountEur > 0 && (
+                  <div className="outro-ledger-row discount">
+                    <span>Exploration Coin Discount ({coinDiscountEur} × 1 €)</span>
+                    <b>{formatAmount(-coinDiscountEur, 'EUR')}</b>
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -483,7 +495,7 @@ export const BookingSuccessOutro: React.FC<BookingSuccessOutroProps> = ({
                 {payload.paymentPlan} · €0.00 charged today
               </span>
             </div>
-            <strong className="outro-grand-total">{payload.totalPriceLabel}</strong>
+            <strong className="outro-grand-total">{displayFinalTotal}</strong>
           </div>
 
           <button type="button" className="outro-continue-btn" onClick={onBookAnother}>

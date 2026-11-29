@@ -1,3 +1,4 @@
+import { euroCoinStore } from '../coins/euroCoinStore';
 import { configureMcpAddOns, sixtMcpStore } from '../mcp/sixtMcpService';
 import { VehicleConfig } from '../types/game';
 import { McpBookingDraft } from '../types/mcp';
@@ -145,10 +146,8 @@ class UpsellStore {
     return out;
   }
 
-  public getVoucherValue(vehicleId: string): number {
-    let v = 0;
-    for (const { def } of this.getItems(vehicleId)) if (def.kind === 'voucher') v += def.value ?? 0;
-    return v;
+  public getVoucherValue(_vehicleId?: string): number {
+    return euroCoinStore.getDiscountEur();
   }
 
   /** Merged add-on quantities + protection tier (road pickups + Booking Modal selections) for live 3D car visuals */

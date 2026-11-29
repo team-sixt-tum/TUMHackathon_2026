@@ -89,7 +89,7 @@ export async function buildSixtConfirmationEmail(payload: BookingConfirmationEma
 
   if (voucherEur > 0) {
     invoiceRows.push({
-      desc: 'SIXT City Road Voucher (Discount)',
+      desc: `SIXT City Exploration Coin Discount (${voucherEur} × 1 €)`,
       amount: formatEur(-voucherEur, currency),
       discount: true,
     });

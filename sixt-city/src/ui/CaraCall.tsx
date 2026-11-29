@@ -165,6 +165,8 @@ const RECOMMENDATION_ONLY_RE =
   /\b(recommend\w*|suggest\w*|my pick\w*|optional|no pressure|not locked|nothing'?s locked|only a|just a|just my)\b/i;
 const HAS_FAREWELL_RE =
   /\b(have a (good|great|nice|safe) (ride|drive|trip)|drive safe|stay safe|catch you later|talk soon|take care|bye)\b/i;
+/** Detects whether Cara actually delivered the one-time hidden 1-Euro coins tip before hang-up */
+const HAS_COIN_TIP_RE = /\b(coins?|euro\s*coins?|1[\s-]*euro|one[\s-]*euro)\b/i;
 
 function hasCheckoutDisclaimer(text: string): boolean {
   return CHECKOUT_DECISION_RE.test(text) && RECOMMENDATION_ONLY_RE.test(text);
@@ -176,12 +178,15 @@ interface CaraMemory {
   tripSummary: string | null;
   /** Fallback log of what the player actually said in earlier calls */
   playerNotes: string[];
+  /** True once Cara actually delivered the one-time hidden 1-Euro coins hint (not set if cut off early) */
+  coinTipMentioned: boolean;
 }
 
 interface PriorCallContext {
   hasPriorPlan: boolean;
   tripSummary: string | null;
   playerNotes: string[];
+  coinTipMentioned: boolean;
 }
 
 /** Trip facts from the SIXT MCP booking draft, for the voice model */
@@ -222,6 +227,11 @@ function buildInstructions(
       ? `You called the player. Your first turn is exactly: "Yo, it's Cara from SIXT. What you got planned, what do you need the ride for?"`
       : `The player called you. Your first turn is exactly: "Cara here. What you got planned, what do you need the ride for?"`;
 
+  const shouldMentionCoins = !prior.coinTipMentioned;
+  const coinTipRule = shouldMentionCoins
+    ? `HIDDEN 1-EURO COINS TIP (ONE-TIME ONLY): You have NOT told the player about the hidden coins yet. Unless the player cuts the call short early, casually drop ONE quick heads-up during this call (best right before wrapping up, in step 5) that there are hidden 1-euro coins scattered all over the city streets they can drive through to collect — each coin knocks 1 euro off their booking, up to 5 euros max discount. Example: "Oh, and keep an eye out for hidden one-euro coins around town — every one you grab takes a euro off your booking, up to five euros off." Mention it only once.`
+    : `You already told the player about the hidden 1-euro coins in an earlier call — do NOT bring up the coins again unless they ask.`;
+
   const callSteps = prior.hasPriorPlan
     ? [
         `THE CALL (follow-up), step by step:`,
@@ -229,7 +239,7 @@ function buildInstructions(
         `2. If they say nothing changed / everything stays the same (and no fresh damage needs cover): confirm their current setup stays as-is and go straight to step 5.`,
         `3. If they have updates (new people, kids, pets, destination, gear, or changes): call remember_trip_plan silently with the updated full trip summary. Do NOT call add_upsell or remove_upsell yet.`,
         `4. Say what YOU recommend for what changed as ONE grouped, high-level suggestion (by theme, two short sentences, combined price from the options list) and ask ONE question: "Want me to update that, or change something?" Never go item by item. NOTHING is booked until the player clearly says yes: only AFTER that yes call add_upsell (or remove_upsell) for the items of the groups they agreed to, then confirm in one short sentence with the booking total from the tool results in euros. If they say no, call skip_upsell or just drop it. Do NOT call end_call yet while presenting.`,
-        `5. Close: once they confirm, say nothing changed, or want to wrap up, ALWAYS remind them clearly that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also if they hang up early or nothing was added.`,
+        `5. Close: once they confirm, say nothing changed, or want to wrap up, ${shouldMentionCoins ? 'drop the one-time hidden 1-euro coins tip if you have not mentioned it yet (unless they are hanging up early), and ' : ''}ALWAYS remind them clearly that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also if they hang up early or nothing was added.`,
       ]
     : [
         `THE CALL, step by step:`,
@@ -237,7 +247,7 @@ function buildInstructions(
         `2. Decide: if the plan already tells you what they need, go straight to step 3. If something important is unclear, ask 1 to 3 short follow-up questions, ONE per turn, only what changes the package (kids and their age, pets, leaving the country, snow or skiing, who drives, flight at the end). Never more than 3 follow-ups. Update remember_trip_plan whenever you learn new details.`,
         `3. Build the package in your head: pick the options from the list below that fit the plan (usually 2 to 4, always one protection package that fits). Do NOT call add_upsell yet. Never suggest something the plan does not call for.`,
         `4. Present ALL picks together as ONE high-level recommendation, grouped by theme (e.g. "for the kids: seat + extra cover", "for the ski trip: chains + rack", "for peace of mind: full protection"), in two or three short sentences with the combined price from the options list, then ask ONE question: "Want me to lock that in, or change something?" NEVER go item by item and never ask a separate yes/no for each option. NOTHING is booked until the player clearly says yes: only AFTER that yes call add_upsell once for each item of the groups they agreed to (if they only want one group, only those), then confirm in one short sentence with the booking total from the tool results in euros. If they say no, call skip_upsell or drop it. Do NOT call end_call yet while presenting.`,
-        `5. Close: once they confirm, say it's good, or want to wrap up, ALWAYS make clear that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Remember, those are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also when they hang up early or nothing was added.`,
+        `5. Close: once they confirm, say it's good, or want to wrap up, ${shouldMentionCoins ? 'drop the one-time hidden 1-euro coins tip if you have not mentioned it yet (unless they are hanging up early), and ' : ''}ALWAYS make clear that everything is only a recommendation and THEY decide at the end of the booking (at checkout) what to book or keep — the final decision stays with them — then wish them a good ride, e.g. "Oh, and keep an eye out for hidden one-euro coins around town for up to five euros off. Remember, my picks are just recommendations — at checkout the final decision is all yours. Have a good ride, homie!" and call end_call in that SAME turn. This recommendation + checkout decision line is MANDATORY before EVERY hang-up, also when they hang up early or nothing was added.`,
       ];
 
   return [
@@ -245,9 +255,10 @@ function buildInstructions(
     `The city is called "${CITY_NAME}". NEVER say "Munich" or "München", not even when a station or street name contains it: always say "${CITY_NAME}" instead.`,
     `Voice: a confident young woman, warm with an edge, quick. Light street slang ("yo", "homie", "ride", "bet", "aight"). Never corny, never pushy or salesy.`,
     `ALWAYS speak English, the whole call, even if the player speaks another language.`,
-    `Think in big-picture groups, not single products: never quiz the player about each option. Keep turns punchy: at most 25 words per normal turn (up to 35 words when summarizing recommendations or giving the closing checkout reminder) and at most ONE question per turn. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
+    `Think in big-picture groups, not single products: never quiz the player about each option. Keep turns punchy: at most 25 words per normal turn (up to 45 words when summarizing recommendations or giving the closing checkout reminder with the coin tip) and at most ONE question per turn. No lists, no emojis, no stage directions. Never mention tools, item ids or formats.`,
     firstTurnRule,
     ...priorPlanLines,
+    coinTipRule,
     ...callSteps,
     `Use the trip facts and CAR STATUS from the context: dates, pickup and return station, length of the rental, the car, its damage and how they drive (rough driving or a damaged car: lean to stronger protection). Drop at most one such fact, never read out a list.`,
     `They ask about the car, damage or their driving: call get_car_status and answer with the one fact that matters, then go back to the step you were at.`,
@@ -408,7 +419,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
   const callSeq = useRef(0);
   const declined = useRef(new Set<string>());
   /** What the player told Cara about their trip across earlier calls */
-  const memory = useRef<CaraMemory>({ tripSummary: null, playerNotes: [] });
+  const memory = useRef<CaraMemory>({ tripSummary: null, playerNotes: [], coinTipMentioned: false });
   const asked = useRef(0);
   const checkoutAsked = useRef(false);
   const speaking = useRef(false);
@@ -644,16 +655,23 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
             ? `YES to "${p.ask}". ${result.item} is booked (${result.price}), total now ${result.booking_total}. Do not call add_upsell for it.${result.note ? ` ${result.note}` : ''}`
             : `YES to "${p.ask}", but it was refused: ${result.reason}.`
           : `NO to "${p.ask}". Do not call skip_upsell for it.`;
+        const coinWrap = !memory.current.coinTipMentioned
+          ? ' Also casually drop the one-time tip about hidden 1-euro coins around town (1 euro off per coin, up to 5 euros off).'
+          : '';
         const then = next
           ? `React in at most five words, then ask the next question (item ${next.id}): "${next.ask}"`
-          : 'Nothing left to ask: say in one short line that it is only your suggestion and they decide at checkout what stays, wish a good ride and call end_call.';
+          : `Nothing left to ask:${coinWrap} Say in one short line that it is only your suggestion and they decide at checkout what stays, wish a good ride and call end_call.`;
         voice.sendUserText(`[Player tapped ${what} ${then}]`);
         return;
       }
       const lead = result ? (result.ok ? `Bet. ${result.item}, ${shortPrice(upsellStore.getDef(vehicle!.id, ITEM_KEYS[p.id])!).replace('+', '')}.` : `Can't do that one: ${String(result.reason).toLowerCase()}.`) : 'Aight.';
       if (next) say(`${lead} ${next.ask}`);
       else {
-        say(`${lead} Remember, those are just my recommendations — you decide at checkout what stays. Have a good ride, homie!`);
+        const coinLine = !memory.current.coinTipMentioned
+          ? ' Oh, and keep an eye out for hidden 1-euro coins around town — each one takes a euro off your booking, up to 5 euros off.'
+          : '';
+        if (coinLine) memory.current.coinTipMentioned = true;
+        say(`${lead}${coinLine} Remember, those are just my recommendations — you decide at checkout what stays. Have a good ride, homie!`);
         endAfterSpeech();
       }
     },
@@ -670,6 +688,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
         hasPriorPlan: Boolean(memory.current.tripSummary || memory.current.playerNotes.length > 0),
         tripSummary: memory.current.tripSummary,
         playerNotes: [...memory.current.playerNotes],
+        coinTipMentioned: memory.current.coinTipMentioned,
       };
       asked.current = 0;
       checkoutAsked.current = false;
@@ -704,6 +723,7 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
           const said = turnText;
           turnText = '';
           if (hasCheckoutDisclaimer(said)) checkoutDisclaimerSpoken = true;
+          if (HAS_COIN_TIP_RE.test(said)) memory.current.coinTipMentioned = true;
           if (/\?\s*$/.test(said.trim())) askedAtReply = playerReplies;
           // Fallback: if she already gave the recommendation + checkout disclaimer and a farewell
           // (without asking a question) but forgot to call end_call, hang up cleanly after speech.
@@ -820,8 +840,11 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
       const priorHint = prior.hasPriorPlan
         ? ` PREVIOUS TRIP PLAN: ${prior.tripSummary ?? prior.playerNotes.join(' | ')}. Recall this briefly and ask if there are any updates or if everything stays the same.`
         : '';
+      const coinHint = !prior.coinTipMentioned
+        ? ' COIN TIP PENDING: Remember to briefly tip them off ONCE before wrapping up (unless they hang up early) about the hidden 1-euro coins around town (1 euro off per coin, up to 5 euros off).'
+        : '';
       const opener = vehicle
-        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts(vehicle)}${priorHint} CAR STATUS: ${
+        ? `[${dir === 'incoming' ? 'The player picks up.' : 'The player calls you.'} TRIP: ${tripFacts(vehicle)}${priorHint}${coinHint} CAR STATUS: ${
             ctx ? JSON.stringify(carReport(ctx, heldTierOf(vehicle.id))) : vehicle.displayName
           }. Already on the booking: ${bookingState(vehicle).on_booking.join(', ') || 'nothing yet'}. Start with your first turn.]`
         : `[${dir === 'incoming' ? 'The player picks up' : 'The player calls you'}, but is on foot without a car. Tell them in one short line to grab a ride first, then call end_call.]`;
@@ -855,7 +878,11 @@ export const CaraCall: React.FC<CaraCallProps> = ({ engine, hud, isMobile = fals
                 : 'Cara here.';
             say(`${greet} ${first.ask}`);
           } else {
-            say('Remember, those are just my recommendations — you decide at checkout what stays. Have a good ride, homie!');
+            const coinLine = !memory.current.coinTipMentioned
+              ? 'Oh, and keep an eye out for hidden 1-euro coins around town — each one takes a euro off your booking, up to 5 euros off. '
+              : '';
+            if (coinLine) memory.current.coinTipMentioned = true;
+            say(`${coinLine}Remember, those are just my recommendations — you decide at checkout what stays. Have a good ride, homie!`);
             endAfterSpeech();
           }
         });
