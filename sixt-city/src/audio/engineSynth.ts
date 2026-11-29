@@ -23,6 +23,25 @@ export interface EngineLayout {
   firingStrengths?: number[];
 }
 
+export interface EngineSampleBasis {
+  /** Public URL of a seamlessly looped steady engine recording */
+  url: string;
+  /** Engine speed (rpm) at which the recording was stabilized */
+  baseRpm: number;
+  /** Optional secondary load/roar loop blended in under throttle */
+  loadUrl?: string;
+  /** Engine speed (rpm) at which the load loop was stabilized */
+  loadBaseRpm?: number;
+  /** Level of the sample voices inside the synth sum */
+  gain: number;
+  /** Saturation drive applied to the sample bus as throttle/load increases */
+  drive?: number;
+  /** Procedural firing-pulse / harmonic blend at [idle, redline] while the sample is active */
+  synthBlend?: [number, number];
+  /** Fixed exhaust formant frequencies (Hz): [lowShelfHz, chestPeakHz] */
+  formants?: [number, number];
+}
+
 export interface EnginePreset {
   name: string;
   layout: EngineLayout;
@@ -50,6 +69,8 @@ export interface EnginePreset {
   harmonics: Array<{ mult: number; level: number }>;
   mix: { exhaust: number; intake: number; crankcase: number; mechanical: number; harmonics: number };
   gain: number;
+  /** Optional real engine idle loop used as the acoustic basis inside the synth */
+  sample?: EngineSampleBasis;
 }
 
 export interface EngineState {
@@ -140,11 +161,78 @@ function whiteNoise(ctx: BaseAudioContext): AudioBufferSourceNode {
 }
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const smoothstep = (edge0: number, edge1: number, x: number): number => {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+};
+
+// Per-AudioContext cache of decoded real engine sample loops
+const sampleBufferCache = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+const samplePendingCache = new WeakMap<BaseAudioContext, Map<string, Promise<AudioBuffer | null>>>();
+
+export function getCachedEngineSample(ctx: BaseAudioContext, url: string): AudioBuffer | null {
+  return sampleBufferCache.get(ctx)?.get(url) ?? null;
+}
+
+export function loadEngineSample(ctx: BaseAudioContext, url: string): Promise<AudioBuffer | null> {
+  const cached = getCachedEngineSample(ctx, url);
+  if (cached) return Promise.resolve(cached);
+
+  let pending = samplePendingCache.get(ctx);
+  if (!pending) {
+    pending = new Map();
+    samplePendingCache.set(ctx, pending);
+  }
+  const existing = pending.get(url);
+  if (existing) return existing;
+
+  const task = (async (): Promise<AudioBuffer | null> => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('text/html')) return null;
+      const decoded = await ctx.decodeAudioData(await res.arrayBuffer());
+      let cache = sampleBufferCache.get(ctx);
+      if (!cache) {
+        cache = new Map();
+        sampleBufferCache.set(ctx, cache);
+      }
+      cache.set(url, decoded);
+      return decoded;
+    } catch {
+      return null;
+    } finally {
+      pending?.delete(url);
+    }
+  })();
+
+  pending.set(url, task);
+  return task;
+}
+
+interface SampleRig {
+  /** Octave-locked loop players on the primary sample: 1x (main), 0.5x (high-rev chest), 2x (low-rpm air) */
+  vMain: { src: AudioBufferSourceNode; gain: GainNode };
+  vSub: { src: AudioBufferSourceNode; gain: GainNode };
+  vAir: { src: AudioBufferSourceNode; gain: GainNode };
+  /** Optional secondary load/snarl loop voice */
+  vLoad: { src: AudioBufferSourceNode; gain: GainNode } | null;
+  detuneNode: GainNode;
+  preGain: GainNode;
+  lowShelf: BiquadFilterNode;
+  chestPeak: BiquadFilterNode;
+  lowpass: BiquadFilterNode;
+  outGain: GainNode;
+  fadeGain: GainNode;
+}
 
 export class EngineSynth {
   public readonly output: GainNode;
   public readonly preset: EnginePreset;
   private readonly ctx: BaseAudioContext;
+  private readonly sumNode: GainNode;
+  private readonly jitterPitch: GainNode;
   private readonly pulseOsc: OscillatorNode;
   private readonly crankOsc: OscillatorNode;
   private readonly harmonicOscs: OscillatorNode[] = [];
@@ -164,13 +252,23 @@ export class EngineSynth {
   private readonly bodyLP: BiquadFilterNode;
   private readonly bodyMinHz: number;
   private readonly bodyMaxHz: number;
+  private sampleRig: SampleRig | null = null;
+  private pendingLoadBuffer: AudioBuffer | null = null;
+  private samplePrimed = false;
+  private lastState: EngineState | null = null;
+  private lastCabin = 0;
   private disposed = false;
   private prevBackfire = 0;
   private prevMisfire = 0;
   /** Until the first set(): pitches and filters must jump to their values, not glide from defaults */
   private primed = false;
 
-  constructor(ctx: BaseAudioContext, preset: EnginePreset) {
+  constructor(
+    ctx: BaseAudioContext,
+    preset: EnginePreset,
+    sampleBuffer?: AudioBuffer | null,
+    loadSampleBuffer?: AudioBuffer | null
+  ) {
     this.ctx = ctx;
     this.preset = preset;
     this.bodyMinHz = preset.body?.minHz ?? BODY_MIN_HZ;
@@ -178,6 +276,7 @@ export class EngineSynth {
 
     // --- output chain: everything -> body lowpass -> soft clip -> compressor -> output
     const sum = ctx.createGain();
+    this.sumNode = sum;
     this.bodyLP = ctx.createBiquadFilter();
     this.bodyLP.type = 'lowpass';
     this.bodyLP.frequency.value = this.bodyMinHz;
@@ -211,6 +310,7 @@ export class EngineSynth {
     jitterLP.frequency.value = 40;
     const jitterPitch = ctx.createGain();
     jitterPitch.gain.value = JITTER_CENTS;
+    this.jitterPitch = jitterPitch;
     const jitterLevel = ctx.createGain();
     jitterLevel.gain.value = JITTER_GAIN;
     jitterSrc.connect(jitterLP);
@@ -312,6 +412,209 @@ export class EngineSynth {
 
     this.sources.push(this.pulseOsc, this.crankOsc, ...this.harmonicOscs, white, jitterSrc, popNoise);
     for (const src of this.sources) src.start();
+
+    if (loadSampleBuffer && preset.sample?.loadUrl) {
+      this.pendingLoadBuffer = loadSampleBuffer;
+    }
+    if (sampleBuffer && preset.sample) {
+      this.attachSample(sampleBuffer, false);
+    }
+  }
+
+  /**
+   * Attach a decoded steady engine loop as the acoustic basis of this synth.
+   * Safe to call either synchronously in the constructor or asynchronously once fetched.
+   */
+  public attachSample(buffer: AudioBuffer, fadeIn = true): void {
+    const cfg = this.preset.sample;
+    if (this.disposed || this.sampleRig || !cfg) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const preGain = ctx.createGain();
+    preGain.gain.value = 0.65;
+    const drive = ctx.createWaveShaper();
+    drive.curve = tanhCurve(cfg.drive ?? 1.65);
+    drive.oversample = '2x';
+
+    const [shelfHz, chestHz] = cfg.formants ?? [95, 175];
+    const lowShelf = ctx.createBiquadFilter();
+    lowShelf.type = 'lowshelf';
+    lowShelf.frequency.value = shelfHz;
+    lowShelf.gain.value = 0;
+
+    const chestPeak = ctx.createBiquadFilter();
+    chestPeak.type = 'peaking';
+    chestPeak.frequency.value = chestHz;
+    chestPeak.Q.value = 1.0;
+    chestPeak.gain.value = 0;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 4800;
+    lowpass.Q.value = 0.55;
+
+    const outGain = ctx.createGain();
+    outGain.gain.value = 0;
+
+    const fadeGain = ctx.createGain();
+    if (fadeIn) {
+      fadeGain.gain.setValueAtTime(0, t);
+      fadeGain.gain.linearRampToValueAtTime(1, t + 0.14);
+    } else {
+      fadeGain.gain.value = 1;
+    }
+
+    preGain
+      .connect(drive)
+      .connect(lowShelf)
+      .connect(chestPeak)
+      .connect(lowpass)
+      .connect(outGain)
+      .connect(fadeGain)
+      .connect(this.sumNode);
+
+    // Subtle pitch drift from the synth's jitter LFO so loops stay organically alive
+    const detuneNode = ctx.createGain();
+    detuneNode.gain.value = 0.28;
+    this.jitterPitch.connect(detuneNode);
+
+    const dur = Math.max(0.05, buffer.duration);
+    const makeVoice = (buf: AudioBuffer, offsetFrac: number, initialGain: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      detuneNode.connect(src.detune);
+      const gain = ctx.createGain();
+      gain.gain.value = initialGain;
+      src.start(t, (offsetFrac * Math.max(0.05, buf.duration)) % Math.max(0.05, buf.duration));
+      this.sources.push(src);
+      return { src, gain };
+    };
+
+    const vMain = makeVoice(buffer, 0, 1);
+    vMain.src.connect(vMain.gain).connect(preGain);
+
+    const vSub = makeVoice(buffer, 0.43, 0);
+    vSub.src.connect(vSub.gain).connect(preGain);
+
+    const vAir = makeVoice(buffer, 0.71, 0);
+    const airHP = ctx.createBiquadFilter();
+    airHP.type = 'highpass';
+    airHP.frequency.value = 260;
+    vAir.src.connect(airHP).connect(vAir.gain).connect(preGain);
+
+    void dur;
+    this.sampleRig = {
+      vMain,
+      vSub,
+      vAir,
+      vLoad: null,
+      detuneNode,
+      preGain,
+      lowShelf,
+      chestPeak,
+      lowpass,
+      outGain,
+      fadeGain,
+    };
+
+    if (this.pendingLoadBuffer) {
+      const loadBuf = this.pendingLoadBuffer;
+      this.pendingLoadBuffer = null;
+      this.attachLoadSample(loadBuf);
+    }
+
+    this.samplePrimed = false;
+    if (this.lastState) {
+      this.updateSampleRig(this.lastState, this.lastCabin);
+    }
+  }
+
+  /** Attach the optional secondary throttle-load roar loop once decoded */
+  public attachLoadSample(buffer: AudioBuffer): void {
+    const cfg = this.preset.sample;
+    if (this.disposed || !cfg?.loadUrl) return;
+    if (!this.sampleRig) {
+      this.pendingLoadBuffer = buffer;
+      return;
+    }
+    if (this.sampleRig.vLoad) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const dur = Math.max(0.05, buffer.duration);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    this.sampleRig.detuneNode.connect(src.detune);
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(gain).connect(this.sampleRig.preGain);
+    src.start(t, (0.21 * dur) % dur);
+    this.sources.push(src);
+    this.sampleRig.vLoad = { src, gain };
+    if (this.lastState) {
+      const rate2 = Math.max(0.25, this.lastState.rpm / (cfg.loadBaseRpm ?? cfg.baseRpm));
+      src.playbackRate.setValueAtTime(rate2, t);
+      this.updateSampleRig(this.lastState, this.lastCabin);
+    }
+  }
+
+  private updateSampleRig(state: EngineState, cabin: number): void {
+    const rig = this.sampleRig;
+    const cfg = this.preset.sample;
+    if (!rig || !cfg) return;
+    const p = this.preset;
+    const t = this.ctx.currentTime;
+    const rev = clamp01((state.rpm - p.physical.idleRpm) / (p.physical.maxRpm - p.physical.idleRpm));
+    const load = clamp01(state.load);
+    const cold = 1 - clamp01(state.warmth);
+    const cut = Math.max(state.limiter > 0 ? 1 : 0, state.misfire > 0 ? 1 : 0);
+    const rate = Math.max(0.22, state.rpm / cfg.baseRpm);
+
+    const tune = (param: AudioParam, value: number, tau = SMOOTH): void => {
+      if (this.samplePrimed) param.setTargetAtTime(value, t, tau);
+      else param.setValueAtTime(value, t);
+    };
+
+    // Main voice tracks RPM directly across the whole rev band; half-speed sub-octave joins
+    // above native pitch for deep high-rev V8 chest; highpassed 2x texture restores exhaust
+    // breath when pitched well below native at idle.
+    const wMain = 1 - 0.35 * smoothstep(2.2, 4.2, rate);
+    const wSub = smoothstep(1.05, 2.2, rate) * 0.72;
+    const wAir = (1 - smoothstep(0.45, 0.85, rate)) * 0.2;
+
+    tune(rig.vMain.src.playbackRate, rate, 0.04);
+    tune(rig.vSub.src.playbackRate, rate * 0.5, 0.04);
+    tune(rig.vAir.src.playbackRate, rate * 2.0, 0.04);
+    tune(rig.vMain.gain.gain, wMain, 0.05);
+    tune(rig.vSub.gain.gain, wSub, 0.05);
+    tune(rig.vAir.gain.gain, wAir, 0.05);
+
+    if (rig.vLoad) {
+      const rate2 = Math.max(0.25, state.rpm / (cfg.loadBaseRpm ?? cfg.baseRpm));
+      tune(rig.vLoad.src.playbackRate, rate2, 0.04);
+      const wLoad = (0.22 + 0.62 * load) * (1 - 0.3 * smoothstep(2.4, 3.8, rate2));
+      tune(rig.vLoad.gain.gain, wLoad, 0.05);
+    }
+
+    // Drive harder into saturation under load; duck cleanly on misfires and rev limiter
+    const preDrive = (0.56 + 0.56 * load + 0.16 * rev) * (1 - 0.88 * cut);
+    tune(rig.preGain.gain, preDrive, cut ? FAST : 0.05);
+
+    // Fixed-formant exhaust body keeps deep side-pipe weight across idle and redline
+    tune(rig.lowShelf.gain, 3.4 + 2.0 * load + 1.2 * rev, SMOOTH);
+    tune(rig.chestPeak.gain, 2.8 * load + 1.6 * rev, SMOOTH);
+
+    // Filter opens dramatically with throttle & revs: warm lumpy idle -> savage full-throttle bark
+    const lpHz = (1350 + 2600 * load + 2000 * rev) * (1 - 0.2 * cold);
+    tune(rig.lowpass.frequency, lpHz, SMOOTH);
+
+    // Output level inside the synth sum (softer from behind the bulkhead in cabin view)
+    const level = cfg.gain * (0.68 + 0.36 * load + 0.16 * rev) * (1.06 - 0.24 * cabin);
+    tune(rig.outGain.gain, level, SMOOTH);
+
+    this.samplePrimed = true;
   }
 
   /**
@@ -320,6 +623,8 @@ export class EngineSynth {
    */
   public set(state: EngineState, cabin = 0): void {
     if (this.disposed) return;
+    this.lastState = state;
+    this.lastCabin = cabin;
     const p = this.preset;
     const t = this.ctx.currentTime;
     const cycle = cycleHz(state.rpm, p.layout);
@@ -333,8 +638,18 @@ export class EngineSynth {
     const cold = 1 - clamp01(state.warmth);
     const cut = Math.max(limiter, misfire);
 
+    // When backed by a real idle sample, attenuate the procedural firing pulses/harmonics at
+    // tickover so the recording owns the idle burble, then blend the firing-order synth in
+    // smoothly with revs & load while keeping exhaust pops/bangs at full punch.
+    let synthScale = 1;
+    if (this.sampleRig && p.sample) {
+      const [blendIdle, blendMax] = p.sample.synthBlend ?? [0.08, 0.48];
+      synthScale = blendIdle + (blendMax - blendIdle) * Math.pow(rev, 0.85) * (0.55 + 0.45 * load);
+      this.updateSampleRig(state, cabin);
+    }
+
     // a limiter cut or a misfire silences the pulses and lets unburnt mixture pop in the exhaust
-    this.pulseGain.gain.setTargetAtTime(1 - 0.92 * cut, t, FAST);
+    this.pulseGain.gain.setTargetAtTime(synthScale * (1 - 0.92 * cut), t, cut ? FAST : SMOOTH);
     this.popGain.gain.setTargetAtTime(
       Math.max(0.55 * limiter * (0.4 + 0.6 * throttle), 0.3 * misfire, 0.4 * backfire),
       t,
@@ -382,14 +697,14 @@ export class EngineSynth {
       t,
       SMOOTH
     );
-    this.crankGain.gain.setTargetAtTime(p.mix.crankcase * (0.7 + 0.3 * rev), t, SMOOTH);
+    this.crankGain.gain.setTargetAtTime(p.mix.crankcase * (0.7 + 0.3 * rev) * (0.15 + 0.85 * synthScale), t, SMOOTH);
     this.mechGain.gain.setTargetAtTime(
-      p.mix.mechanical * (1 - 0.85 * throttle) * (0.35 + 0.65 * (1 - rev)) * (1 + 0.7 * cold) * (0.5 + 0.9 * cabin),
+      p.mix.mechanical * (1 - 0.85 * throttle) * (0.35 + 0.65 * (1 - rev)) * (1 + 0.7 * cold) * (0.5 + 0.9 * cabin) * synthScale,
       t,
       SMOOTH
     );
     this.harmonicsGain.gain.setTargetAtTime(
-      p.mix.harmonics * (0.25 + 0.75 * rev) * (0.4 + 0.6 * load) * (1 - 0.8 * cut),
+      p.mix.harmonics * (0.25 + 0.75 * rev) * (0.4 + 0.6 * load) * (1 - 0.8 * cut) * synthScale,
       t,
       cut ? FAST : SMOOTH
     );

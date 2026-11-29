@@ -1,5 +1,5 @@
 import { getEngineSoundProfile } from './engineSoundProfiles';
-import { EngineSynth } from './engineSynth';
+import { EngineSynth, getCachedEngineSample, loadEngineSample } from './engineSynth';
 
 /**
  * Engines of the traffic around the listener. The nearest moving cars each get the same synth and
@@ -43,6 +43,7 @@ const LEVEL = 0.75;
 
 interface Voice {
   key: number;
+  idleRpm: number;
   synth: EngineSynth;
   filter: BiquadFilterNode;
   gain: GainNode;
@@ -104,10 +105,26 @@ export class TrafficEngineVoices {
   private createVoice(s: TrafficAudioSource, d: number): Voice {
     const ctx = this.ctx;
     const profile = getEngineSoundProfile(s.vehicleId, s.horsepower);
-    const synth = new EngineSynth(ctx, {
+    const idleRpm = profile.preset.physical.idleRpm || IDLE_RPM;
+    const preset = {
       ...profile.preset,
-      physical: { idleRpm: IDLE_RPM, maxRpm: s.redlineRpm },
-    });
+      physical: { idleRpm, maxRpm: s.redlineRpm },
+    };
+    const sampleUrl = preset.sample?.url;
+    const loadUrl = preset.sample?.loadUrl;
+    const cachedSample = sampleUrl ? getCachedEngineSample(ctx, sampleUrl) : null;
+    const cachedLoad = loadUrl ? getCachedEngineSample(ctx, loadUrl) : null;
+    const synth = new EngineSynth(ctx, preset, cachedSample, cachedLoad);
+    if (sampleUrl && !cachedSample) {
+      void loadEngineSample(ctx, sampleUrl).then((buf) => {
+        if (buf) synth.attachSample(buf);
+      });
+    }
+    if (loadUrl && !cachedLoad) {
+      void loadEngineSample(ctx, loadUrl).then((buf) => {
+        if (buf) synth.attachLoadSample(buf);
+      });
+    }
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 2000;
@@ -118,11 +135,12 @@ export class TrafficEngineVoices {
     synth.output.connect(filter).connect(gain).connect(pan).connect(this.output);
     return {
       key: s.key,
+      idleRpm,
       synth,
       filter,
       gain,
       pan,
-      rpm: IDLE_RPM,
+      rpm: idleRpm,
       throttle: 0,
       prevSpeed: s.speed,
       prevDist: d,
@@ -134,18 +152,18 @@ export class TrafficEngineVoices {
   private drive(v: Voice, s: TrafficAudioSource, d: number, l: TrafficListener, dt: number, t: number): void {
     // revs: the tallest gear that keeps the engine above a relaxed cruising speed
     const share = Math.min(1, Math.abs(s.speed) / Math.max(1, s.topSpeed));
-    let target = IDLE_RPM;
+    let target = v.idleRpm;
     for (const ratio of GEARS) {
       target = s.redlineRpm * 0.95 * share * ratio;
       if (target < s.redlineRpm * 0.42) break;
     }
-    target = Math.max(IDLE_RPM, target);
+    target = Math.max(v.idleRpm, target);
     // throttle from what the car is doing: pulling away, cruising or slowing down
     const accel = dt > 0 ? (s.speed - v.prevSpeed) / dt : 0;
     v.prevSpeed = s.speed;
     const pedal = s.speed < 0.3 ? 0 : Math.min(0.85, Math.max(0, 0.2 + accel * 0.3));
     v.throttle += (pedal - v.throttle) * Math.min(1, 5 * dt);
-    if (v.throttle > 0.3 && s.speed < 4) target = Math.max(target, IDLE_RPM + v.throttle * 1400);
+    if (v.throttle > 0.3 && s.speed < 4) target = Math.max(target, v.idleRpm + v.throttle * 1400);
     v.rpm += (target - v.rpm) * Math.min(1, 5 * dt);
 
     // Doppler from how fast the gap to the listener closes

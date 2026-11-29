@@ -1,4 +1,4 @@
-import type { EnginePreset } from './engineSynth';
+import { loadEngineSample, type EnginePreset } from './engineSynth';
 
 /**
  * Engine voice of every fleet car for the procedural engine synth (engineSynth.ts).
@@ -86,18 +86,21 @@ type Tweak = Partial<Omit<EnginePreset, 'name' | 'mix' | 'character' | 'layout' 
   bandScale?: number;
   /** Exhaust saturation relative to the engine type's: above 1 = harder, raspier */
   driveScale?: number;
+  exhaustBands?: number[];
+  physical?: Partial<EnginePreset['physical']>;
   mix?: Partial<EnginePreset['mix']>;
   character?: Partial<EnginePreset['character']>;
   layout?: Partial<EnginePreset['layout']>;
 };
 
 function derive(base: EnginePreset, name: string, tweak: Tweak = {}): EnginePreset {
-  const { bandScale = 1, driveScale = 1, ...t } = tweak;
+  const { bandScale = 1, driveScale = 1, exhaustBands, physical, ...t } = tweak;
   return {
     ...base,
     ...t,
     name,
-    exhaustBands: base.exhaustBands.map((hz) => Math.round(hz * bandScale)),
+    physical: { ...base.physical, ...physical },
+    exhaustBands: exhaustBands ?? base.exhaustBands.map((hz) => Math.round(hz * bandScale)),
     drive: base.drive * driveScale,
     body: { ...base.body, ...t.body },
     layout: { ...base.layout, ...t.layout },
@@ -281,24 +284,43 @@ export const ENGINE_SOUND_PROFILES: Record<string, EngineSoundProfile> = {
     }
   ),
   'mercedes-amg-gls63': car(
-    'Mercedes-AMG M177 4.0 V8: very deep, chesty side-pipe rumble, lumpiest idle, most pops on lift-off',
-    CROSSPLANE_V8, 'mercedes-amg-gls63', extras(0.15, 0.25, 0.45, 0.15, 1500),
+    'Mercedes-AMG M177 4.0 V8 (G-Wagon): pitch-stabilized real AMG G-Wagon loops modulated by cross-plane V8 synth',
+    CROSSPLANE_V8, 'mercedes-amg-gls63', extras(0.15, 0.25, 0.45, 0.15, 1650),
     {
-      // The deepest voice in the fleet: long, wide pipes pull every exhaust resonance down by a
-      // third, the half-order burble and the crankcase thump carry the sound, and the top end
-      // is rolled off so it rumbles rather than rasps.
-      layout: { firingStrengths: [1, 0.45, 0.45, 1, 0.45, 1, 1, 0.45] },
-      bandScale: 0.66, driveScale: 1.13, exhaustQ: 4.6, exhaustShift: 0.15,
-      body: { minHz: 620, maxHz: 4600 }, gain: 0.2,
+      // Built from the recorded AMG G-Wagon rev clip: two phase-locked, pitch-stabilized loops
+      // (main roar at 2407 rpm + throttle-load bark at 1903 rpm) modulated across 760..6200 rpm
+      // by octave-locked voices, load saturation, fixed-formant exhaust EQ, intake air and
+      // AMG exhaust pops/cracks/bangs.
+      physical: { idleRpm: 760 },
+      layout: { firingStrengths: [1, 0.35, 0.35, 1, 0.35, 1, 1, 0.35] },
+      exhaustBands: [58, 165, 580],
+      exhaustQ: 2.3,
+      exhaustShift: 0.18,
+      driveScale: 0.96,
+      pulse: { harmonicsPerFire: 96, rolloff: 13 },
+      body: { minHz: 2600, maxHz: 6200 },
+      gain: 0.2,
       harmonics: [
-        { mult: 0.25, level: 0.45 },
-        { mult: 0.5, level: 1 },
-        { mult: 1, level: 0.85 },
-        { mult: 1.5, level: 0.3 },
-        { mult: 2, level: 0.2 },
+        { mult: 0.375, level: 0.32 },
+        { mult: 0.5, level: 0.52 },
+        { mult: 0.625, level: 0.32 },
+        { mult: 1, level: 0.88 },
+        { mult: 1.375, level: 0.25 },
+        { mult: 1.625, level: 0.22 },
+        { mult: 2, level: 0.26 },
       ],
-      mix: { exhaust: 1.05, crankcase: 0.6, intake: 0.18, mechanical: 0.1, harmonics: 0.5 },
-      character: { backfire: 0.9, misfireRate: 0.5, idleWobble: 0.03 },
+      mix: { exhaust: 0.9, crankcase: 0.36, intake: 0.3, mechanical: 0.1, harmonics: 0.18 },
+      character: { backfire: 0.9, misfireRate: 0.35, idleWobble: 0.025 },
+      sample: {
+        url: '/audio/engines/gwagon-main.wav',
+        baseRpm: 2407,
+        loadUrl: '/audio/engines/gwagon-load.wav',
+        loadBaseRpm: 1903,
+        gain: 1.05,
+        drive: 1.55,
+        synthBlend: [0.05, 0.34],
+        formants: [95, 175],
+      },
     }
   ),
 
@@ -377,6 +399,20 @@ export function getEngineSoundProfile(vehicleId: string, horsepower: number): En
   if (known) return known;
   const base = horsepower >= 500 ? CROSSPLANE_V8 : horsepower >= 330 ? INLINE_SIX : INLINE_FOUR;
   return { label: 'Generic engine', preset: base, ...extras(0.3, 0.2, 0.4, 0, 2800), ...DEFAULT_FEEL };
+}
+
+/** Preload any real engine sample loops referenced by the fleet profiles */
+export function preloadEngineSamples(ctx: BaseAudioContext): void {
+  const seen = new Set<string>();
+  const queue = (url?: string): void => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    void loadEngineSample(ctx, url);
+  };
+  for (const profile of Object.values(ENGINE_SOUND_PROFILES)) {
+    queue(profile.preset.sample?.url);
+    queue(profile.preset.sample?.loadUrl);
+  }
 }
 
 /** 0..1 across the fleet's power range (115 hp city car to 717 hp super sedan) */
