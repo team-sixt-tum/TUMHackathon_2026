@@ -58,8 +58,8 @@ export const RADIO_CUTOFF_CHASE = 6000;
  * - speaking: deeply dimmed whenever an in-game voice or player mic is active
  */
 export const MUSIC_DUCK_RINGING = 0.28;
-export const MUSIC_DUCK_CALL = 0.1;
-export const MUSIC_DUCK_SPEAKING = 0.055;
+export const MUSIC_DUCK_CALL = 0.06;
+export const MUSIC_DUCK_SPEAKING = 0.03;
 
 export const RADIO_CUTOFF_RINGING = 2400;
 export const RADIO_CUTOFF_CALL = 1100;

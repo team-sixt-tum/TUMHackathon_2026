@@ -1035,6 +1035,75 @@ body,
   box-shadow: 0 0 10px rgba(246, 42, 179, 0.55);
 }
 
+/* --- volume sliders (music / AI voices / sound effects) --- */
+.gta-settings-divider {
+  height: 1px;
+  margin: 12px 0 10px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.gta-settings-popover .gta-settings-row + .gta-settings-row {
+  margin-top: 10px;
+}
+
+.gta-volume-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gta-volume-value {
+  width: 24px;
+  text-align: right;
+  font-family: 'Inter', 'Helvetica Neue', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  color: rgba(215, 220, 232, 0.7);
+}
+
+.gta-volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 110px;
+  height: 4px;
+  margin: 0;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    #43129a 0%,
+    #d9149c calc(var(--fill, 100%) * 0.8),
+    #ff668c var(--fill, 100%),
+    rgba(255, 255, 255, 0.14) var(--fill, 100%)
+  );
+  cursor: pointer;
+  outline: none;
+}
+
+.gta-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(246, 42, 179, 0.6);
+}
+
+.gta-volume-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(246, 42, 179, 0.6);
+}
+
+.gta-volume-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid rgba(246, 42, 179, 0.8);
+  outline-offset: 2px;
+}
+
 /* ==================== BOOKING MODAL ==================== */
 
 .modal-backdrop {
@@ -3750,6 +3819,14 @@ body,
   color: #ffd23f;
   font: 600 11px/1 var(--fx-mono);
   letter-spacing: 0.08em;
+}
+
+.ux-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px 3px 5px;
+  box-shadow: 0 0 10px rgba(255, 210, 63, 0.18);
 }
 
 .ux-drop-hint kbd,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Settings } from 'lucide-react';
 import { useLoadingMusic } from '../audio/useLoadingMusic';
+import { VolumeChannel, volumeSettings } from '../audio/volumeSettings';
 import { getSelectedMapId, MapId } from '../world/GameMap';
 
 interface LoadingScreenProps {
@@ -43,6 +44,37 @@ const SLIDES: LoadingSlide[] = [
 ];
 
 const SLIDE_DURATION_MS = 5600;
+
+const VOLUME_SLIDERS: Array<{ channel: VolumeChannel; label: string }> = [
+  { channel: 'music', label: 'Music' },
+  { channel: 'voice', label: 'AI voices' },
+  { channel: 'sfx', label: 'Sound effects' },
+];
+
+const VolumeSlider: React.FC<{ channel: VolumeChannel; label: string }> = ({ channel, label }) => {
+  const [value, setValue] = useState(() => volumeSettings.get()[channel]);
+  useEffect(() => volumeSettings.subscribe((v) => setValue(v[channel])), [channel]);
+  const percent = Math.round(value * 100);
+  return (
+    <div className="gta-settings-row">
+      <span className="gta-settings-label">{label}</span>
+      <div className="gta-volume-group">
+        <input
+          type="range"
+          className="gta-volume-slider"
+          min={0}
+          max={100}
+          step={1}
+          value={percent}
+          aria-label={`${label} volume`}
+          style={{ '--fill': `${percent}%` } as React.CSSProperties}
+          onChange={(e) => volumeSettings.set(channel, Number(e.target.value) / 100)}
+        />
+        <span className="gta-volume-value">{percent}</span>
+      </div>
+    </div>
+  );
+};
 
 /** The water of each city, for the "0 to ..." slide */
 const CITY_WATER: Record<MapId, string> = {
@@ -232,6 +264,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
                 </button>
               </div>
             </div>
+            <div className="gta-settings-divider" aria-hidden="true" />
+            {VOLUME_SLIDERS.map((s) => (
+              <VolumeSlider key={s.channel} channel={s.channel} label={s.label} />
+            ))}
           </div>
         )}
       </div>

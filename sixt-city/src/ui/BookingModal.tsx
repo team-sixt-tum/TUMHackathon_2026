@@ -62,7 +62,7 @@ import {
 } from '../upsell/upsellIcons';
 import { upsellStore } from '../upsell/upsellStore';
 import { SixtLogo } from './SixtLogo';
-import { useUpsellVersion } from './UpsellHud';
+import { EuroCoinGlyph, useEuroCoins, useUpsellVersion } from './UpsellHud';
 
 export type BookingStep = 0 | 1 | 2 | 3 | 4;
 
@@ -333,9 +333,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     if (cached && cached !== draft) setDraft(cached);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upsellVersion]);
+  const euroCoins = useEuroCoins();
   const roadItems = upsellStore.getItems(vehicle.id);
-  const roadVoucher = upsellStore.getVoucherValue(vehicle.id);
-  const parsedTotal = draft ? parseFloat(draft.totalPrice) : NaN;
+  const roadVoucher = euroCoins.discountEur;
+  const parsedDraftTotal = draft ? parseFloat(draft.totalPrice.replace(/[^0-9.,]/g, '').replace(',', '.')) : NaN;
   // Auto-sync the player's assumed picked-up world items to the real SIXT MCP draft once per draft!
   // StrictMode-safe: uses mountedRef + activeBookingIdRef instead of effect-local cancellation so
   // React 18 StrictMode's dev double-mount never leaves syncingLoot stuck true or drops the response.
@@ -981,13 +982,27 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       ? mcpFleet.stations
       : [{ locationId: 'BRANCH:11', title: 'Munich Airport', type: 'airport' }];
 
-  const liveTotalText = mcpOffer
-    ? draft
-      ? draft.totalPrice
-      : formatMcpPrice(mcpOffer.priceTotal, mcpOffer.currency)
-    : estimatedPrice
-      ? `~${formatMcpPrice(fallbackEstimate.grandTotal, effectiveCurrency)} ${effectiveCurrency}`
-      : `€${fallbackEstimate.grandTotal.toFixed(2)} EUR`;
+  const parsedTotal = mcpOffer
+    ? Number.isFinite(parsedDraftTotal)
+      ? parsedDraftTotal
+      : mcpOffer.priceTotal
+    : fallbackEstimate.grandTotal;
+  const discountedTotal = Number.isFinite(parsedTotal) ? Math.max(0, parsedTotal - roadVoucher) : NaN;
+
+  const liveTotalText =
+    roadVoucher > 0 && Number.isFinite(discountedTotal)
+      ? mcpOffer
+        ? `${discountedTotal.toFixed(2)} ${mcpOffer.currency || 'EUR'}`
+        : estimatedPrice
+          ? `~${formatMcpPrice(discountedTotal, effectiveCurrency)} ${effectiveCurrency}`
+          : `€${discountedTotal.toFixed(2)} EUR`
+      : mcpOffer
+        ? draft
+          ? draft.totalPrice
+          : formatMcpPrice(mcpOffer.priceTotal, mcpOffer.currency)
+        : estimatedPrice
+          ? `~${formatMcpPrice(fallbackEstimate.grandTotal, effectiveCurrency)} ${effectiveCurrency}`
+          : `€${fallbackEstimate.grandTotal.toFixed(2)} EUR`;
 
   const dailyRateText = mcpOffer
     ? formatMcpPrice(mcpOffer.pricePerDay, mcpOffer.currency)
@@ -1616,18 +1631,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 </div>
               )}
 
-              {/* SIXT upgrade run: road voucher */}
+              {/* Hidden 1-Euro exploration coin discount (1 € per coin, max 5 €) */}
               {roadVoucher > 0 && (
                 <div className="deal-manifest" style={{ marginTop: 10 }}>
                   <div className="deal-manifest-row ux-voucher-row">
                     <span className="deal-manifest-item">
-                      <img
-                        src={upsellIconImageUrl('voucher')}
-                        alt=""
-                        className="deal-manifest-ico"
-                        draggable={false}
-                      />
-                      ROAD VOUCHER
+                      <EuroCoinGlyph size={16} />
+                      1 € COIN DISCOUNT ({Math.min(euroCoins.collectedCount, euroCoins.maxDiscountEur)}/{euroCoins.maxDiscountEur} €)
                     </span>
                     <strong>−{roadVoucher.toFixed(2)} €</strong>
                   </div>
@@ -1744,6 +1754,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   : estimatedPrice && estimatedPrice.comparableCount > 0
                     ? `${fallbackEstimate.days} days · Estimated (${estimatedPrice.basis})`
                     : `${fallbackEstimate.days} days · Pay on pickup · €0 now`}
+                {roadVoucher > 0 ? ` · incl. −${roadVoucher} € coins` : ''}
               </span>
             </div>
             <strong className="deal-total-value">

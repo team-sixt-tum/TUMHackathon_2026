@@ -1,4 +1,5 @@
 import { voiceDucking } from '../audio/voiceDucking';
+import { volumeSettings } from '../audio/volumeSettings';
 
 /**
  * Thin WebRTC client for the OpenAI Realtime API ("ChatGPT live" voice).
@@ -60,11 +61,16 @@ export class RealtimeVoice {
   private assistantSpeaking = false;
   private userTalking = false;
   private releaseHoldTimer: number | null = null;
+  /** AI voice slider (settings) */
+  private unsubscribeVolume: (() => void) | null = null;
 
   constructor(private readonly handlers: RealtimeVoiceHandlers) {
     this.audioEl = document.createElement('audio');
     this.audioEl.autoplay = true;
-    this.audioEl.volume = 1.0;
+    this.audioEl.volume = volumeSettings.get().voice;
+    this.unsubscribeVolume = volumeSettings.subscribe((v) => {
+      this.audioEl.volume = v.voice;
+    });
   }
 
   private syncDucking(): void {
@@ -370,6 +376,8 @@ export class RealtimeVoice {
       this.releaseHoldTimer = null;
     }
     voiceDucking.release(this.duckId);
+    this.unsubscribeVolume?.();
+    this.unsubscribeVolume = null;
     this.micTrack?.stop();
     this.micTrack = null;
     this.channel?.close();

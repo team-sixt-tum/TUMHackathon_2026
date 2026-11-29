@@ -20,6 +20,8 @@ import { StickerSystem } from '../stickers/StickerSystem';
 import { ControlMode, GraphicsQuality, HudSnapshot, HudToast } from '../types/game';
 import { getBumpLineIndex, NpcBumpEvent, pickBumpLine, PlayerMotionSnapshot } from '../npcs/npcBump';
 import { disableRoadPickups, enableRoadPickups, setInventoryVehicle } from '../inventory/roadPickupBridge';
+import { EuroCoinSystem } from '../coins/EuroCoinSystem';
+import { euroCoinStore } from '../coins/euroCoinStore';
 import { UpsellController, VoiceUpsellResult } from '../upsell/UpsellController';
 import { upsellStore } from '../upsell/upsellStore';
 import { DrivingStyleTracker } from '../telemetry/DrivingStyleTracker';
@@ -99,6 +101,8 @@ export class GameEngine {
   private tireEffects!: TireEffects;
   /** SIXT upgrade run (collectable booking options), maps with a suitable boulevard only */
   private upsell: UpsellController | null = null;
+  /** Hidden 1-Euro coins scattered across the map (€1 discount per coin, up to €5 max) */
+  private euroCoins: EuroCoinSystem | null = null;
   /** Police patrols (every map that provides traffic roads) */
   private police: PoliceSystem | null = null;
   /** Lightweight civilian ambient / oncoming traffic (every map that provides traffic roads) */
@@ -433,6 +437,8 @@ export class GameEngine {
     this.rendererManager.scene.add(this.damageEffects.group);
     void this.telemetryService.initSession(this.mapId, this.vehicleManager.getFleetConditionSnapshots());
 
+    this.euroCoins = new EuroCoinSystem(this.gameMap.group, this.gameMap, this.audio);
+
     let upsellPrewarmRoot: THREE.Object3D | null = null;
     if (this.gameMap.upsellRun) {
       this.upsell = new UpsellController(
@@ -524,6 +530,7 @@ export class GameEngine {
       ...(this.police ? this.police.getPrewarmRoots() : []),
       ...(this.npcs ? this.npcs.getPrewarmRoots() : []),
       ...(upsellPrewarmRoot ? [upsellPrewarmRoot] : []),
+      ...(this.euroCoins ? [this.euroCoins.group] : []),
       // GTA map props (totem textures, bridge flags, flamingos) so driving never hitches
       ...['ViceCityProps', 'ViceWelcomeArch']
         .map((name) => this.gameMap.group.getObjectByName(name))
@@ -849,6 +856,8 @@ export class GameEngine {
         return c ? { x: c.x, z: c.z, key: c.key, state: c.state, labelKey: c.labelKey } : null;
       },
       getUpsellRun: () => (this.gameMap.upsellRun ? { ...this.gameMap.upsellRun, startS: this.upsell?.run.startS, endS: this.upsell?.run.endS } : null),
+      getEuroCoins: () => this.euroCoins?.getDebugCoins() ?? [],
+      getEuroCoinWallet: () => euroCoinStore.getSnapshot(),
       teleportVehicle: (x: number, y: number, z: number, yaw = 0) =>
         this.vehicleManager.getActiveVehicle()?.teleportTo(x, y, z, yaw),
       getDrivingStyle: () => this.drivingStyle.getSnapshot(),
@@ -995,6 +1004,11 @@ export class GameEngine {
         this.stickerFits = this.stickerSystem.planFits();
       }
       this.updateDrivingFeedback(frameDt);
+      if (this.euroCoins) {
+        const activeCar = this.mode === 'vehicle' && !this.wasted ? this.vehicleManager.getActiveVehicle() : null;
+        const coinCarPos = activeCar ? activeCar.getPosition(this.tempFocusPos) : null;
+        this.euroCoins.update(frameDt, this.rendererManager.camera, coinCarPos);
+      }
       if (this.upsell) {
         const car = this.mode === 'vehicle' ? this.vehicleManager.getActiveVehicle() : null;
         let carState = null;
@@ -3064,6 +3078,8 @@ export class GameEngine {
     this.audio.dispose();
     this.tireEffects?.dispose();
     this.upsell?.dispose();
+    this.euroCoins?.dispose();
+    this.euroCoins = null;
     this.police?.dispose();
     this.traffic?.dispose();
     this.npcs?.dispose();

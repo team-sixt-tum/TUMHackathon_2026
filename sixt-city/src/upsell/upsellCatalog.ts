@@ -404,12 +404,12 @@ const PACKAGES: Record<
   },
 };
 
-const VOUCHERS = [5, 10];
-
 /**
- * The Item Drive: every unique SIXT extra, protection add-on (green), and voucher (yellow)
- * appears ONCE along Ludwigstraße. Full protection packages (Basic / Smart / All Inclusive)
- * live at the dedicated blue Insurance Point right behind the Item Drive end gate.
+ * The Item Drive: every unique SIXT extra and protection add-on (green) appears ONCE along
+ * Ludwigstraße. Full protection packages (Basic / Smart / All Inclusive) live at the dedicated
+ * blue Insurance Point right behind the Item Drive end gate.
+ * Booking discounts are no longer in the Item Drive — they are earned by collecting hidden 1 €
+ * coins scattered across the map.
  */
 export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   ['addon:CS', null],
@@ -417,7 +417,6 @@ export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   ['addon:BS', null],
   [null, 'addon:AD'],
   ['addon:CM', null],
-  ['voucher:5', null],
   [null, 'addon:SR'],
   ['addon:SC', null],
   [null, 'addon:L'],
@@ -441,7 +440,6 @@ export const RUN_LAYOUT: Array<[string | null, string | null]> = [
   [null, 'addon:S4'],
   ['addon:S5', null],
   [null, 'addon:P1'],
-  ['voucher:10', null],
   [null, 'addon:M1'],
 ];
 
@@ -458,21 +456,6 @@ export const RUN_BRANCHES: Record<'left' | 'right', BranchItem[]> = {
   left: [],
   right: [],
 };
-
-function voucherDef(value: number): UpsellItemDef {
-  return {
-    key: `voucher:${value}`,
-    kind: 'voucher',
-    code: String(value),
-    title: `${value} € off`,
-    officialTitle: `SIXT Road Voucher (−${value} €)`,
-    description: `Instant €${value} discount applied directly to this car’s booking total when you check out. Only the highest collected voucher applies.`,
-    priceLabel: `-${value} €`,
-    icon: 'voucher',
-    maxQty: 1,
-    value,
-  };
-}
 
 /** Catalogue from the saved Munich MCP responses (offline or before the live draft loads) */
 export function fallbackCatalog(): Map<string, UpsellItemDef> {
@@ -508,7 +491,6 @@ export function fallbackCatalog(): Map<string, UpsellItemDef> {
       maxQty: 1,
     });
   }
-  for (const v of VOUCHERS) out.set(`voucher:${v}`, voucherDef(v));
   return out;
 }
 
@@ -597,7 +579,6 @@ export function catalogFromDraft(draft: McpBookingDraft): Map<string, UpsellItem
       maxQty: 1,
     });
   }
-  for (const v of VOUCHERS) out.set(`voucher:${v}`, voucherDef(v));
   return out;
 }
 
