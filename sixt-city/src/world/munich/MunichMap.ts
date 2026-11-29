@@ -464,9 +464,19 @@ export class MunichMap implements GameMap {
       }
       return false;
     };
-    // the fleet parks in the kerb lanes around the SIXT station: no lane arrows there
+    // Compute the SIXT fleet parking bays up front so crosswalks & stop lines never cut across them
+    this.vehicleSpawns = this.computeSixtVehicleSpawns();
+    // the fleet parks in the kerb lanes around the SIXT station: no lane arrows or overlapping crosswalks there
     this.group.add(
-      buildMarkings(drawn, map.rails, this.junctions, this.cfg.play, { x: this.cfg.sixtNear.x, z: this.cfg.sixtNear.z, r: 60 }, excludeMarkings)
+      buildMarkings(
+        drawn,
+        map.rails,
+        this.junctions,
+        this.cfg.play,
+        { x: this.cfg.sixtNear.x, z: this.cfg.sixtNear.z, r: 60 },
+        excludeMarkings,
+        this.vehicleSpawns
+      )
     );
 
     // drivable road lookup grid (street names, rescue spots)
@@ -813,6 +823,41 @@ export class MunichMap implements GameMap {
 
   /* ================================================================ SIXT station */
 
+  private computeSixtVehicleSpawns(): SpawnPose[] {
+    const cfg = this.cfg;
+    const road = this.findRoadNear(cfg.sixtStreet, cfg.sixtNear.x, cfg.sixtNear.z);
+    if (!road) {
+      return Array.from({ length: this.vehicleCount }, (_, i) => ({ x: i * 6, z: 4, yaw: 0 }));
+    }
+    const { pts, s0 } = road;
+    const sample = (s: number) => samplePolyline(pts, s);
+    const mid = sample(s0);
+    const north = mid.dx * cfg.driveDir.x + mid.dz * cfg.driveDir.z > 0 ? 1 : -1;
+    const heading = (s: number) => {
+      const p = sample(s);
+      return { x: p.x, z: p.z, dx: p.dx * north, dz: p.dz * north };
+    };
+    const kerbOffset = road.road.w / 2 - 1.35;
+    const spacing = 6.4;
+    const nRight = Math.min(this.vehicleCount, Math.max(6, Math.ceil(this.vehicleCount / 2)));
+    const nLeft = this.vehicleCount - nRight;
+    const spawns: SpawnPose[] = [];
+    const row = (count: number, side: 1 | -1) => {
+      for (let i = 0; i < count; i++) {
+        const s = s0 + (i - (count - 1) / 2) * spacing * north;
+        const p = heading(s);
+        // right of heading (dx, dz) is (-dz, dx); left-kerb cars face the other way (oncoming lane)
+        const rx = -p.dz * side;
+        const rz = p.dx * side;
+        const yaw = Math.atan2(p.dx * side, p.dz * side);
+        spawns.push({ x: p.x + rx * kerbOffset, z: p.z + rz * kerbOffset, yaw });
+      }
+    };
+    row(nRight, 1);
+    row(nLeft, -1);
+    return spawns;
+  }
+
   /**
    * Parks the fleet along both kerbs of Ludwigstraße in front of the SIXT-branded Bazargebäude.
    * The first 6 (showroom) cars stand on the stand's side, the rest on the opposite kerb.
@@ -822,7 +867,7 @@ export class MunichMap implements GameMap {
     const road = this.findRoadNear(cfg.sixtStreet, cfg.sixtNear.x, cfg.sixtNear.z);
     if (!road) {
       this.playerSpawn = { x: 0, z: 0, yaw: 0 };
-      this.vehicleSpawns = Array.from({ length: this.vehicleCount }, (_, i) => ({ x: i * 6, z: 4, yaw: 0 }));
+      if (this.vehicleSpawns.length === 0) this.vehicleSpawns = this.computeSixtVehicleSpawns();
       return;
     }
     const { pts, s0 } = road;
@@ -835,24 +880,7 @@ export class MunichMap implements GameMap {
       const p = sample(s);
       return { x: p.x, z: p.z, dx: p.dx * north, dz: p.dz * north };
     };
-    const kerbOffset = road.road.w / 2 - 1.35;
-    const spacing = 6.4;
-    const nRight = Math.min(this.vehicleCount, Math.max(6, Math.ceil(this.vehicleCount / 2)));
-    const nLeft = this.vehicleCount - nRight;
-    this.vehicleSpawns = [];
-    const row = (count: number, side: 1 | -1) => {
-      for (let i = 0; i < count; i++) {
-        const s = s0 + (i - (count - 1) / 2) * spacing * north;
-        const p = heading(s);
-        // right of heading (dx, dz) is (-dz, dx); left-kerb cars face the other way (oncoming lane)
-        const rx = -p.dz * side;
-        const rz = p.dx * side;
-        const yaw = Math.atan2(p.dx * side, p.dz * side);
-        this.vehicleSpawns.push({ x: p.x + rx * kerbOffset, z: p.z + rz * kerbOffset, yaw });
-      }
-    };
-    row(nRight, 1);
-    row(nLeft, -1);
+    if (this.vehicleSpawns.length === 0) this.vehicleSpawns = this.computeSixtVehicleSpawns();
 
     // the SIXT branding sits on the Bazargebäude behind the row; the bays are marked on the road
     const c = heading(s0);

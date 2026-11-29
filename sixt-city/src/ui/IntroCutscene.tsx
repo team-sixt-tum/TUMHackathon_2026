@@ -25,6 +25,7 @@ interface IntroCutsceneProps {
 const CALLER_NAME = 'RICO';
 
 const DAY_CHOICES = [1, 2, 3, 5, 7, 14];
+const MAX_DAYS = 90;
 
 function isoLocal(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -64,7 +65,7 @@ function buildInstructions(today: string): string {
     `Your only job on this call is to learn three things so you can line up all available SIXT cars across that city at the best price:`,
     `1. WHICH CITY they want to drive in. On offer: ${cityNames}. Only these. If they name any other city, say it is not on the map yet and name two or three that are. The moment you know the city, call set_city: it lights that city's sign over the road.`,
     `2. WHEN they pick the car up. Today is ${weekday}, ${today}. Work out dates like "tomorrow" or "Friday" yourself. If they give a past date, roast them and ask again.`,
-    `3. HOW LONG they keep it, in whole days (1 to 30). Convert "a week" to 7, "the weekend" to 2, and so on.`,
+    `3. HOW LONG they keep it, in whole days (1 to ${MAX_DAYS}). Any whole number of days is accepted, not just the preset options. Convert "a week" to 7, "the weekend" to 2, and so on.`,
     `NEVER ask for a specific pickup station, branch, airport, district or drop-off point. Every car available across the city's SIXT pickup points will be lined up at the best price, and the exact pickup point comes with the car they pick. If the player mentions a specific branch like "Berlin airport" or "Munich central", just take the city and ignore the branch.`,
     `Your opener is open-ended so the player can give you all the trip info up front. After their reply, follow this order, skipping every step that is already answered: "Which city?" -> "When?" -> "For how long?" -> wrap up. Ask for the first missing thing in those exact words, optionally after a one or two word acknowledgement ("Aight. Which city?" / "Berlin. When?" / "Cool. For how long?").`,
     `The player may answer several things in ONE sentence, even all three at once ("Berlin, tomorrow, for a week"). Listen for all of them in every answer. Call set_city first if the city was given, then put EVERY other value you heard (pickup_date, days) into a single set_trip call. Never ask for something the player already said. Each tool result lists what is still missing: ask only for the first missing thing, or wrap up if nothing is missing. If they gave everything at once, go straight to the wrap-up without any further question.`,
@@ -122,6 +123,9 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
   const [cityId, setCityId] = useState<string | null>(null);
   const [pickupDate, setPickupDate] = useState<string | null>(null);
   const [days, setDays] = useState<number | null>(null);
+  const [editingDays, setEditingDays] = useState(false);
+  const [customDaysInput, setCustomDaysInput] = useState('');
+  const customDaysInputRef = useRef<HTMLInputElement | null>(null);
   const [voiceState, setVoiceState] = useState<'connecting' | 'live' | 'offline'>('connecting');
   const [hasMic, setHasMic] = useState(false);
   const [talking, setTalking] = useState(false);
@@ -141,6 +145,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
       setCityId(next.cityId);
       setPickupDate(next.pickupDate);
       setDays(next.days);
+      if (patch.days !== undefined) setEditingDays(false);
       if (next.cityId !== prev.cityId) {
         engine?.setIntroCity(next.cityId);
         const pickedCity = getCity(next.cityId);
@@ -293,7 +298,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
           type: 'object',
           properties: {
             pickup_date: { type: 'string', description: 'Pickup date, YYYY-MM-DD' },
-            days: { type: 'integer', description: 'Rental length in days, 1-30' },
+            days: { type: 'integer', description: `Rental length in whole days, 1-${MAX_DAYS}. Any whole number of days is allowed.` },
           },
           additionalProperties: false,
         },
@@ -354,8 +359,18 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
             if (/^\d{4}-\d{2}-\d{2}$/.test(args.pickup_date) && args.pickup_date >= today) patch.pickupDate = args.pickup_date;
             else errors.push('pickup_date must be YYYY-MM-DD and not in the past');
           }
-          if (typeof args.days === 'number') {
-            patch.days = Math.max(1, Math.min(30, Math.round(args.days)));
+          if (args.days !== undefined) {
+            const rawDays =
+              typeof args.days === 'number'
+                ? args.days
+                : typeof args.days === 'string' && args.days.trim() !== ''
+                  ? Number(args.days)
+                  : NaN;
+            if (Number.isFinite(rawDays) && rawDays >= 1) {
+              patch.days = Math.max(1, Math.min(MAX_DAYS, Math.round(rawDays)));
+            } else {
+              errors.push(`days must be a whole number between 1 and ${MAX_DAYS}`);
+            }
           }
           const next = commit(patch);
           const blocked = await verify(next);
@@ -565,6 +580,34 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
     };
   }, [ready, finish, clearCallerText, engine]);
 
+  useEffect(() => {
+    if (!editingDays) return;
+    const input = customDaysInputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, [editingDays]);
+
+  const customDays = days !== null && !DAY_CHOICES.includes(days);
+
+  const openCustomDays = useCallback(() => {
+    setCustomDaysInput(days !== null && !DAY_CHOICES.includes(days) ? String(days) : '');
+    setEditingDays(true);
+  }, [days]);
+
+  const commitCustomDays = useCallback(() => {
+    const raw = customDaysInput.trim();
+    setEditingDays(false);
+    if (!raw) return;
+    const parsed = parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    const clamped = Math.max(1, Math.min(MAX_DAYS, parsed));
+    if (clamped !== tripRef.current.days) {
+      choose({ days: clamped }, `keeping the car ${clamped} day${clamped > 1 ? 's' : ''}`);
+    }
+  }, [customDaysInput, choose]);
+
   const step = !cityId ? 0 : !pickupDate ? 1 : !days ? 2 : 3;
   const whenChoices = useMemo(() => {
     const out = [
@@ -678,6 +721,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
               <button
                 key={d}
                 type="button"
+                data-day-preset="true"
                 className={`intro-chip intro-chip-num ${days === d ? 'on' : ''}`}
                 onClick={() => choose({ days: d }, `keeping the car ${d} day${d > 1 ? 's' : ''}`)}
               >
@@ -685,6 +729,63 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ engine, isMobile =
                 {d === 1 ? 'DAY' : 'DAYS'}
               </button>
             ))}
+            {editingDays ? (
+              <form
+                className="intro-chip intro-chip-other editing"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitCustomDays();
+                }}
+              >
+                <input
+                  ref={customDaysInputRef}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="…"
+                  aria-label="Custom rental length in days"
+                  value={customDaysInput}
+                  onChange={(e) => setCustomDaysInput(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setEditingDays(false);
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if ((e.relatedTarget as HTMLElement | null)?.getAttribute('data-day-preset') === 'true') {
+                      setEditingDays(false);
+                      return;
+                    }
+                    commitCustomDays();
+                  }}
+                />
+                <span className="intro-chip-unit">{customDaysInput === '1' ? 'DAY' : 'DAYS'}</span>
+                <button
+                  type="submit"
+                  className="intro-chip-ok"
+                  aria-label="Confirm days"
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  <Check size={12} strokeWidth={2.8} />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className={`intro-chip intro-chip-other ${customDays ? 'intro-chip-num on' : ''}`}
+                onClick={openCustomDays}
+              >
+                {customDays && days ? (
+                  <>
+                    <b>{days}</b>
+                    {days === 1 ? 'DAY' : 'DAYS'}
+                  </>
+                ) : (
+                  'OTHER'
+                )}
+              </button>
+            )}
           </div>
         </section>
 

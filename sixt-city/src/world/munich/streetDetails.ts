@@ -210,7 +210,9 @@ export function buildMarkings(
   /** no lane arrows here (e.g. the SIXT station, where cars park in the kerb lane) */
   noArrows?: { x: number; z: number; r: number },
   /** optional predicate for areas covered by perimeter buildings / border sidewalks */
-  exclude?: (x: number, z: number) => boolean
+  exclude?: (x: number, z: number) => boolean,
+  /** SIXT fleet parking bays: skip crosswalks & stop lines that would cut through parked bays */
+  parkingBays?: ReadonlyArray<{ x: number; z: number }>
 ): THREE.Mesh {
   const marks = new Flat(1);
   const white = new THREE.Color('#f7f7f2');
@@ -254,12 +256,21 @@ export function buildMarkings(
     }
   }
 
-  const blocked = (x: number, z: number, ri: number, dx: number, dz: number, anyOther: boolean, margin = 0.2) => {
+  const blocked = (
+    x: number,
+    z: number,
+    ri: number,
+    dx: number,
+    dz: number,
+    anyOther: boolean,
+    margin = 0.2,
+    ignore?: Set<number>
+  ) => {
     const bucket = grid.get(cKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!bucket) return false;
     const myPrio = prioOf[ri];
     for (const s of bucket) {
-      if (s.ri === ri) continue;
+      if (s.ri === ri || ignore?.has(s.ri)) continue;
       const t = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (z - s.az) * s.dz));
       if (Math.hypot(x - (s.ax + s.dx * t), z - (s.az + s.dz * t)) >= s.hw - margin) continue;
       if (anyOther) return true;
@@ -652,13 +663,23 @@ export function buildMarkings(
     }
   }
 
-  // 2) align: both carriageways of one street at one intersection get their zebra on one common
-  //    line across the street (otherwise the two halves are staggered)
+  // 2) align & merge: carriageways of one street at one intersection get their zebra on one common
+  //    line across the street (otherwise the two halves are staggered); overlapping/touching forks
+  //    (no median island between them) merge into one continuous full-width zebra crossing
   const cluster = (j: Junction) => {
     let cx = 0, cz = 0, n = 0;
     for (const o of sig.list) if (Math.hypot(o.x - j.x, o.z - j.z) < 20) { cx += o.x; cz += o.z; n++; }
     return { x: cx / n, z: cz / n };
   };
+  interface DrawCw {
+    x: number;
+    z: number;
+    ox: number;
+    oz: number;
+    hw: number;
+    members: Cw[];
+  }
+  const drawList: DrawCw[] = [];
   const used = new Set<Cw>();
   for (const c of cands) {
     if (used.has(c)) continue;
@@ -668,7 +689,12 @@ export function buildMarkings(
       if (Math.hypot(o.j.x - c.j.x, o.j.z - c.j.z) > 20) return false;
       return o.a.ox * c.a.ox + o.a.oz * c.a.oz > 0.85;
     });
-    if (group.length < 2) { used.add(c); continue; }
+    if (group.length < 2) {
+      used.add(c);
+      const q = along(c.a, c.d);
+      drawList.push({ x: q.x, z: q.z, ox: q.ox, oz: q.oz, hw: c.a.road.w / 2, members: [c] });
+      continue;
+    }
     let dx = 0, dz = 0;
     for (const g of group) { dx += g.a.ox; dz += g.a.oz; }
     const dl = Math.hypot(dx, dz) || 1;
@@ -676,20 +702,68 @@ export function buildMarkings(
     // distance of each crosswalk from the intersection centre along the common direction
     const proj = (g: Cw, d: number) => { const q = along(g.a, d); return (q.x - cc.x) * dx + (q.z - cc.z) * dz; };
     const target = Math.max(...group.map((g) => proj(g, g.d)));
-    for (const g of group) {
+    const nx = -dz, nz = dx;
+    const items = group.map((g) => {
       used.add(g);
       // walk along the arm until the projection reaches the common line
       let d = g.d;
       for (let k = 0; k < 40 && proj(g, d) < target - 0.05 && d < g.maxD; k++) d = Math.min(g.maxD, d + 0.25);
       g.d = d;
+      const q = along(g.a, d);
+      const hw = g.a.road.w / 2;
+      const alongVal = (q.x - cc.x) * dx + (q.z - cc.z) * dz;
+      const lat = (q.x - cc.x) * nx + (q.z - cc.z) * nz;
+      return { g, q, hw, alongVal, minLat: lat - hw, maxLat: lat + hw };
+    });
+    items.sort((u, v) => u.minLat - v.minLat);
+    let spanStart = 0;
+    while (spanStart < items.length) {
+      let spanEnd = spanStart;
+      let spanMaxLat = items[spanStart].maxLat;
+      while (spanEnd + 1 < items.length && items[spanEnd + 1].minLat <= spanMaxLat + 0.6) {
+        spanEnd++;
+        spanMaxLat = Math.max(spanMaxLat, items[spanEnd].maxLat);
+      }
+      const span = items.slice(spanStart, spanEnd + 1);
+      if (span.length === 1) {
+        const it = span[0];
+        drawList.push({ x: it.q.x, z: it.q.z, ox: it.q.ox, oz: it.q.oz, hw: it.hw, members: [it.g] });
+      } else {
+        const minLat = span[0].minLat;
+        const midLat = (minLat + spanMaxLat) * 0.5;
+        const spanHw = (spanMaxLat - minLat) * 0.5;
+        let avgAlong = 0;
+        for (const it of span) avgAlong += it.alongVal;
+        avgAlong /= span.length;
+        drawList.push({
+          x: cc.x + dx * avgAlong + nx * midLat,
+          z: cc.z + dz * avgAlong + nz * midLat,
+          ox: dx,
+          oz: dz,
+          hw: spanHw,
+          members: span.map((it) => it.g),
+        });
+      }
+      spanStart = spanEnd + 1;
     }
   }
 
   // 3) draw
-  for (const c of cands) {
-    const { j, a, ri, maxD } = c;
-    const cw = along(a, c.d);
-    const myHw = a.road.w / 2;
+  const overlapsBay = (px: number, pz: number, ox: number, oz: number, halfW: number, halfL: number): boolean => {
+    if (!parkingBays || parkingBays.length === 0) return false;
+    const nx = -oz, nz = ox;
+    for (let i = 0; i < parkingBays.length; i++) {
+      const bx = parkingBays[i].x - px;
+      const bz = parkingBays[i].z - pz;
+      const alongD = Math.abs(bx * ox + bz * oz);
+      const acrossD = Math.abs(bx * nx + bz * nz);
+      // Parking bay is 2.5 m x 6.0 m (half-length 3.0 m) on the kerb lane: keep zebra & stop line clear
+      if (alongD <= halfL + 4.5 && acrossD <= halfW + 0.5) return true;
+    }
+    return false;
+  };
+  for (const cw of drawList) {
+    const myHw = cw.hw;
     // overlapping zebras (two arms of one carriageway) are skipped; side-by-side carriageways keep both
     // overlapping zebra = nearly the same spot along the walking line: < 3.5 m apart along the road
     // direction and within the combined half widths across it (opposite sides of a junction are fine)
@@ -700,16 +774,42 @@ export function buildMarkings(
       return alongD < 3.5 && acrossD < (hw + myHw) * 0.95;
     })) continue;
     if (exclude && exclude(cw.x, cw.z)) continue;
-    if (ri >= 0 && blocked(cw.x, cw.z, ri, cw.ox, cw.oz, false, 0.4)) continue;
+    if (overlapsBay(cw.x, cw.z, cw.ox, cw.oz, myHw, 1.6)) continue;
+    const memberRis = new Set(cw.members.map((m) => m.ri).filter((ri) => ri >= 0));
+    let primaryRi = -1;
+    let bestPrio = -Infinity;
+    for (const ri of memberRis) {
+      if (prioOf[ri] > bestPrio) { bestPrio = prioOf[ri]; primaryRi = ri; }
+    }
+    if (primaryRi >= 0 && blocked(cw.x, cw.z, primaryRi, cw.ox, cw.oz, false, 0.4, memberRis.size > 1 ? memberRis : undefined)) continue;
+
+    const stopLines: Array<{ m: Cw; st: { x: number; z: number; ox: number; oz: number } }> = [];
+    let stopHitsBay = false;
+    for (const m of cw.members) {
+      if (!m.a.incoming) continue;
+      const st = along(m.a, Math.min(m.maxD + 1.8, Math.max(m.a.clearance + 5.0, Math.hypot(cw.x - m.j.x, cw.z - m.j.z) + 3.2)));
+      if (overlapsBay(st.x, st.z, -st.ox, -st.oz, m.a.road.w / 2, 0.25)) {
+        stopHitsBay = true;
+        break;
+      }
+      stopLines.push({ m, st });
+    }
+    if (stopHitsBay) continue;
     crosswalks.push([cw.x, cw.z, myHw]);
 
-    const hw = a.road.w / 2, edge = hw - 0.3;
-    for (let o = -hw + 0.5; o <= hw - 0.5; o += 0.96) quad(cw.x, cw.z, cw.ox, cw.oz, 3.2, o, o + 0.5, bright);
-    if (a.incoming) {
-      const cwD = Math.hypot(cw.x - j.x, cw.z - j.z);
-      const st = along(a, Math.min(maxD + 1.8, Math.max(a.clearance + 5.0, cwD + 3.2)));
-      if (ri < 0 || !blocked(st.x, st.z, ri, -st.ox, -st.oz, true, 0.4)) {
-        quad(st.x, st.z, -st.ox, -st.oz, 0.5, a.road.o ? -edge : 0.28, edge, bright);
+    const stripeW = 0.5;
+    const stripeStep = 0.96;
+    const usable = Math.max(stripeW, 2 * myHw - 0.8);
+    const stripeCount = Math.max(1, Math.floor((usable - stripeW) / stripeStep) + 1);
+    const startO = -((stripeCount - 1) * stripeStep + stripeW) * 0.5;
+    for (let k = 0; k < stripeCount; k++) {
+      const o = startO + k * stripeStep;
+      quad(cw.x, cw.z, cw.ox, cw.oz, 3.2, o, o + stripeW, bright);
+    }
+    for (const { m, st } of stopLines) {
+      const edge = m.a.road.w / 2 - 0.3;
+      if (m.ri < 0 || !blocked(st.x, st.z, m.ri, -st.ox, -st.oz, true, 0.4)) {
+        quad(st.x, st.z, -st.ox, -st.oz, 0.5, m.a.road.o ? -edge : 0.28, edge, bright);
       }
     }
   }

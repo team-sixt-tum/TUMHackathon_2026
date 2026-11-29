@@ -690,13 +690,12 @@ html.mobile-landscape .ux-inspect {
 }
 
 .mobile-mode .gta-minimal-loader {
-  min-width: 0;
-  width: min(280px, calc(100vw - 44px));
-  padding: 14px 24px;
+  min-height: 54px;
 }
 
-.mobile-mode .gta-loader-label {
-  font-size: 19px;
+.mobile-mode .gta-loader-dot {
+  font-size: 44px;
+  -webkit-text-stroke: 3.5px #000000;
 }
 
 .mobile-mode .gta-play-btn {
@@ -742,8 +741,7 @@ html.mobile-landscape .gta-action-corner {
   transform: none;
 }
 
-html.mobile-landscape .gta-play-btn,
-html.mobile-landscape .gta-minimal-loader {
+html.mobile-landscape .gta-play-btn {
   width: auto;
   min-width: 230px;
 }
@@ -833,6 +831,20 @@ html.mobile-landscape .intro-subtitle {
 .mobile-mode .intro-chip {
   padding: 8px 11px;
   font-size: 11px;
+}
+
+.mobile-mode .intro-chip-other.editing {
+  padding: 5px 6px 5px 9px;
+}
+
+.mobile-mode .intro-chip-other input {
+  width: 32px;
+  font-size: 16px;
+}
+
+.mobile-mode .intro-chip-ok {
+  width: 24px;
+  height: 24px;
 }
 
 .mobile-mode .intro-talk {

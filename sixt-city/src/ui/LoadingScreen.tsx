@@ -66,7 +66,6 @@ function slideLines(slide: LoadingSlide): string[] {
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   ready,
-  progress,
   onlyMcpAvailable,
   onChangeOnlyMcpAvailable,
   onStart,
@@ -237,7 +236,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         )}
       </div>
 
-      {/* Minimal loader when loading, neon purple PLAY button when ready */}
+      {/* Minimal dots when loading, neon purple PLAY button when ready */}
       <div className="gta-action-corner">
         {ready ? (
           <button
@@ -249,22 +248,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             <span>BOOK MY CAR</span>
           </button>
         ) : (
-          (() => {
-            const pct = Math.min(99, Math.floor(Math.max(0, progress) * 100));
-            return (
-              <div className="gta-minimal-loader" role="status" aria-label="Loading">
-                <span
-                  className="gta-loader-fill"
-                  style={{ width: `${Math.max(4, pct)}%` }}
-                  aria-hidden="true"
-                />
-                <span className="gta-loader-content">
-                  <span className="gta-spinner-ring" />
-                  <span className="gta-loader-label">LOADING {pct}%</span>
-                </span>
-              </div>
-            );
-          })()
+          <div className="gta-minimal-loader" role="status" aria-label="Loading">
+            <span className="gta-loader-dot">.</span>
+            <span className="gta-loader-dot">.</span>
+            <span className="gta-loader-dot">.</span>
+          </div>
         )}
       </div>
     </div>
