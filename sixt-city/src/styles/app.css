@@ -3821,6 +3821,14 @@ body,
   letter-spacing: 0.08em;
 }
 
+.ux-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px 3px 5px;
+  box-shadow: 0 0 10px rgba(255, 210, 63, 0.18);
+}
+
 .ux-drop-hint kbd,
 .ux-booking-road kbd {
   padding: 2px 5px;

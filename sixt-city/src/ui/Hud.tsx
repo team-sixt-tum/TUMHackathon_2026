@@ -35,7 +35,7 @@ import { McpBookingDraft, McpFleetState } from '../types/mcp';
 import { crashCostWithProtection, shortPrice } from '../upsell/upsellCatalog';
 import { upsellStore } from '../upsell/upsellStore';
 import { Minimap } from './Minimap';
-import { DamageCoverCard, NearbyItemCard, UpsellFeed, UpsellTray, useUpsellVersion } from './UpsellHud';
+import { DamageCoverCard, EuroCoinGlyph, NearbyItemCard, UpsellFeed, UpsellTray, useEuroCoins, useUpsellVersion } from './UpsellHud';
 
 interface HudProps {
   hud: HudSnapshot;
@@ -74,6 +74,7 @@ export const Hud: React.FC<HudProps> = ({
   const [showCarInfo, setShowCarInfo] = useState(false);
 
   useUpsellVersion();
+  const euroCoins = useEuroCoins();
   const inVehicle = hud.mode === 'vehicle' && hud.activeVehicle !== null;
   const collectedUpgradesCount = hud.activeVehicle ? upsellStore.getItems(hud.activeVehicle.id).length : 0;
   const runTotal = hud.upsell?.total ?? 0;
@@ -467,6 +468,16 @@ export const Hud: React.FC<HudProps> = ({
                   : `€${hud.nearbyVehicle.dailyPrice}`}
             </span>
             <span className="fx-price-unit">{nearbyOffer ? '/DAY' : nearbyEstimate ? '/DAY · EST.' : '/DAY'}</span>
+            {euroCoins.discountEur > 0 && (
+              <span
+                className="ux-voucher ux-coin-pill"
+                style={{ marginLeft: 8 }}
+                title={`${euroCoins.collectedCount}/${euroCoins.totalCoins} coins found · −${euroCoins.discountEur} € off your booking`}
+              >
+                <EuroCoinGlyph size={13} />
+                <span>−{euroCoins.discountEur} €</span>
+              </span>
+            )}
           </div>
           {showCarInfo && (
             <div className="fx-car-info">
@@ -589,9 +600,12 @@ export const Hud: React.FC<HudProps> = ({
         <div className="look-hint fx-hint">CLICK TO LOOK AROUND</div>
       )}
 
+      {hud.mode === 'vehicle' && hud.activeVehicle && (
+        <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
+      )}
+
       {hud.mode === 'vehicle' && hud.activeVehicle && hud.upsell && (
         <>
-          <UpsellFeed state={hud.upsell} vehicleId={hud.activeVehicle.id} />
           {!hud.wasted && <DamageCoverCard state={hud.upsell} vehicleId={hud.activeVehicle.id} />}
           <NearbyItemCard
             state={hud.upsell}
@@ -666,7 +680,7 @@ export const Hud: React.FC<HudProps> = ({
 
             {/* Slim active car strip */}
             <div className="fx-drive-strip">
-              {hud.upsell && <UpsellTray state={hud.upsell} vehicle={hud.activeVehicle} />}
+              <UpsellTray state={hud.upsell} vehicle={hud.activeVehicle} />
               <div className="fx-drive-name">{hud.activeVehicle.displayName}</div>
               <button
                 type="button"

@@ -559,11 +559,11 @@ export async function generateSixtBookingPdf(
     }
   }
 
-  // Optional Road Voucher credit
+  // Optional Exploration Coin discount credit (1 € per coin, max 5 €)
   const voucherEur = payload.roadVoucherEur && payload.roadVoucherEur > 0 ? payload.roadVoucherEur : 0;
   if (voucherEur > 0) {
     rows.push({
-      desc: 'SIXT City Road Voucher (Discount)',
+      desc: `SIXT City Exploration Coin Discount (${voucherEur} × 1 €)`,
       amountText: formatEur(-voucherEur, currency),
       isDiscount: true,
     });
