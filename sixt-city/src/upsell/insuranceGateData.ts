@@ -107,6 +107,7 @@ export async function buildInsuranceGateRequest(
   const willRepairNow = mode === 'repair' || (isCheckpoint && rawDamageEur > 0);
   const upgradeLabel = willRepairNow ? 'SELECT & REPAIR' : 'SELECT';
 
+  const topTier = Math.max(0, ...packages.map((p, i) => p.tier ?? i + 1));
   const options: InsuranceGateOption[] = [
     {
       key: NO_PROTECTION_KEY,
@@ -123,7 +124,8 @@ export async function buildInsuranceGateRequest(
     },
     ...packages.map((pkg, idx): InsuranceGateOption => {
       const tier = pkg.tier ?? idx + 1;
-      const yourCost = costFor(pkg, tier);
+      // the top package is the all-inclusive one: always a zero deductible, whatever the label says
+      const yourCost = tier >= topTier ? 0 : costFor(pkg, tier);
       return {
         key: pkg.key,
         tier,

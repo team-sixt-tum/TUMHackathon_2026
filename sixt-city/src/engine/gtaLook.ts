@@ -55,10 +55,10 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
 
     // Ultra-cinematic GTA VI sunset gradient:
     // Deep cosmic violet zenith -> electric royal purple -> hot flamingo magenta -> molten sunset orange-gold
-    vec3 zenith      = vec3(0.07, 0.03, 0.24);
-    vec3 deepPurple  = vec3(0.36, 0.08, 0.62);
-    vec3 neonOrchid  = vec3(0.86, 0.18, 0.64);
-    vec3 horizonCool = vec3(1.00, 0.34, 0.68);
+    vec3 zenith      = vec3(0.05, 0.08, 0.27);
+    vec3 deepPurple  = vec3(0.27, 0.15, 0.55);
+    vec3 neonOrchid  = vec3(0.74, 0.28, 0.60);
+    vec3 horizonCool = vec3(1.00, 0.44, 0.62);
     vec3 horizonWarm = vec3(1.18, 0.44, 0.18);
     vec3 horizon = mix(horizonCool, horizonWarm, pow(toward, 2.0));
 
@@ -68,7 +68,7 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
 
     // Intense glowing pink-orange atmospheric horizon belt (Belt of Venus + solar afterglow)
     float horizonGlow = exp(-h * 9.5);
-    col += mix(vec3(0.42, 0.08, 0.36), vec3(0.75, 0.24, 0.06), pow(toward, 2.0)) * horizonGlow * 0.72;
+    col += mix(vec3(0.42, 0.08, 0.36), vec3(0.75, 0.24, 0.06), pow(toward, 2.0)) * horizonGlow * 0.58;
 
     // Crepuscular sunset sunbeams fanning out across the pink-purple sky from the sun!
     vec3 sunRight = normalize(cross(vec3(0.0, 1.0, 0.0), s));
@@ -82,9 +82,9 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
     col += vec3(1.15, 0.48, 0.62) * rayPattern * rayMask * 0.36;
 
     // Dramatic multi-ring solar Mie corona + large blazing GTA sunset sun disc
-    col += vec3(1.05, 0.26, 0.58) * pow(sunDot, 3.0) * 0.58;
-    col += vec3(1.15, 0.56, 0.24) * pow(sunDot, 14.0) * 0.88;
-    col += vec3(1.45, 0.84, 0.44) * pow(sunDot, 64.0) * 1.15;
+    col += vec3(1.05, 0.26, 0.58) * pow(sunDot, 3.0) * 0.40;
+    col += vec3(1.15, 0.56, 0.24) * pow(sunDot, 14.0) * 0.66;
+    col += vec3(1.45, 0.84, 0.44) * pow(sunDot, 64.0) * 0.95;
     float sunDisc = smoothstep(0.9966, 0.9984, sunDot);
     vec3 sunCore = mix(vec3(2.8, 1.25, 0.85), vec3(3.6, 2.55, 1.75), smoothstep(0.9978, 0.9993, sunDot));
     col = mix(col, sunCore, sunDisc);
@@ -98,8 +98,8 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
       float dl = fbm((uv + sunXZ * 0.11) * 0.62 + wind);
       float cov = smoothstep(0.46, 0.72, d) * smoothstep(0.0, 0.10, dir.y) * (1.0 - smoothstep(0.24, 0.86, dir.y));
       float lit = clamp((d - dl) * 5.8 + 0.52, 0.0, 1.0);
-      vec3 shadowCol = vec3(0.26, 0.08, 0.44);
-      vec3 litPink = vec3(1.08, 0.38, 0.74);
+      vec3 shadowCol = vec3(0.24, 0.13, 0.40);
+      vec3 litPink = vec3(1.04, 0.48, 0.70);
       vec3 litGold = vec3(1.38, 0.66, 0.32);
       vec3 litCol = mix(litPink, litGold, clamp(pow(sunDot, 2.0) * 0.9 + pow(toward, 2.4) * 0.45, 0.0, 1.0));
       vec3 cloud = mix(shadowCol, litCol, lit);
@@ -120,7 +120,7 @@ export const GTA_SKY_FRAGMENT_SHADER = /* glsl */ `
         }
       }
     } else {
-      col = mix(horizon * 0.88, vec3(0.20, 0.08, 0.32), smoothstep(0.0, 0.25, -dir.y));
+      col = mix(horizon * 0.88, vec3(0.18, 0.10, 0.28), smoothstep(0.0, 0.25, -dir.y));
     }
 
     if (uIntroCalm > 0.001) {
@@ -202,7 +202,7 @@ export function createSunFlare(): Lensflare {
   const flare = new Lensflare();
   // only the warm glow: the hexagonal ghosts and the ring read as floating blobs in the street
   // whenever the sun is in front of the camera, so they are gone
-  flare.addElement(new LensflareElement(glow, 560, 0, new THREE.Color(0.85, 0.66, 0.7)));
+  flare.addElement(new LensflareElement(glow, 440, 0, new THREE.Color(0.85, 0.66, 0.7)));
   flare.frustumCulled = false;
   return flare;
 }

@@ -46,6 +46,11 @@ const CLUSTER_W = 640;
 const CLUSTER_H = 240;
 const CLUSTER_ASPECT = CLUSTER_W / CLUSTER_H;
 
+/** per-car nudges where detection lands beside the factory cluster (dx: metres to the driver's right) */
+const CLUSTER_ADJUST: Record<string, { dx: number; dy?: number; scale: number }> = {
+  'bmw-m5-g90-2025': { dx: -0.13, scale: 1.55 },
+};
+
 function makeTarget(w: number, h: number): THREE.WebGLRenderTarget {
   const isMobile = detectMobileDevice();
   const rt = new THREE.WebGLRenderTarget(w, h, {
@@ -617,10 +622,12 @@ export class CabinInstruments {
     const cs: CabinSurface = { ...c, normal: n, right: new THREE.Vector3(), up: new THREE.Vector3() };
     cs.right.crossVectors(new THREE.Vector3(0, 1, 0), n).normalize();
     cs.up.crossVectors(n, cs.right).normalize();
-    const w = THREE.MathUtils.clamp(Math.min(c.width, c.height * CLUSTER_ASPECT * 1.15), 0.2, 0.3);
+    const adj = CLUSTER_ADJUST[config.id];
+    const w = THREE.MathUtils.clamp(Math.min(c.width, c.height * CLUSTER_ASPECT * 1.15), 0.2, 0.3) * (adj?.scale ?? 1);
     const h = w / CLUSTER_ASPECT;
     const holder = new THREE.Group();
     holder.position.copy(c.center).addScaledVector(n, 0.006);
+    if (adj) holder.position.addScaledVector(cs.right, adj.dx).addScaledVector(cs.up, adj.dy ?? 0);
     orient(holder, cs);
     const bezel = new THREE.Mesh(a.unitBox, a.bezelMat);
     bezel.scale.set(w + 0.012, h + 0.012, 0.008);
